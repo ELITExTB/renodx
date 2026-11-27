@@ -6,8 +6,7 @@ name: Release BG3 Vulkan
 # - Run manually (Actions tab -> Release BG3 Vulkan -> Run workflow): test build only, the addon is
 #   uploaded as a workflow artifact, no release.
 #
-# Shader tools (slangc, glslangValidator, spirv-*) come from the Vulkan SDK, pinned to the version
-# the fixes were built and tested with.
+# glslangValidator and the spirv tools come from the Vulkan SDK, slangc is pinned separately (see below).
 
 on:
   push:
@@ -34,7 +33,7 @@ jobs:
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: Install Vulkan SDK (slangc, glslangValidator, spirv tools)
+      - name: Install Vulkan SDK (glslangValidator, spirv tools)
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
           vulkan_version: 1.4.363.0
@@ -47,6 +46,19 @@ jobs:
           "$env:VULKAN_SDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           & "$env:VULKAN_SDK\Bin\slangc.exe" -version
           & "$env:VULKAN_SDK\Bin\glslangValidator.exe" --version | Select-Object -First 1
+
+      # The slangc in current Vulkan SDKs (2026.x) rejects non-constant `static const` initializers
+      # in the RenoDX shader library (E31226). CMake prefers ./bin, so use the version from
+      # scripts/setup-dev-env.ps1 there.
+      - name: Download Slang 2025.16.1
+        shell: pwsh
+        run: |
+          curl.exe -L -o slang.zip https://github.com/shader-slang/slang/releases/download/v2025.16.1/slang-2025.16.1-windows-x86_64.zip
+          Expand-Archive -Path slang.zip -DestinationPath slang_temp -Force
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Copy-Item slang_temp\bin\* .\bin -Force
+          Remove-Item slang_temp -Recurse -Force
+          .\bin\slangc.exe -version
 
       - name: Set up Clang
         uses: egor-tensin/setup-clang@v1
