@@ -1,0 +1,191 @@
+// Light pre-pass light (point/spot), generated from the 3Dmigoto decompile.
+// Only used when a diffuse BRDF other than Lambert is selected (otherwise the original shader runs):
+// the diffuse output is scaled by BRDF / Lambert, see point_light_common.hlsli.
+#include "../point_light_common.hlsli"
+// ---- Created with 3Dmigoto v1.3.16 on Fri Nov 27 15:06:45 2026
+
+cbuffer g_CommonParameter : register(b0)
+{
+
+  struct
+  {
+    float4 m_RenderTarget;
+    float4 m_Viewport;
+    float4 m_Misc;
+    float4 m_Misc2;
+  } g_CommonParameter : packoffset(c0);
+
+}
+
+cbuffer g_CameraParameter : register(b1)
+{
+
+  struct
+  {
+    row_major float3x4 m_ViewMatrix;
+    row_major float3x4 m_InverseViewMatrix;
+    row_major float4x4 m_ViewProjectionMatrix;
+    row_major float4x4 m_InverseViewProjectionMatrix;
+    row_major float4x4 m_InverseProjectionMatrix;
+    row_major float4x4 m_ProjectionMatrix;
+    row_major float4x4 m_MainViewToProjectionMatrix;
+    row_major float3x4 m_ViewMatrixPrev;
+    row_major float3x4 m_InverseViewMatrixPrev;
+    row_major float4x4 m_ViewProjectionMatrixPrev;
+    row_major float4x4 m_InverseViewProjectionMatrixPrev;
+    row_major float4x4 m_ProjectionMatrixPrev;
+    row_major float4x4 m_InverseProjectionMatrixPrev;
+    row_major float4x4 m_ProjToProjPrevMatrix;
+    row_major float3x4 m_ViewToViewPrevMatrix;
+    row_major float3x4 m_MainViewToWorldMatrix;
+    float4 m_JitterVelocity;
+  } g_CameraParameter : packoffset(c0);
+
+}
+
+cbuffer g_LightParam : register(b2)
+{
+
+  struct
+  {
+    float3 m_Position;
+    float3 m_Direction;
+    float3 m_DiffuseColor;
+    float3 m_SpecularColor;
+    float4 m_Attenuation;
+    float4 m_ClipMin;
+    float3 m_ClipMax;
+    float2 m_PlaneFadeScale;
+    float4 m_ShadowTexMask;
+    float4 m_PlaneRayDirection;
+    row_major float3x4 m_PlaneInversMatrix;
+    row_major float3x4 m_WorldViewInversMatrix;
+    row_major float4x4 m_LightMapMatrix;
+    row_major float4x4 m_WorldViewProjectionMatrix;
+    float m_LightFadeValueStatic;
+    float m_LightFadeValueDynamic;
+  } g_LightParam : packoffset(c0);
+
+}
+
+SamplerState g_SamplerDepth_S_s : register(s0);
+SamplerState g_SamplerOcclusion_S_s : register(s1);
+SamplerState g_SamplerGBuffer_S_s : register(s2);
+SamplerState g_SamplerGBuffer3_S_s : register(s3);
+SamplerState g_SamplerAttenuation_S_s : register(s4);
+SamplerState g_SamplerLight_S_s : register(s5);
+Texture2D<float4> g_SamplerDepth_T : register(t0);
+Texture2D<float4> g_SamplerOcclusion_T : register(t1);
+Texture2D<float4> g_SamplerGBuffer_T : register(t2);
+Texture2D<float4> g_SamplerGBuffer3_T : register(t3);
+Texture2D<float4> g_SamplerAttenuation_T : register(t4);
+Texture2D<float4> g_SamplerLight_T : register(t5);
+
+
+// 3Dmigoto declarations
+#define cmp -
+
+
+void LightMain(
+  float4 v0 : SV_POSITION0,
+  out float4 o0 : SV_TARGET0,
+  out float4 o1 : SV_TARGET1) {
+  float4 r0,r1,r2,r3;
+  uint4 bitmask, uiDest;
+  float4 fDest;
+
+  r0.xy = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
+  r1.xyzw = g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, r0.xy, 0).xyzw;
+  r0.z = r1.w * 255 + 0.5;
+  r1.xyz = float3(-0.5,-0.5,-0.5) + r1.xyz;
+  r0.z = (uint)r0.z;
+  r0.z = (uint)r0.z >> 5;
+  r0.z = cmp((int)r0.z == 1);
+  r0.z = r0.z ? 0 : 1;
+  r0.w = g_SamplerGBuffer3_T.SampleLevel(g_SamplerGBuffer3_S_s, r0.xy, 0).w;
+  r0.z = r0.w * r0.z;
+  r0.z = min(1, r0.z);
+  r0.w = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).x;
+  r0.x = g_SamplerDepth_T.Sample(g_SamplerDepth_S_s, r0.xy).x;
+  r2.z = max(9.99999997e-007, r0.x);
+  r0.x = -1 + r0.w;
+  r0.x = r0.z * r0.x + 1;
+  r0.x = min(1, r0.x);
+  r0.y = -0.00100000005 + r0.x;
+  r0.y = cmp(r0.y < 0);
+  if (r0.y != 0) discard;
+  r2.xy = v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw;
+  r2.w = 1;
+  r3.x = dot(g_CameraParameter.m_InverseProjectionMatrix._m00_m01_m02_m03, r2.xyzw);
+  r3.y = dot(g_CameraParameter.m_InverseProjectionMatrix._m10_m11_m12_m13, r2.xyzw);
+  r3.z = dot(g_CameraParameter.m_InverseProjectionMatrix._m20_m21_m22_m23, r2.xyzw);
+  r0.y = dot(g_CameraParameter.m_InverseProjectionMatrix._m30_m31_m32_m33, r2.xyzw);
+  r2.xyz = r3.xyz / r0.yyy;
+  r0.yzw = g_LightParam.m_Position.xyz + -r2.xyz;
+  r1.w = dot(r0.yzw, r0.yzw);
+  r3.x = rsqrt(r1.w);
+  r0.yzw = r3.xxx * r0.yzw;
+  r3.x = dot(-r0.yzw, g_LightParam.m_Direction.xyz);
+  r3.x = -g_LightParam.m_Attenuation.y + r3.x;
+  r3.x = cmp(r3.x < 0);
+  if (r3.x != 0) discard;
+  r3.x = -r1.w * g_LightParam.m_Attenuation.z + 1;
+  r3.x = cmp(r3.x < 0);
+  if (r3.x != 0) discard;
+  r2.w = 1;
+  r3.x = dot(g_LightParam.m_LightMapMatrix._m00_m01_m02_m03, r2.xyzw);
+  r3.y = dot(g_LightParam.m_LightMapMatrix._m10_m11_m12_m13, r2.xyzw);
+  r2.x = dot(g_LightParam.m_LightMapMatrix._m30_m31_m32_m33, r2.xyzw);
+  r2.xy = r3.xy / r2.xx;
+  r2.xy = r2.xy * float2(0.5,0.5) + float2(0.5,0.5);
+  r2.xyz = g_SamplerLight_T.Sample(g_SamplerLight_S_s, r2.xy).xyz;
+  r2.xyz = r2.xyz * r2.xyz;
+  r3.x = g_LightParam.m_Attenuation.z * r1.w;
+  r1.w = g_LightParam.m_Attenuation.w / r1.w;
+  r3.y = 0;
+  r2.w = g_SamplerAttenuation_T.Sample(g_SamplerAttenuation_S_s, r3.xy).x;
+  r1.w = saturate(r2.w * r1.w);
+  r0.x = r1.w * r0.x;
+  r3.x = dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, r1.xyz);
+  r3.y = dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, r1.xyz);
+  r3.z = dot(g_CameraParameter.m_ViewMatrix._m20_m21_m22, r1.xyz);
+  r1.x = dot(r3.xyz, r3.xyz);
+  r1.x = rsqrt(r1.x);
+  r1.xyz = r3.xyz * r1.xxx;
+  r0.y = saturate(dot(r1.xyz, r0.yzw));
+  r0.x = r0.y * r0.x;
+  r0.xyz = g_LightParam.m_DiffuseColor.xyz * r0.xxx;
+  o0.xyz = r0.xyz * r2.xyz;
+  o0.w = 1;
+  o1.xyzw = float4(0,0,0,0);
+  return;
+}
+
+#include "../screen_space_shadows.hlsli"
+
+void main(
+  float4 v0 : SV_POSITION0,
+  out float4 o0 : SV_TARGET0,
+  out float4 o1 : SV_TARGET1) {
+  LightMain(v0, o0, o1);
+  float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
+  float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
+  float4 clip_pos = float4(v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw, max(9.99999997e-007, depth), 1);
+  float4 view_pos = float4(dot(g_CameraParameter.m_InverseProjectionMatrix._m00_m01_m02_m03, clip_pos),
+                           dot(g_CameraParameter.m_InverseProjectionMatrix._m10_m11_m12_m13, clip_pos),
+                           dot(g_CameraParameter.m_InverseProjectionMatrix._m20_m21_m22_m23, clip_pos),
+                           dot(g_CameraParameter.m_InverseProjectionMatrix._m30_m31_m32_m33, clip_pos));
+  float3 pos = view_pos.xyz / view_pos.w;
+  float3 n = g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, uv, 0).xyz - 0.5;
+  n = normalize(float3(dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, n),
+                       dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, n),
+                       dot(g_CameraParameter.m_ViewMatrix._m20_m21_m22, n)));
+  o0.xyz *= PointLightBrdfScale(n, pos, normalize(g_LightParam.m_Position.xyz - pos), uv);
+  // mod: contact shadows (diffuse + specular)
+  [branch]
+  if (any(o0.xyz > 0.f) || any(o1.xyz > 0.f)) {
+    float contact = ScreenSpaceShadowLight(v0.xy, pos, n, g_LightParam.m_Position.xyz - pos, false);
+    o0.xyz *= contact;
+    o1 *= contact;
+  }
+}

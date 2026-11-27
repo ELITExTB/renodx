@@ -15,7 +15,7 @@ void main(
   r0.xy = cVignettingParam[0].xy * v1.xy;
   r0.x = dot(r0.xy, r0.xy);
   r0.x = -cVignettingParam[0].z + r0.x;
-  r0.x = r0.x * injectedData.vignetteStrength;
+  r0.x = r0.x * CUSTOM_VIGNETTE;
   o0.w = saturate(cVignettingParam[0].w * r0.x);
   o0.xyz = cVignettingParam[1].xyz;  // vignette color
   return;

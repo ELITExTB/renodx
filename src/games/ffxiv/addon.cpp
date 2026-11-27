@@ -14,91 +14,206 @@
 
 #include "../../mods/shader.hpp"
 #include "../../mods/swapchain.hpp"
+#include "../../utils/platform.hpp"
+#include "../../utils/random.hpp"
 #include "../../utils/settings.hpp"
 #include "./shared.h"
 
+namespace {
+
 ShaderInjectData shader_injection;
 
-static bool track_next_copy = false;
+}  // namespace
 
-bool saturate_on_replace(reshade::api::command_list* cmd_list) {
-  track_next_copy = true;
+#include "./ao_full.hpp"
+#include "./point_lights.hpp"
+
+namespace {
+
+// AO debug view: the game's AO texture (u5 of the main pass; after its two denoise passes it
+// holds the final, spatially denoised AO) shown in place of the image in the grading pass.
+struct AoDebugView {
+  reshade::api::resource resource = {0u};
+  reshade::api::resource_view srv = {0u};
+} ao_debug;
+
+void ReleaseAoDebugView(reshade::api::device* device) {
+  if (ao_debug.srv.handle != 0u) device->destroy_resource_view(ao_debug.srv);
+  ao_debug = {};
+}
+
+void CaptureAoTexture(reshade::api::command_list* cmd_list) {
+  auto uav = renodx::utils::state::GetBoundResourceView(
+      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::unordered_access_view, 5u);
+  if (uav.handle == 0u) return;
+  auto* device = cmd_list->get_device();
+  auto resource = device->get_resource_from_view(uav);
+  if (resource.handle == 0u) return;
+  if (resource.handle == ao_debug.resource.handle && ao_debug.srv.handle != 0u) return;
+
+  ReleaseAoDebugView(device);
+  auto desc = device->get_resource_desc(resource);
+  reshade::api::resource_view srv = {0u};
+  if (device->create_resource_view(
+          resource, reshade::api::resource_usage::shader_resource,
+          reshade::api::resource_view_desc(reshade::api::format_to_default_typed(desc.texture.format)), &srv)) {
+    ao_debug.resource = resource;
+    ao_debug.srv = srv;
+  }
+}
+
+void PushAoDebugView(reshade::api::command_list* cmd_list, reshade::api::resource_view view) {
+  cmd_list->push_descriptors(
+      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
+      reshade::api::descriptor_table_update{{}, 10, 0, 1, reshade::api::descriptor_type::texture_shader_resource_view, &view});
+}
+
+// Material G-buffers for the light pre-pass lights (not all of them bind them): captured at the
+// sun draw (0x9DC59665: t4 = G-buffer 1, t5 = G-buffer 2) and pushed to t20/t21.
+struct LightGBuffers {
+  reshade::api::resource_view gbuffer1 = {0u};
+  reshade::api::resource_view gbuffer2 = {0u};
+} light_gbuffers;
+
+bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
+  light_gbuffers.gbuffer1 = renodx::utils::state::GetBoundResourceView(
+      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, 4u);
+  light_gbuffers.gbuffer2 = renodx::utils::state::GetBoundResourceView(
+      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, 5u);
   return true;
 }
 
-bool copy_on_replace(reshade::api::command_list* cmd_list) {
-  if (track_next_copy) {
-    ++shader_injection.copyTracker;
+bool OnPointLightReplace(reshade::api::command_list*) {
+  return shader_injection.custom_brdf_diffuse != 0.f
+         || (shader_injection.custom_sss != 0.f && shader_injection.custom_sss_point_lights != 0.f
+             && shader_injection.custom_sss_strength > 0.f);
+}
+
+bool OnPointLightDraw(reshade::api::command_list* cmd_list) {
+  if (shader_injection.custom_brdf_diffuse == 0.f) return true;
+  if (light_gbuffers.gbuffer1.handle == 0u || light_gbuffers.gbuffer2.handle == 0u) return true;
+  reshade::api::resource_view views[2] = {light_gbuffers.gbuffer1, light_gbuffers.gbuffer2};
+  cmd_list->push_descriptors(
+      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
+      reshade::api::descriptor_table_update{{}, 20, 0, 2, reshade::api::descriptor_type::texture_shader_resource_view, views});
+  return true;
+}
+
+void OnDestroyResourceViewLights(reshade::api::device*, reshade::api::resource_view view) {
+  if (view.handle == light_gbuffers.gbuffer1.handle) light_gbuffers.gbuffer1 = {0u};
+  if (view.handle == light_gbuffers.gbuffer2.handle) light_gbuffers.gbuffer2 = {0u};
+}
+
+bool OnAoMainPass(reshade::api::command_list* cmd_list) {
+  if (shader_injection.custom_ao_debug != 0.f) CaptureAoTexture(cmd_list);
+  // Half res GT-VBAO in the game's pass. With the full res passes active, the game's own result
+  // is replaced anyway, so its pass stays vanilla (cheap, and the fallback if full res fails).
+  return shader_injection.custom_ao_mode == 1.f && shader_injection.custom_ao_resolution == 0.f;
+}
+
+reshade::api::resource_view AoDebugSource() {
+  if (ao_full::Active()) return ao_full::ResultView();
+  return ao_debug.srv;
+}
+
+bool OnGradingDraw(reshade::api::command_list* cmd_list) {
+  if (shader_injection.custom_ao_debug != 0.f) {
+    auto view = AoDebugSource();
+    if (view.handle != 0u) PushAoDebugView(cmd_list, view);
   }
   return true;
 }
 
-namespace {
+void OnGradingDrawn(reshade::api::command_list* cmd_list) {
+  if (shader_injection.custom_ao_debug != 0.f && AoDebugSource().handle != 0u) {
+    PushAoDebugView(cmd_list, {0u});
+  }
+}
+
+void OnDestroyResource(reshade::api::device* device, reshade::api::resource resource) {
+  if (resource.handle != 0u && resource.handle == ao_debug.resource.handle) ReleaseAoDebugView(device);
+}
+
+void OnDestroyDeviceAoDebug(reshade::api::device* device) {
+  ReleaseAoDebugView(device);
+}
+
+renodx::mods::shader::CustomShaders custom_shaders = {
+    CustomShaderEntry(0x85E777EF),  // Tone map (luminance tint LUT)
+    CustomShaderEntry(0xF8F57F0A),  // Saturate copy (SDR clip)
+    {0x1F264D17,
+     {
+         .crc32 = 0x1F264D17,
+         .code = __0x1F264D17,
+         .on_draw = &OnGradingDraw,
+         .on_drawn = &OnGradingDrawn,
+     }},  // Color grading LUT + filters (7.2+), AO debug view
+    {0xB88AE7DF,
+     {
+         .crc32 = 0xB88AE7DF,
+         .code = __0xB88AE7DF,
+         .on_replace = &OnAoMainPass,
+         .on_drawn = &ao_full::OnMainPassDrawn,
+     }},  // AO main pass (XeGTAO -> GT-VBAO), full res main + denoise behind it
+    {0x595895C7,
+     {
+         .crc32 = 0x595895C7,
+         .on_drawn = &ao_full::OnTemporalPassDrawn,
+     }},  // AO temporal pass (not replaced), full res temporal behind it
+    {0x18A005E9,
+     {
+         .crc32 = 0x18A005E9,
+         .on_draw = &ao_full::OnViewDepthDraw,
+     }},  // Full res view depth (not replaced), capture of full res depth + normals
+    CustomShaderEntry(0xD31DE90F),  // Bloom bright pass (threshold, knee)
+    CustomShaderEntry(0x1E38C801),  // Bloom merge (strength, saturation)
+    CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
+    CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
+    CustomShaderEntry(0xCDC56365),  // Vignette
+    CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
+    {0x9DC59665,
+     {
+         .crc32 = 0x9DC59665,
+         .code = __0x9DC59665,
+         .on_draw = &OnSunLightDraw,
+     }},  // Sun light (light pre-pass), opaque: diffuse BRDF, captures the material G-buffers
+    CustomShaderEntry(0xABA675C4),  // Sun light, semi transparent layer
+    CustomShaderEntry(0xEFF706B6),  // Sun light, fake specular variant
+    CustomShaderEntry(0x5FA9D33C),  // Sun light, underwater variant
+    CustomShaderEntry(0x0E4B9506),  // Sun light, underwater + fake specular variant
+};
+
+const float TONE_MAP_TYPE_PSYCHOV = 2.f;
 
 renodx::utils::settings::Setting* output_mode_setting = nullptr;
 float active_output_mode = 0.f;
 
-renodx::mods::shader::CustomShaders custom_shaders = {
-    CustomShaderEntry(0x27EBC404),
-    CustomShaderEntry(0x1F264D17), //new LUT permutation, added with 7.2
-    CustomShaderEntryCallback(0xF8F57F0A, &saturate_on_replace),
-    CustomShaderEntry(0x85E777EF),
-    CustomShaderEntry(0xFE5B6B3E),  // BloomPass1 vs
-    // CustomShaderEntry(0xBF06786C), // BloomPass1 ps
-    CustomShaderEntry(0x9B242D09),  // BloomPass2 vs
-    // CustomShaderEntry(0x5E42F039), // BloomPass2 ps
-    CustomShaderEntry(0xCDC56365),                            // Vignette
-    CustomShaderEntryCallback(0x6CFFD968, &copy_on_replace),  // Copy
-    CustomShaderEntryCallback(0xB0CE42B9, &copy_on_replace),  // Copy
-    CustomShaderEntry(0xF6E81A1B)};                           // FullscreenGammaCorrection
-
 renodx::utils::settings::Settings settings = {
-    output_mode_setting = new renodx::utils::settings::Setting{
-        .key = "outputMode",
-        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
-        .default_value = 1.f,
-        .can_reset = false,
-        .label = "Presentation Output",
-        .section = "Tone Mapping",
-        .tooltip = "Selects the presentation format used after restarting the game.",
-        .labels = {"scRGB (FP16)", "HDR10 (10-bit PQ)"},
-        .parse = [](float value) { return value >= 0.5f ? 1.f : 0.f; },
-    },
     new renodx::utils::settings::Setting{
-        .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "Restart the game to apply the presentation output change.",
-        .section = "Tone Mapping",
-        .tint = 0xFF5F5F,
-        .is_visible = []() { return output_mode_setting->GetValue() != active_output_mode; },
-        .is_sticky = true,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "toneMapType",
-        .binding = &shader_injection.toneMapType,
+        .key = "ToneMapType",
+        .binding = &shader_injection.tone_map_type,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 2.f,
         .can_reset = true,
         .label = "Tone Mapper",
         .section = "Tone Mapping",
         .tooltip = "Sets the tone mapper type",
-        .labels = {"Vanilla", "None", "DICE"},
-        .parse = [](float value) { return std::fmin(std::fmax(value, 0.f), 2.f); },
+        .labels = {"Vanilla", "None", "PsychoV"},
     },
     new renodx::utils::settings::Setting{
-        .key = "toneMapPeakNits",
-        .binding = &shader_injection.toneMapPeakNits,
+        .key = "ToneMapPeakNits",
+        .binding = &shader_injection.peak_white_nits,
         .default_value = 1000.f,
-        .can_reset = false,
+        .can_reset = true,
         .label = "Peak Brightness",
         .section = "Tone Mapping",
         .tooltip = "Sets the value of peak white in nits",
         .min = 48.f,
         .max = 4000.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 0; },
     },
     new renodx::utils::settings::Setting{
-        .key = "toneMapGameNits",
-        .binding = &shader_injection.toneMapGameNits,
+        .key = "ToneMapGameNits",
+        .binding = &shader_injection.diffuse_white_nits,
         .default_value = 203.f,
         .label = "Game Brightness",
         .section = "Tone Mapping",
@@ -107,8 +222,8 @@ renodx::utils::settings::Settings settings = {
         .max = 500.f,
     },
     new renodx::utils::settings::Setting{
-        .key = "toneMapUINits",
-        .binding = &shader_injection.toneMapUINits,
+        .key = "ToneMapUINits",
+        .binding = &shader_injection.graphics_white_nits,
         .default_value = 203.f,
         .label = "UI Brightness",
         .section = "Tone Mapping",
@@ -117,140 +232,381 @@ renodx::utils::settings::Settings settings = {
         .max = 500.f,
     },
     new renodx::utils::settings::Setting{
-        .key = "diceShoulderStart",
-        .binding = &shader_injection.diceShoulderStart,
-        .default_value = 0.33f,
-        .label = "DICE Shoulder Start",
+        .key = "WhitePoint",
+        .binding = &shader_injection.swap_chain_custom_color_space,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "White Point",
         .section = "Tone Mapping",
-        .tooltip = "Determines where the highlights curve (shoulder) starts in the DICE tonemapper.",
-        .max = 1.f,
-        .format = "%.2f",
-        .is_enabled = []() { return shader_injection.toneMapType == 2; },
+        .tooltip = "Applied at the HDR10 output, affects game and UI.",
+        .labels = {"US Modern (D65)", "JPN Modern (D93)"},
     },
     new renodx::utils::settings::Setting{
-        .key = "colorGradeExposure",
-        .binding = &shader_injection.colorGradeExposure,
+        .key = "ColorGradeExposure",
+        .binding = &shader_injection.tone_map_exposure,
         .default_value = 1.f,
         .label = "Exposure",
         .section = "Color Grading",
-        .max = 10.f,
+        .max = 2.f,
         .format = "%.2f",
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
+        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
     },
     new renodx::utils::settings::Setting{
-        .key = "colorGradeHighlights",
-        .binding = &shader_injection.colorGradeHighlights,
-        .default_value = 55.f,
+        .key = "ColorGradeHighlights",
+        .binding = &shader_injection.tone_map_highlights,
+        .default_value = 50.f,
         .label = "Highlights",
         .section = "Color Grading",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
+        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
-        .key = "colorGradeShadows",
-        .binding = &shader_injection.colorGradeShadows,
+        .key = "ColorGradeShadows",
+        .binding = &shader_injection.tone_map_shadows,
         .default_value = 50.f,
         .label = "Shadows",
         .section = "Color Grading",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
+        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
-        .key = "colorGradeContrast",
-        .binding = &shader_injection.colorGradeContrast,
-        .default_value = 55.f,
+        .key = "ColorGradeContrast",
+        .binding = &shader_injection.tone_map_contrast,
+        .default_value = 50.f,
         .label = "Contrast",
         .section = "Color Grading",
+        .tooltip = "PsychoV cone response. 50 = vanilla contrast.",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
+        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
-        .key = "colorGradeSaturation",
-        .binding = &shader_injection.colorGradeSaturation,
-        .default_value = 55.f,
+        .key = "ColorGradeSaturation",
+        .binding = &shader_injection.tone_map_saturation,
+        .default_value = 50.f,
         .label = "Saturation",
         .section = "Color Grading",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
+        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
-        .key = "colorGradeBlowout",
-        .binding = &shader_injection.colorGradeBlowout,
-        .default_value = 55.f,
-        .label = "Blowout",
+        .key = "ColorGradeLUTStrength",
+        .binding = &shader_injection.custom_lut_strength,
+        .default_value = 100.f,
+        .label = "LUT Strength",
         .section = "Color Grading",
-        .tooltip = "Controls highlight desaturation due to overexposure.",
+        .tooltip = "Strength of the game's color grading LUT and filters.",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
+        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
-        .key = "hueCorrectionStrength",
-        .binding = &shader_injection.hueCorrectionStrength,
-        .default_value = 50.f,
-        .label = "Hue Correction",
-        .section = "Color Grading",
-        .tooltip = "Controls the strength of the hue correction.",
-        .max = 100.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "gamutExpansion",
-        .binding = &shader_injection.gamutExpansion,
-        .default_value = 20.f,
-        .label = "Gamut Expansion",
-        .section = "Color Grading",
-        .tooltip = "Generates HDR colors (BT.2020) from bright saturated SDR (BT.709) ones.",
-        .max = 100.f,
-        .is_enabled = []() { return shader_injection.toneMapType > 1; },
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "blackFloorOffset",
-        .binding = &shader_injection.blackFloorOffset,
+        .key = "ColorGradeBlackFloorOffset",
+        .binding = &shader_injection.custom_black_floor_offset,
         .default_value = -0.02f,
         .label = "Black Floor Offset",
-        .section = "Miscellaneous",
-        .tooltip = "An offset to apply to the black floor value in the LUT shader. \nThe final value will not go negative so you can set this to the minimum value to ensure the black floor is never raised.\nUnfortunately, the parameter is often used to raise the overall brightness in darker scenes, so you might end up darkening the game too much at times.\nThe game often uses around 0.02 to slightly raise the brightness, so something like -0.02 is a rather safe conservative value to use.",
+        .section = "Color Grading",
+        .tooltip = "Offset for the black lift of the game's color filter. It never goes negative.\n"
+                   "The game often uses about 0.02 to brighten darker scenes slightly, -0.02 removes that.",
         .min = -0.1f,
         .max = 0.f,
         .format = "%.3f",
+        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
     },
     new renodx::utils::settings::Setting{
-        .key = "bloomRadiusMult",
-        .binding = &shader_injection.bloomRadiusMult,
-        .default_value = 1.f,
-        .label = "Bloom Radius Multiplier",
-        .section = "Miscellaneous",
-        .tooltip = "Controls the radius of the game's bloom.",
+        .key = "FxBloom",
+        .binding = &shader_injection.custom_bloom,
+        .default_value = 100.f,
+        .label = "Bloom",
+        .section = "Effects",
+        .tooltip = "Linear scale of the game's bloom. 100 = vanilla, 0 = off.",
+        .max = 200.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "FxBloomSaturation",
+        .binding = &shader_injection.custom_bloom_saturation,
+        .default_value = 50.f,
+        .label = "Bloom Saturation",
+        .section = "Effects",
+        .tooltip = "Brightness driven color push of the bloom. 50 = vanilla, lower is greyer, higher more colorful.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.02f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "FxBloomThreshold",
+        .binding = &shader_injection.custom_bloom_threshold,
+        .default_value = 0.f,
+        .label = "Bloom Threshold Lift",
+        .section = "Effects",
+        .tooltip = "Added to the game's bloom threshold. 0 = vanilla, higher stops mid-bright surfaces from glowing.",
         .max = 1.f,
         .format = "%.2f",
     },
     new renodx::utils::settings::Setting{
-        .key = "vignetteStrength",
-        .binding = &shader_injection.vignetteStrength,
+        .key = "FxBloomKnee",
+        .binding = &shader_injection.custom_bloom_knee,
+        .default_value = 0.f,
+        .label = "Bloom Knee",
+        .section = "Effects",
+        .tooltip = "Soft transition around the threshold. A lifted threshold already gets half its lift as knee.",
+        .max = 1.f,
+        .format = "%.2f",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "FxBloomRadius",
+        .binding = &shader_injection.custom_bloom_radius,
         .default_value = 100.f,
-        .label = "Vignette Strength",
-        .section = "Miscellaneous",
-        .tooltip = "Controls the vignette strength, if enabled in the game options.",
+        .label = "Bloom Radius",
+        .section = "Effects",
+        .tooltip = "Radius of the game's bloom.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "FxVignette",
+        .binding = &shader_injection.custom_vignette,
+        .default_value = 100.f,
+        .label = "Vignette",
+        .section = "Effects",
+        .tooltip = "Vignette strength, if enabled in the game options.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "FxFilmGrain",
+        .binding = &shader_injection.custom_film_grain,
+        .default_value = 0.f,
+        .label = "Film Grain",
+        .section = "Effects",
+        .tooltip = "RenoDX perceptual film grain, game image only.",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
+        .parse = [](float value) { return value * 0.02f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOMode",
+        .binding = &shader_injection.custom_ao_mode,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 2.f,
+        .label = "Ambient Occlusion",
+        .section = "Ambient Occlusion",
+        .tooltip = "Vanilla: the game's XeGTAO (horizon based).\n"
+                   "GT-VBAO: visibility bitmask, objects have a thickness, so light passes behind thin ones (no dark halos).\n"
+                   "CORTAO: screen space ray traced against circular occluders (Daniel Isheden), always full resolution.\n"
+                   "Needs the game's ambient occlusion enabled.",
+        .labels = {"Vanilla", "GT-VBAO", "CORTAO"},
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOResolution",
+        .binding = &shader_injection.custom_ao_resolution,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Resolution",
+        .section = "Ambient Occlusion",
+        .tooltip = "Half: in the game's passes (half resolution, as vanilla).\n"
+                   "Full: the mod's own passes at full resolution (main, denoise, temporal), replaces the game's result.\n"
+                   "Falls back to half automatically if the game's full res inputs are not found.",
+        .labels = {"Half", "Full"},
+        .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOQuality",
+        .binding = &shader_injection.custom_ao_quality,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 3.f,
+        .label = "Quality",
+        .section = "Ambient Occlusion",
+        .tooltip = "GT-VBAO: directions x steps per pixel. Low 4x4, Medium 6x6, High 8x8, Ultra 9x12 (vanilla 6x3).\n"
+                   "CORTAO: occluder samples per pixel (16 rays). Low 8, Medium 12, High 16, Ultra 24.",
+        .labels = {"Low", "Medium", "High", "Ultra"},
+        .is_enabled = []() { return shader_injection.custom_ao_mode != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOStrength",
+        .binding = &shader_injection.custom_ao_strength,
+        .default_value = 100.f,
+        .label = "Strength",
+        .section = "Ambient Occlusion",
+        .max = 200.f,
+        .is_enabled = []() { return shader_injection.custom_ao_mode != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AORadius",
+        .binding = &shader_injection.custom_ao_radius,
+        .default_value = 80.f,
+        .label = "Radius",
+        .section = "Ambient Occlusion",
+        .tooltip = "Scales the game's AO radius.",
+        .min = 25.f,
+        .max = 300.f,
+        .is_enabled = []() { return shader_injection.custom_ao_mode != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOThickness",
+        .binding = &shader_injection.custom_ao_thickness,
+        .default_value = 20.f,
+        .label = "Thickness",
+        .section = "Ambient Occlusion",
+        .tooltip = "GT-VBAO: assumed thickness of objects, relative to the radius. Lower: more light behind thin objects.",
+        .min = 5.f,
+        .max = 200.f,
+        .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOBackfaceBoost",
+        .binding = &shader_injection.custom_ao_backface_boost,
+        .default_value = 0.f,
+        .label = "Backface Boost",
+        .section = "Ambient Occlusion",
+        .tooltip = "CORTAO: enlarges occluders seen from behind (thin objects, characters, under benches).\n"
+                   "More contact shadow and less light leaking, flat ground is not affected. Too high: overshadowing on stairs.",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.custom_ao_mode == 2.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOSlopeCompensation",
+        .binding = &shader_injection.custom_ao_slope_compensation,
+        .default_value = 3.f,
+        .label = "Slope Compensation",
+        .section = "Ambient Occlusion",
+        .tooltip = "CORTAO: how much surfaces seen at a steep angle are enlarged to keep their occlusion.\n"
+                   "Lower: fades out sooner on slopes (less popping and blotches). Higher: more view independent. 1 = off.",
+        .min = 1.f,
+        .max = 8.f,
+        .format = "%.1f",
+        .is_enabled = []() { return shader_injection.custom_ao_mode == 2.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AODebug",
+        .binding = &shader_injection.custom_ao_debug,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Debug View",
+        .section = "Ambient Occlusion",
+        .tooltip = "Shows the ambient occlusion instead of the image (Half: after the game's denoiser, Full: the mod's final full res result).",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "BRDFDiffuse",
+        .binding = &shader_injection.custom_brdf_diffuse,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 3.f,
+        .label = "Diffuse BRDF",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Diffuse shading of the sun and the point, spot and area lights.\n"
+                   "Lambert: vanilla.\n"
+                   "EON: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024). Rough surfaces look flatter, more back scattering, no energy loss.\n"
+                   "Proxima: the diffuse model of The Callisto Protocol (Jimenez et al. 2023). Roughness dependent, softer light-shadow transition.\n"
+                   "Hammon: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering.\n"
+                   "Debug: Lights Off: removes the diffuse sun and point light, to check that the replaced light shaders run.",
+        .labels = {"Lambert (Vanilla)", "EON", "Proxima (Callisto)", "Hammon", "Debug: Lights Off"},
+    },
+    new renodx::utils::settings::Setting{
+        .key = "BRDFSmoothTerminator",
+        .binding = &shader_injection.custom_brdf_smooth_terminator,
+        .default_value = 100.f,
+        .label = "Smooth Terminator",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Proxima: softens the hard edge where light turns into self shadow (low poly faceting).",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.custom_brdf_diffuse == 2.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSSEnable",
+        .binding = &shader_injection.custom_sss,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Contact Shadows",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Screen space contact shadows: short shadows of small details the shadow maps miss\n"
+                   "(feet, furniture, stones, folds of clothing).",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSSLength",
+        .binding = &shader_injection.custom_sss_length,
+        .default_value = 0.5f,
+        .label = "Contact Shadow Length",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Length of the contact shadows in world units (yalms).",
+        .min = 0.05f,
+        .max = 2.f,
+        .format = "%.2f",
+        .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSSThickness",
+        .binding = &shader_injection.custom_sss_thickness,
+        .default_value = 0.2f,
+        .label = "Contact Shadow Thickness",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Assumed thickness of objects. Lower: thin objects (grass, fences) cast less false shadow.",
+        .min = 0.02f,
+        .max = 1.f,
+        .format = "%.2f",
+        .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSSStrength",
+        .binding = &shader_injection.custom_sss_strength,
+        .default_value = 50.f,
+        .label = "Contact Shadow Strength",
+        .section = "Lighting (Experimental)",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSSPointLights",
+        .binding = &shader_injection.custom_sss_point_lights,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Contact Shadows: Point Lights",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Also trace contact shadows for lamps, torches, spot and area lights (interiors, night).\n"
+                   "Costs more where many lights overlap.",
+        .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+    },
+    output_mode_setting = new renodx::utils::settings::Setting{
+        .key = "OutputMode",
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .can_reset = false,
+        .label = "Output",
+        .section = "Display Output",
+        .tooltip = "scRGB: Dalamud plugin windows are shown correctly (UI brightness).\n"
+                   "HDR10: swap chain proxy, Dalamud windows look broken.\n"
+                   "Needs a game restart.",
+        .labels = {"scRGB", "HDR10"},
+        .is_global = true,
+    },
+    new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo.",
-        .section = "About",
+        .label = "Restart the game to apply the output change.",
+        .section = "Display Output",
+        .tint = 0xFF5F5F,
+        .is_visible = []() { return output_mode_setting->GetValue() != active_output_mode; },
+        .is_sticky = true,
+    },
+    new renodx::utils::settings::Setting{
+        .value_type = renodx::utils::settings::SettingValueType::BUTTON,
+        .label = "Reset All",
+        .section = "Options",
+        .group = "button-line-1",
+        .on_change = []() { renodx::utils::settings::ResetSettings(); },
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "HDR Den Discord",
-        .section = "About",
-        .group = "button-line-1",
+        .section = "Options",
+        .group = "button-line-2",
         .tint = 0x5865F2,
         .on_change = []() {
           renodx::utils::platform::LaunchURL("https://discord.gg/Z7kXxw5VDR");
@@ -259,8 +615,8 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "Ersh's Ko-Fi",
-        .section = "About",
-        .group = "button-line-1",
+        .section = "Options",
+        .group = "button-line-2",
         .tint = 0xFF5F5F,
         .on_change = []() {
           renodx::utils::platform::LaunchURL("https://ko-fi.com/ershin");
@@ -269,8 +625,8 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "Pumbo's Ko-Fi",
-        .section = "About",
-        .group = "button-line-1",
+        .section = "Options",
+        .group = "button-line-2",
         .tint = 0xFF5F5F,
         .on_change = []() {
           renodx::utils::platform::LaunchURL("https://buymeacoffee.com/realfiloppi");
@@ -279,41 +635,58 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "ShortFuse's Ko-Fi",
-        .section = "About",
-        .group = "button-line-1",
+        .section = "Options",
+        .group = "button-line-2",
         .tint = 0xFF5F5F,
         .on_change = []() {
           renodx::utils::platform::LaunchURL("https://ko-fi.com/shortfuse");
         },
     },
+    new renodx::utils::settings::Setting{
+        .value_type = renodx::utils::settings::SettingValueType::TEXT,
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV by ShortFuse.",
+        .section = "About",
+    },
 };
 
 void OnPresetOff() {
-  renodx::utils::settings::UpdateSetting("toneMapType", 0.f);
-  renodx::utils::settings::UpdateSetting("toneMapPeakNits", 203.f);
-  renodx::utils::settings::UpdateSetting("toneMapGameNits", 203.f);
-  renodx::utils::settings::UpdateSetting("toneMapUINits", 203.f);
-  renodx::utils::settings::UpdateSetting("colorGradeExposure", 1.f);
-  renodx::utils::settings::UpdateSetting("colorGradeHighlights", 50.f);
-  renodx::utils::settings::UpdateSetting("colorGradeShadows", 50.f);
-  renodx::utils::settings::UpdateSetting("colorGradeContrast", 50.f);
-  renodx::utils::settings::UpdateSetting("colorGradeSaturation", 50.f);
-  renodx::utils::settings::UpdateSetting("colorGradeBlowout", 0.f);
-  renodx::utils::settings::UpdateSetting("hueCorrectionStrength", 0.f);
-  renodx::utils::settings::UpdateSetting("gamutExpansion", 0.f);
-  renodx::utils::settings::UpdateSetting("blackFloorOffset", 0.f);
-  renodx::utils::settings::UpdateSetting("vignetteStrength", 100.f);
-  renodx::utils::settings::UpdateSetting("bloomRadiusMult", 1.f);
+  renodx::utils::settings::UpdateSettings({
+      {"ToneMapType", 0.f},
+      {"ToneMapPeakNits", 203.f},
+      {"ToneMapGameNits", 203.f},
+      {"ToneMapUINits", 203.f},
+      {"WhitePoint", 0.f},
+      {"ColorGradeExposure", 1.f},
+      {"ColorGradeHighlights", 50.f},
+      {"ColorGradeShadows", 50.f},
+      {"ColorGradeContrast", 50.f},
+      {"ColorGradeSaturation", 50.f},
+      {"ColorGradeLUTStrength", 100.f},
+      {"ColorGradeBlackFloorOffset", 0.f},
+      {"FxBloom", 100.f},
+      {"FxBloomSaturation", 50.f},
+      {"FxBloomThreshold", 0.f},
+      {"FxBloomKnee", 0.f},
+      {"FxBloomRadius", 100.f},
+      {"FxVignette", 100.f},
+      {"FxFilmGrain", 0.f},
+      {"AOMode", 0.f},
+      {"BRDFDiffuse", 0.f},
+      {"SSSEnable", 0.f},
+      {"AOResolution", 0.f},
+      {"AODebug", 0.f},
+  });
 }
+
+bool initialized = false;
+bool use_hdr10 = false;
 
 }  // namespace
 
-extern "C" __declspec(dllexport) constexpr const char* NAME = "RenoDX";
-extern "C" __declspec(dllexport) constexpr const char* DESCRIPTION = "RenoDX for Final Fantasy XIV Online";
-
+// scRGB output: the back buffer itself is upgraded to FP16 and converted on present.
+// Runs after everything that draws into the back buffer before ReShade's present event,
+// including Dalamud's plugin windows, so they get the same decode as the game UI.
 struct __declspec(uuid("1228220F-364A-46A2-BB29-1CCE591A018A")) DeviceData {
-  reshade::api::effect_runtime* main_runtime = nullptr;
-  std::atomic_bool rendered_effects = false;
   std::vector<reshade::api::resource_view> swapchain_rtvs;
   reshade::api::pipeline final_pipeline = {};
   reshade::api::resource final_texture = {};
@@ -327,7 +700,6 @@ constexpr reshade::api::pipeline_layout PIPELINE_LAYOUT{0};
 void OnInitDevice(reshade::api::device* device) {
   auto* data = device->create_private_data<DeviceData>();
 
-  // create pipeline
   {
     std::vector<reshade::api::pipeline_subobject> subobjects;
 
@@ -362,25 +734,11 @@ void OnInitDevice(reshade::api::device* device) {
     depth_stencil_state.depth_write_mask = false;
     depth_stencil_state.depth_func = reshade::api::compare_op::always;
     depth_stencil_state.stencil_enable = false;
-    depth_stencil_state.front_stencil_read_mask = 0xFF;
-    depth_stencil_state.front_stencil_write_mask = 0xFF;
-    depth_stencil_state.front_stencil_func = depth_stencil_state.back_stencil_func;
-    depth_stencil_state.front_stencil_fail_op = depth_stencil_state.back_stencil_fail_op;
-    depth_stencil_state.front_stencil_depth_fail_op = depth_stencil_state.back_stencil_depth_fail_op;
-    depth_stencil_state.front_stencil_pass_op = depth_stencil_state.back_stencil_pass_op;
-    depth_stencil_state.back_stencil_read_mask = 0xFF;
-    depth_stencil_state.back_stencil_write_mask = 0xFF;
-    depth_stencil_state.back_stencil_func = reshade::api::compare_op::always;
-    depth_stencil_state.back_stencil_fail_op = reshade::api::stencil_op::keep;
-    depth_stencil_state.back_stencil_depth_fail_op = reshade::api::stencil_op::keep;
-    depth_stencil_state.back_stencil_pass_op = reshade::api::stencil_op::keep;
-
     subobjects.push_back({reshade::api::pipeline_subobject_type::depth_stencil_state, 1, &depth_stencil_state});
 
     device->create_pipeline(PIPELINE_LAYOUT, static_cast<uint32_t>(subobjects.size()), subobjects.data(), &data->final_pipeline);
   }
 
-  // create layout
   {
     reshade::api::pipeline_layout_param new_params;
     new_params.type = reshade::api::pipeline_layout_param_type::push_constants;
@@ -393,55 +751,51 @@ void OnInitDevice(reshade::api::device* device) {
 
 void OnDestroyDevice(reshade::api::device* device) {
   auto* data = device->get_private_data<DeviceData>();
-
+  if (data == nullptr) return;
   device->destroy_pipeline(data->final_pipeline);
   device->destroy_pipeline_layout(data->final_layout);
-
   device->destroy_private_data<DeviceData>();
 }
 
 void OnInitSwapchain(reshade::api::swapchain* swapchain, bool resize) {
-  auto device = swapchain->get_device();
+  auto* device = swapchain->get_device();
   auto* data = device->get_private_data<DeviceData>();
+  if (data == nullptr) return;
 
-  for (int i = 0; i < swapchain->get_back_buffer_count(); ++i) {
+  for (uint32_t i = 0; i < swapchain->get_back_buffer_count(); ++i) {
     auto back_buffer_resource = swapchain->get_back_buffer(i);
     auto back_buffer_desc = device->get_resource_desc(back_buffer_resource);
     auto desc = reshade::api::resource_view_desc(reshade::api::resource_view_type::texture_2d, reshade::api::format_to_default_typed(back_buffer_desc.texture.format), 0, 1, 0, 1);
     device->create_resource_view(back_buffer_resource, reshade::api::resource_usage::render_target, desc, &data->swapchain_rtvs.emplace_back());
   }
 
-  // create copy target
-  {
-    auto back_buffer_resource = swapchain->get_back_buffer(0);
-    auto back_buffer_desc = device->get_resource_desc(back_buffer_resource);
-    reshade::api::resource_desc desc = {};
-    desc.type = reshade::api::resource_type::texture_2d;
-    desc.texture = {
-        back_buffer_desc.texture.width,
-        back_buffer_desc.texture.height,
-        1,
-        1,
-        reshade::api::format_to_typeless(back_buffer_desc.texture.format),
-        1,
-    };
-    desc.heap = reshade::api::memory_heap::gpu_only;
-    desc.usage = reshade::api::resource_usage::copy_dest | reshade::api::resource_usage::shader_resource;
-    desc.flags = reshade::api::resource_flags::none;
-    device->create_resource(desc, nullptr, reshade::api::resource_usage::shader_resource, &data->final_texture);
-    device->create_resource_view(data->final_texture, reshade::api::resource_usage::shader_resource, reshade::api::resource_view_desc(reshade::api::format_to_default_typed(desc.texture.format)), &data->final_texture_view);
-    device->create_sampler({}, &data->final_texture_sampler);
-  }
+  auto back_buffer_desc = device->get_resource_desc(swapchain->get_back_buffer(0));
+  reshade::api::resource_desc desc = {};
+  desc.type = reshade::api::resource_type::texture_2d;
+  desc.texture = {
+      back_buffer_desc.texture.width,
+      back_buffer_desc.texture.height,
+      1,
+      1,
+      reshade::api::format_to_typeless(back_buffer_desc.texture.format),
+      1,
+  };
+  desc.heap = reshade::api::memory_heap::gpu_only;
+  desc.usage = reshade::api::resource_usage::copy_dest | reshade::api::resource_usage::shader_resource;
+  desc.flags = reshade::api::resource_flags::none;
+  device->create_resource(desc, nullptr, reshade::api::resource_usage::shader_resource, &data->final_texture);
+  device->create_resource_view(data->final_texture, reshade::api::resource_usage::shader_resource, reshade::api::resource_view_desc(reshade::api::format_to_default_typed(desc.texture.format)), &data->final_texture_view);
+  device->create_sampler({}, &data->final_texture_sampler);
 }
 
 void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
-  auto device = swapchain->get_device();
+  auto* device = swapchain->get_device();
   auto* data = device->get_private_data<DeviceData>();
+  if (data == nullptr) return;
 
   for (const auto& rtv : data->swapchain_rtvs) {
     device->destroy_resource_view(rtv);
   }
-
   data->swapchain_rtvs.clear();
 
   device->destroy_sampler(data->final_texture_sampler);
@@ -449,17 +803,17 @@ void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
   device->destroy_resource(data->final_texture);
 }
 
-// more or less the same as what reshade does to render its techniques
 void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
-  auto device = queue->get_device();
-  auto cmd_list = queue->get_immediate_command_list();
-
+  auto* device = queue->get_device();
+  auto* cmd_list = queue->get_immediate_command_list();
   auto* data = device->get_private_data<DeviceData>();
+  if (data == nullptr || data->swapchain_rtvs.empty()) return;
 
   auto back_buffer_resource = swapchain->get_current_back_buffer();
   auto back_buffer_desc = device->get_resource_desc(back_buffer_resource);
+  if (back_buffer_desc.texture.format != reshade::api::format::r16g16b16a16_float
+      && back_buffer_desc.texture.format != reshade::api::format::r16g16b16a16_typeless) return;
 
-  // copy backbuffer
   {
     const reshade::api::resource resources[2] = {back_buffer_resource, data->final_texture};
     const reshade::api::resource_usage state_old[2] = {reshade::api::resource_usage::render_target, reshade::api::resource_usage::shader_resource};
@@ -472,16 +826,12 @@ void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swap
 
   cmd_list->bind_pipeline(reshade::api::pipeline_stage::all_graphics, data->final_pipeline);
 
-  cmd_list->barrier(back_buffer_resource, reshade::api::resource_usage::shader_resource, reshade::api::resource_usage::render_target);
-
   reshade::api::render_pass_render_target_desc render_target = {};
   render_target.view = data->swapchain_rtvs.at(swapchain->get_current_back_buffer_index());
   cmd_list->begin_render_pass(1, &render_target, nullptr);
 
   cmd_list->push_descriptors(reshade::api::shader_stage::all_graphics, PIPELINE_LAYOUT, 0, reshade::api::descriptor_table_update{{}, 0, 0, 1, reshade::api::descriptor_type::texture_shader_resource_view, &data->final_texture_view});
   cmd_list->push_descriptors(reshade::api::shader_stage::all_graphics, PIPELINE_LAYOUT, 0, reshade::api::descriptor_table_update{{}, 0, 0, 1, reshade::api::descriptor_type::sampler, &data->final_texture_sampler});
-
-  // push the renodx settings
   cmd_list->push_constants(reshade::api::shader_stage::all_graphics, data->final_layout, 0, 0, sizeof(shader_injection) / 4, &shader_injection);
 
   const reshade::api::viewport viewport = {
@@ -493,75 +843,110 @@ void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swap
 
   cmd_list->draw(3, 1, 0, 0);
   cmd_list->end_render_pass();
-
-  cmd_list->barrier(back_buffer_resource, reshade::api::resource_usage::render_target, reshade::api::resource_usage::shader_resource);
 }
 
-void OnPresentStateReset(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*, const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
-  track_next_copy = false;
-  shader_injection.copyTracker = 0;
-}
+extern "C" __declspec(dllexport) constexpr const char* NAME = "RenoDX";
+extern "C" __declspec(dllexport) constexpr const char* DESCRIPTION = "RenoDX for Final Fantasy XIV Online";
 
 BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   switch (fdw_reason) {
-    case DLL_PROCESS_ATTACH: {
-      if (!reshade::register_addon(h_module)) {
-        return FALSE;
+    case DLL_PROCESS_ATTACH:
+      if (!reshade::register_addon(h_module)) return FALSE;
+
+      if (!initialized) {
+        renodx::mods::shader::force_pipeline_cloning = true;
+        renodx::mods::shader::expected_constant_buffer_space = 50;
+        renodx::mods::shader::expected_constant_buffer_index = 13;
+        renodx::mods::shader::allow_multiple_push_constants = true;
+
+        // Output mode is read once at startup (swap chain format can't change live).
+        renodx::utils::settings::LoadSetting(renodx::utils::settings::global_name, output_mode_setting);
+        active_output_mode = output_mode_setting->GetValue();
+        use_hdr10 = active_output_mode >= 0.5f;
+        shader_injection.swap_chain_output_preset = use_hdr10 ? 1.f : 2.f;
+
+        renodx::mods::swapchain::SetUseHDR10(use_hdr10);
+        renodx::mods::swapchain::use_resize_buffer = false;
+        if (use_hdr10) {
+          // HDR10 (PQ, BT.2020) through the swap chain proxy.
+          renodx::mods::swapchain::use_resource_cloning = true;
+          renodx::mods::swapchain::expected_constant_buffer_index = 13;
+          renodx::mods::swapchain::expected_constant_buffer_space = 50;
+          renodx::mods::swapchain::swap_chain_proxy_shaders = {
+              {
+                  reshade::api::device_api::d3d11,
+                  {
+                      .vertex_shader = __swap_chain_proxy_vertex_shader_dx11,
+                      .pixel_shader = __swap_chain_proxy_pixel_shader_dx11,
+                  },
+              },
+          };
+        }
+
+        // Back buffer sized RGBA8/BGRA8 render targets (UI, final composition)
+        renodx::mods::swapchain::resource_upgrade_infos.push_back({
+            .old_format = reshade::api::format::r8g8b8a8_unorm,
+            .new_format = reshade::api::format::r16g16b16a16_float,
+            .use_resource_view_cloning = use_hdr10,
+            .usage_include = reshade::api::resource_usage::render_target,
+        });
+        renodx::mods::swapchain::resource_upgrade_infos.push_back({
+            .old_format = reshade::api::format::b8g8r8a8_unorm,
+            .new_format = reshade::api::format::r16g16b16a16_float,
+            .use_resource_view_cloning = use_hdr10,
+            .usage_include = reshade::api::resource_usage::render_target,
+        });
+
+        initialized = true;
       }
-
-      renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff);
-
-      active_output_mode = output_mode_setting->GetValue();
-      const bool use_hdr10 = active_output_mode >= 0.5f;
-      shader_injection.swapChainOutputPreset = use_hdr10 ? 1.f : 2.f;
-
-      renodx::mods::swapchain::SetUseHDR10(use_hdr10);
-      if (use_hdr10) {
-        renodx::mods::swapchain::use_resource_cloning = true;
-        renodx::mods::swapchain::swapchain_proxy_compatibility_mode = false;
-        renodx::mods::swapchain::expected_constant_buffer_index = 13;
-        renodx::mods::swapchain::swap_chain_proxy_vertex_shader = __final_vertex_shader;
-        renodx::mods::swapchain::swap_chain_proxy_pixel_shader = __final_pixel_shader;
-      }
-      renodx::mods::swapchain::Use(fdw_reason, use_hdr10 ? &shader_injection : nullptr);
-      renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
-
-      renodx::mods::swapchain::swap_chain_upgrade_targets.push_back({
-          .old_format = reshade::api::format::r8g8b8a8_unorm,
-          .new_format = reshade::api::format::r16g16b16a16_float,
-      });
-
-      //Only needed if Gamma Correction is active?????? (GammaCorrection != 50)
-      renodx::mods::swapchain::swap_chain_upgrade_targets.push_back({
-          .old_format = reshade::api::format::b8g8r8a8_unorm,
-          .new_format = reshade::api::format::r16g16b16a16_float,
-      });
-
-      if (!use_hdr10) {
-        reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
-        reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
-        reshade::register_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
-        reshade::register_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
-        reshade::register_event<reshade::addon_event::present>(OnPresent);
-      }
-      reshade::register_event<reshade::addon_event::present>(OnPresentStateReset);
 
       break;
-    }
     case DLL_PROCESS_DETACH:
-      if (active_output_mode < 0.5f) {
-        reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
-        reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
-        reshade::unregister_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
-        reshade::unregister_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
-        reshade::unregister_event<reshade::addon_event::present>(OnPresent);
-      }
-      reshade::unregister_event<reshade::addon_event::present>(OnPresentStateReset);
-
       reshade::unregister_addon(h_module);
       break;
-    default:
-      break;
+  }
+
+  renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff);
+  renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
+
+  if (!use_hdr10) {
+    if (fdw_reason == DLL_PROCESS_ATTACH) {
+      reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
+      reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::register_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
+      reshade::register_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
+      reshade::register_event<reshade::addon_event::present>(OnPresent);
+    } else if (fdw_reason == DLL_PROCESS_DETACH) {
+      reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
+      reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::unregister_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
+      reshade::unregister_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
+      reshade::unregister_event<reshade::addon_event::present>(OnPresent);
+    }
+  }
+  if (fdw_reason == DLL_PROCESS_ATTACH) {
+    for (const auto& [crc32, code] : point_lights::kShaders) {
+      custom_shaders[crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = crc32,
+          .code = code,
+          .on_replace = &OnPointLightReplace,
+          .on_draw = &OnPointLightDraw,
+      };
+    }
+    reshade::register_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceViewLights);
+  } else if (fdw_reason == DLL_PROCESS_DETACH) {
+    reshade::unregister_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceViewLights);
+  }
+  renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
+  ao_full::Use(fdw_reason, &shader_injection);
+  renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
+
+  if (fdw_reason == DLL_PROCESS_ATTACH) {
+    reshade::register_event<reshade::addon_event::destroy_resource>(OnDestroyResource);
+    reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDeviceAoDebug);
+  } else if (fdw_reason == DLL_PROCESS_DETACH) {
+    reshade::unregister_event<reshade::addon_event::destroy_resource>(OnDestroyResource);
+    reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDeviceAoDebug);
   }
 
   return TRUE;

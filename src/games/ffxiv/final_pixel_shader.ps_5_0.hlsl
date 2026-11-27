@@ -1,29 +1,15 @@
+// scRGB output: runs on present over the whole back buffer, so overlays drawn into it
+// before (Dalamud plugin windows) get the same 2.2 decode and UI brightness as the game UI.
 #include "./shared.h"
 
 SamplerState sourceSampler_s : register(s0);
 Texture2D<float4> sourceTexture : register(t0);
 
 void main(
-        float4 vpos : SV_Position,
-        float2 texcoord : TEXCOORD,
-    out float4 output : SV_Target0)
-{
-    float4 color = sourceTexture.Sample(sourceSampler_s, texcoord.xy);
-
-    if (injectedData.toneMapType == 0) {
-        color = saturate(color);
-    }
-
-    // linearize
-    color.rgb = sign(color.rgb) * pow(abs(color.rgb), 2.2f);
-    color.a = saturate(color.a);
-
-    if (injectedData.swapChainOutputPreset == renodx::draw::SWAP_CHAIN_OUTPUT_PRESET_HDR10) {
-        color.rgb = renodx::draw::SwapChainPass(color.rgb, texcoord.xy);
-    } else {
-        // Preserve the original linear scRGB presentation path.
-        color.rgb *= injectedData.toneMapUINits / 80.f;
-    }
-
-    output.rgba = color;
+    float4 vpos : SV_Position,
+    float2 texcoord : TEXCOORD,
+    out float4 output : SV_Target0) {
+  float4 color = sourceTexture.Sample(sourceSampler_s, texcoord.xy);
+  output.rgb = renodx::draw::SwapChainPass(color.rgb, vpos.xy);
+  output.a = saturate(color.a);
 }

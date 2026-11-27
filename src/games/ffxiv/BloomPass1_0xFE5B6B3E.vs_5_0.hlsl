@@ -20,7 +20,7 @@ void main(
   out float4 o4 : TEXCOORD3,
   out float4 o5 : TEXCOORD4)
 {
-  float radiusMult = injectedData.bloomRadiusMult;
+  float radiusMult = CUSTOM_BLOOM_RADIUS;
 
   float4 r0;
   r0.xy = v0.xy * cParam[0].xy + cParam[0].zw;

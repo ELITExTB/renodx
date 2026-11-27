@@ -1,0 +1,86 @@
+// Full resolution AO temporal filter, a port of the game's 0x595895C7 (reprojection with
+// velocity, depth based disocclusion, variance clamp of the history).
+// Dispatched by the addon at the draw right after the game's temporal pass, so that pass's
+// compute bindings are still in place: cConstant0 (b0), cConstant1 (b1), velocity (t0, s0),
+// history sampler (s1), current and previous half res depth (t3/t4, s2/s3).
+#include "./ao_full_common.hlsli"
+
+cbuffer cConstant0 : register(b0) {
+  float4 cConstant0[6] : packoffset(c0);   // [2] half res size/pixel size, [5].zw history uv scale
+}
+
+cbuffer cConstant1 : register(b1) {
+  float4 cConstant1[2] : packoffset(c0);   // [0].xy jitter (half res pixels), [1] blend/clamp params
+}
+
+SamplerState g_VelocityBufferS_s : register(s0);
+SamplerState g_HistoryS_s : register(s1);
+SamplerState g_SamplerDepthS_s : register(s2);
+SamplerState g_PrvDepthBufferS_s : register(s3);
+Texture2D<float4> g_VelocityBufferT : register(t0);
+Texture2D<float4> g_SamplerDepthT : register(t3);
+Texture2D<float4> g_PrvDepthBufferT : register(t4);
+Texture2D<float> g_CurrentAOT : register(t22);       // mod: full res denoised AO
+Texture2D<float4> g_HistoryT : register(t24);        // mod: previous full res result
+RWTexture2D<float4> u_result : register(u0);         // mod: full res result (x = AO, w = 0)
+
+static uint2 g_size;
+
+float LoadAO(int2 p) {
+  return g_CurrentAOT.Load(int3(clamp(p, int2(0, 0), int2(g_size) - 1), 0));
+}
+
+[numthreads(8, 8, 1)]
+void main(uint3 vThreadID : SV_DispatchThreadID) {
+  g_CurrentAOT.GetDimensions(g_size.x, g_size.y);
+  if (any(vThreadID.xy >= g_size)) return;
+  const int2 p = int2(vThreadID.xy);
+  const float2 pixel_size = 1.f / float2(g_size);
+  const float2 uv = (float2(p) + 0.5f) * pixel_size;
+
+  float ao = LoadAO(p);
+  float2 velocity = g_VelocityBufferT.SampleLevel(g_VelocityBufferS_s, float2(p) * pixel_size, 0).xy;
+  // The game measures motion in its half res pixels.
+  float motion_weight = max(0.f, 1.f - length(velocity * cConstant0[2].xy) / 256.f);
+
+  float2 prev_uv = uv + velocity;
+  float current_depth = g_SamplerDepthT.GatherRed(g_SamplerDepthS_s, uv).x;
+  float2 prev_depth_uv = (prev_uv + cConstant1[0].xy * cConstant0[2].zw) * cConstant0[5].zw;
+  float prev_depth = g_PrvDepthBufferT.GatherRed(g_PrvDepthBufferS_s, prev_depth_uv).x - 0.001f;
+  float valid = current_depth >= prev_depth ? 1.f : 0.f;
+  float inside = all(prev_uv >= 0.f) && all(prev_uv < 1.f) ? 1.f : 0.f;
+
+  float result;
+  float history_weight;
+  if (valid * inside * motion_weight > 0.f) {
+    // Own full res history, exactly the texture size (no uv scale).
+    float2 history = g_HistoryT.SampleLevel(g_HistoryS_s, prev_uv, 0).xz;
+
+    // Variance clamp over the 3x3 neighborhood (the game does it in YCoCg of a gray value,
+    // which reduces to this).
+    float sum = 0.f, sum_sq = 0.f;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+      [unroll] for (int x = -1; x <= 1; ++x) {
+        float value = LoadAO(p + int2(x, y));
+        sum += value;
+        sum_sq += value * value;
+      }
+    }
+    float mean = sum / 9.f;
+    float sigma = sqrt(max(sum_sq / 9.f - mean * mean, 3e-7f));
+    float gamma = motion_weight * motion_weight * (cConstant1[1].w - cConstant1[1].z) + cConstant1[1].z;
+    float clamped = clamp(history.x, mean - sigma * gamma, mean + sigma * gamma);
+
+    // History confidence accumulates in z: w' = 1 / (2 - w * motion).
+    float confidence = history.y * motion_weight;
+    history_weight = saturate(1.f / (2.f - confidence));
+    float blend = saturate(exp2(log2(max(cConstant1[1].x * confidence, 1e-20f)) * cConstant1[1].y));
+    result = lerp(ao, clamped, blend);
+  } else {
+    result = (4.f * ao + LoadAO(p + int2(-1, -1)) + LoadAO(p + int2(-1, 1))
+              + LoadAO(p + int2(1, 1)) + LoadAO(p + int2(1, -1))) * 0.125f;
+    history_weight = 0.5f;
+  }
+
+  u_result[p] = float4(result, result, history_weight, 0.f);
+}

@@ -1,0 +1,30 @@
+// Bloom merge (based on jann-hann's FFXIV bloom work): combines the smaller bloom level
+// (sInput, weight .x) with the larger one (sMerge1, weight .y), then a brightness driven
+// saturation push (.z). Strength scales the bloom weight once, so it is linear.
+#include "./shared.h"
+
+cbuffer cMergeWeight : register(b0) {
+  float4 cMergeWeight : packoffset(c0);
+}
+
+SamplerState sInputS_s : register(s0);
+SamplerState sMerge1S_s : register(s1);
+Texture2D<float4> sInputT : register(t0);
+Texture2D<float4> sMerge1T : register(t1);
+
+void main(
+    float4 v0 : SV_POSITION0,
+    float2 v1 : TEXCOORD0,
+    out float4 o0 : SV_TARGET0) {
+  float4 bloom = sInputT.Sample(sInputS_s, v1.xy);
+  float4 merge = sMerge1T.Sample(sMerge1S_s, v1.xy);
+
+  // vanilla: cMergeWeight.x * bloom + cMergeWeight.y * merge
+  float4 combined = cMergeWeight.y * merge + (cMergeWeight.x * CUSTOM_BLOOM) * bloom;
+  o0.w = combined.w;
+
+  float sum_rgb = combined.r + combined.g + combined.b;
+  float strength = saturate(sum_rgb * (cMergeWeight.z * CUSTOM_BLOOM_SATURATION) * (1.f / 3.f));
+  float grey = sum_rgb * 0.5f;
+  o0.rgb = strength * (combined.rgb - grey) + grey;
+}
