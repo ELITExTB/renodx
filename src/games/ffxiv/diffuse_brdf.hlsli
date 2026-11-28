@@ -48,8 +48,8 @@ float3 EonFactor(float3 albedo, float r, float n_dot_l, float n_dot_v, float l_d
 // Earl Hammon Jr., "PBR Diffuse Lighting for GGX+Smith Microsurfaces", GDC 2017. Matches the game's
 // GGX + Smith specular. alpha = GGX alpha (roughness squared, as the game's specular uses it).
 // pi * f / rho * N.L, f = rho * single + rho^2 * multi.
-float3 HammonFactor(float3 albedo, float alpha, float n_dot_l, float n_dot_v, float n_dot_h, float v_dot_h) {
-  float facing = 0.5f + 0.5f * v_dot_h;
+float3 HammonFactor(float3 albedo, float alpha, float n_dot_l, float n_dot_v, float n_dot_h, float l_dot_v) {
+  float facing = 0.5f + 0.5f * l_dot_v;  // = (V.H)^2, in [0, 1]
   float rough = facing * (0.9f - 0.4f * facing) * ((0.5f + n_dot_h) / max(n_dot_h, 0.1f));
   float l5 = pow(1.f - n_dot_l, 5.f);
   float v5 = pow(1.f - n_dot_v, 5.f);
@@ -88,9 +88,9 @@ float3 DiffuseBrdfFactor(float3 n, float3 position, float3 l, float roughness, f
   if (CUSTOM_BRDF_DIFFUSE == 1.f) {
     return EonFactor(albedo, roughness, n_dot_l, n_dot_v, l_dot_v);
   }
-  float3 h = normalize(v + l);
+  float3 h = (v + l) * rsqrt(max(dot(v + l, v + l), 1e-8f));  // l = -v would be 0/0
   if (CUSTOM_BRDF_DIFFUSE == 3.f) {
-    return HammonFactor(albedo, roughness * roughness, n_dot_l, n_dot_v, saturate(dot(n, h)), saturate(dot(v, h)));
+    return HammonFactor(albedo, roughness * roughness, n_dot_l, n_dot_v, saturate(dot(n, h)), l_dot_v);
   }
   return ProximaFactor(roughness, n_dot_l, dot(h, n), dot(h, l), max(dot(-v, l), 0.f), CUSTOM_BRDF_TERMINATOR);
 }

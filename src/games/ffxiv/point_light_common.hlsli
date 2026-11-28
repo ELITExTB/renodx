@@ -14,6 +14,7 @@ float3 PointLightBrdfScale(float3 n, float3 pos, float3 l, float2 uv) {
   if (CUSTOM_BRDF_DIFFUSE == 0.f || n_dot_l <= 1e-4f) return 1.f.xxx;
   uint2 size;
   g_ModGBuffer1T.GetDimensions(size.x, size.y);
+  if (size.x == 0u) return 1.f.xxx;  // G-buffers not captured (no sun draw yet): vanilla
   int2 p = int2(saturate(uv) * float2(size));
   p = min(p, int2(size) - 1);
   float roughness = g_ModGBuffer1T.Load(int3(p, 0)).y;

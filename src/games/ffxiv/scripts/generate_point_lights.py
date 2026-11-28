@@ -64,6 +64,9 @@ WRAPPER = """
 
 void main({params}) {{
   LightMain({args});
+  // Unlit pixels (outside the light volume / shadowed) need neither BRDF nor contact shadows.
+  [branch]
+  if (all(o0.xyz <= 0.f) && all(o1.xyz <= 0.f)) return;
   float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
   float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
   float4 clip_pos = float4(v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw, max(9.99999997e-007, depth), 1);
@@ -76,14 +79,11 @@ void main({params}) {{
   n = normalize(float3(dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, n),
                        dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, n),
                        dot(g_CameraParameter.m_ViewMatrix._m20_m21_m22, n)));
-  o0.xyz *= PointLightBrdfScale(n, pos, {brdf_light}, uv);
+  if (any(o0.xyz > 0.f)) o0.xyz *= PointLightBrdfScale(n, pos, {brdf_light}, uv);
   // mod: contact shadows (diffuse + specular)
-  [branch]
-  if (any(o0.xyz > 0.f) || any(o1.xyz > 0.f)) {{
-    float contact = ScreenSpaceShadowLight(v0.xy, pos, n, {sss_light}, {directional});
-    o0.xyz *= contact;
-    o1 *= contact;
-  }}
+  float contact = ScreenSpaceShadowLight(v0.xy, pos, n, {sss_light}, {directional});
+  o0.xyz *= contact;
+  o1 *= contact;
 }}
 """
 

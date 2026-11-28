@@ -49,8 +49,9 @@ float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 
     steps = clamp(int(ceil(length(screen) * 0.5f)), 4, max_steps);
   }
 
-  // Interleaved gradient noise jitter (smoothed by the game's TAA).
-  float jitter = frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
+  // Interleaved gradient noise jitter, moved every frame so the game's TAA can average it.
+  float2 noise_pixel = pixel + 5.588238f * CUSTOM_FRAME_INDEX;
+  float jitter = frac(52.9829189f * frac(dot(noise_pixel, float2(0.06711056f, 0.00583715f))));
 
   float occlusion = 0.f;
   [loop]
@@ -69,7 +70,7 @@ float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 
     if (delta > 0.f && delta < thickness) {
       // Fade out towards the ray end and the screen border.
       float2 border = saturate(min(uv, 1.f - uv) * 20.f);
-      occlusion = (1.f - float(i) / steps) * border.x * border.y;
+      occlusion = (1.f - t) * border.x * border.y;
       break;
     }
   }

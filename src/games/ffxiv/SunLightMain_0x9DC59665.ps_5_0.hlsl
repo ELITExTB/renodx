@@ -324,7 +324,7 @@ void main(
   r0.y = r0.y * r2.w + r0.x;
   r0.x = min(r0.y, r0.x);
   r0.xy = r0.xx * r6.xy;
-  r0.xy *= ScreenSpaceShadow(v0.xy, r2.xyz, r1.xyz, g_LightParam.m_Direction.xyz);  // mod: contact shadows
+  if (r0.x + r0.y > 0.f) r0.xy *= ScreenSpaceShadow(v0.xy, r2.xyz, r1.xyz, g_LightParam.m_Direction.xyz);  // mod: contact shadows (skipped if already shadowed)
   r2.w = r0.x + r0.y;
   r2.w = cmp(0 < r2.w);
   r2.w = (int)r8.x | (int)r2.w;

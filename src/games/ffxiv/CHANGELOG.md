@@ -3,6 +3,24 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
+## Unreleased
+
+### Fixed
+- Hammon BRDF used V.H instead of L.V for its facing term, so rough surfaces were too bright
+  with light from the side or behind. Hammon is the default, so the default look changes slightly.
+- Contact shadows and the material G-buffer capture now also work for the other four sun variants
+  (semi transparent layer, fake specular, underwater).
+- Point lights fall back to vanilla if the material G-buffers weren't captured yet.
+- SDR display detection (brightness) also works with HDR10 output.
+- Contact shadow noise changes every frame, so TAA can smooth it.
+
+### Performance
+- No contact shadow ray march for sun pixels that are already in shadow, and no BRDF / contact
+  shadow work for unlit point light pixels.
+
+### Other
+- Full res AO samples the motion vectors at the pixel center, and small robustness fixes.
+
 ## 1.1.0
 
 ### Added

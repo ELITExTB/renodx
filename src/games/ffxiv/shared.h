@@ -47,7 +47,7 @@ struct ShaderInjectData {
   float custom_sss_strength;
   float custom_sss_point_lights;
   float custom_sdr_display;  // set by the addon: Windows HDR is off
-  float padding1;
+  float custom_frame_index;  // set by the addon: 0..63, temporal noise offset
   float padding2;
 };
 
@@ -106,6 +106,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SSS_STRENGTH        shader_injection.custom_sss_strength
 #define CUSTOM_SSS_POINT_LIGHTS    shader_injection.custom_sss_point_lights
 #define CUSTOM_SDR_DISPLAY         shader_injection.custom_sdr_display
+#define CUSTOM_FRAME_INDEX         shader_injection.custom_frame_index
 #define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 

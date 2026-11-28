@@ -39,7 +39,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const float2 uv = (float2(p) + 0.5f) * pixel_size;
 
   float ao = LoadAO(p);
-  float2 velocity = g_VelocityBufferT.SampleLevel(g_VelocityBufferS_s, float2(p) * pixel_size, 0).xy;
+  // The game samples at the pixel corner (made for its half res AO); full res uses the center.
+  float2 velocity = g_VelocityBufferT.SampleLevel(g_VelocityBufferS_s, uv, 0).xy;
   // The game measures motion in its half res pixels.
   float motion_weight = max(0.f, 1.f - length(velocity * cConstant0[2].xy) / 256.f);
 

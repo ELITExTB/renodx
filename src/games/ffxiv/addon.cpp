@@ -172,16 +172,15 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
-    {0x9DC59665,
-     {
-         .crc32 = 0x9DC59665,
-         .code = __0x9DC59665,
-         .on_draw = &OnSunLightDraw,
-     }},  // Sun light (light pre-pass), opaque: diffuse BRDF, captures the material G-buffers
-    CustomShaderEntry(0xABA675C4),  // Sun light, semi transparent layer
-    CustomShaderEntry(0xEFF706B6),  // Sun light, fake specular variant
-    CustomShaderEntry(0x5FA9D33C),  // Sun light, underwater variant
-    CustomShaderEntry(0x0E4B9506),  // Sun light, underwater + fake specular variant
+    // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
+    // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
+#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw}}
+    SUN_LIGHT_ENTRY(0x9DC59665),  // opaque (main)
+    SUN_LIGHT_ENTRY(0xABA675C4),  // semi transparent layer
+    SUN_LIGHT_ENTRY(0xEFF706B6),  // fake specular variant
+    SUN_LIGHT_ENTRY(0x5FA9D33C),  // underwater variant
+    SUN_LIGHT_ENTRY(0x0E4B9506),  // underwater + fake specular variant
+#undef SUN_LIGHT_ENTRY
 };
 
 const float TONE_MAP_TYPE_PSYCHOV = 2.f;
@@ -208,7 +207,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "SDR display (Windows HDR off): brightness fixed at 80 nits, SDR gamma applied.",
+        .label = "SDR display (Windows HDR off): brightness fixed at 80 nits (and SDR gamma with scRGB output).",
         .section = "Tone Mapping",
         .tint = 0x5F9FFF,
         .is_visible = []() { return !IsHdrDisplay(); },
@@ -254,7 +253,7 @@ renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "White Point",
         .section = "Tone Mapping",
-        .tooltip = "Applied at the HDR10 output, affects game and UI.",
+        .tooltip = "Applied at the output, affects game and UI.",
         .labels = {"US Modern (D65)", "JPN Modern (D93)"},
     },
     new renodx::utils::settings::Setting{
@@ -756,11 +755,11 @@ void OnInitDevice(reshade::api::device* device) {
   }
 
   {
-    reshade::api::pipeline_layout_param new_params;
-    new_params.type = reshade::api::pipeline_layout_param_type::push_constants;
-    new_params.push_constants.count = 1;
-    new_params.push_constants.dx_register_index = 13;
-    new_params.push_constants.visibility = reshade::api::shader_stage::vertex | reshade::api::shader_stage::pixel | reshade::api::shader_stage::compute;
+    reshade::api::constant_range constants = {};
+    constants.count = sizeof(shader_injection) / 4;  // matches the push in OnPresent
+    constants.dx_register_index = 13;
+    constants.visibility = reshade::api::shader_stage::vertex | reshade::api::shader_stage::pixel | reshade::api::shader_stage::compute;
+    const reshade::api::pipeline_layout_param new_params(constants);
     device->create_pipeline_layout(1, &new_params, &data->final_layout);
   }
 }
@@ -799,9 +798,15 @@ void OnInitSwapchain(reshade::api::swapchain* swapchain, bool resize) {
   desc.heap = reshade::api::memory_heap::gpu_only;
   desc.usage = reshade::api::resource_usage::copy_dest | reshade::api::resource_usage::shader_resource;
   desc.flags = reshade::api::resource_flags::none;
-  device->create_resource(desc, nullptr, reshade::api::resource_usage::shader_resource, &data->final_texture);
-  device->create_resource_view(data->final_texture, reshade::api::resource_usage::shader_resource, reshade::api::resource_view_desc(reshade::api::format_to_default_typed(desc.texture.format)), &data->final_texture_view);
-  device->create_sampler({}, &data->final_texture_sampler);
+  const bool ok = device->create_resource(desc, nullptr, reshade::api::resource_usage::shader_resource, &data->final_texture)
+                  && device->create_resource_view(data->final_texture, reshade::api::resource_usage::shader_resource, reshade::api::resource_view_desc(reshade::api::format_to_default_typed(desc.texture.format)), &data->final_texture_view)
+                  && device->create_sampler({}, &data->final_texture_sampler);
+  if (!ok) {
+    // OnPresent skips the final pass without render targets.
+    reshade::log::message(reshade::log::level::error, "ffxiv: failed to create the final pass resources");
+    for (auto rtv : data->swapchain_rtvs) device->destroy_resource_view(rtv);
+    data->swapchain_rtvs.clear();
+  }
 }
 
 void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
@@ -844,8 +849,14 @@ void UpdateDisplayMode(reshade::api::swapchain* swapchain) {
   }
 }
 
-void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
+// Runs in both output modes (the final pass below only with scRGB).
+void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
   UpdateDisplayMode(swapchain);
+  static uint32_t frame = 0u;
+  shader_injection.custom_frame_index = static_cast<float>(++frame % 64u);
+}
+
+void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
   auto* device = queue->get_device();
   auto* cmd_list = queue->get_immediate_command_list();
   auto* data = device->get_private_data<DeviceData>();
@@ -950,6 +961,12 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
 
   renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff);
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
+
+  if (fdw_reason == DLL_PROCESS_ATTACH) {
+    reshade::register_event<reshade::addon_event::present>(OnPresentAlways);
+  } else if (fdw_reason == DLL_PROCESS_DETACH) {
+    reshade::unregister_event<reshade::addon_event::present>(OnPresentAlways);
+  }
 
   if (!use_hdr10) {
     if (fdw_reason == DLL_PROCESS_ATTACH) {

@@ -130,7 +130,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     float3 projected_normal = normal - axis * dot(normal, axis);
     float sign_n = sign(dot(ortho_direction, projected_normal));
     float projected_length = length(projected_normal);
-    float cos_n = saturate(dot(projected_normal, view_vec) / projected_length);
+    float cos_n = saturate(dot(projected_normal, view_vec) / max(projected_length, 1e-6f));
     float n = sign_n * FastACos(cos_n);
     float sin_n_s = sin(n);
     float cos_n_s = cos(n);
