@@ -52,6 +52,6 @@ void main(
   } else {
     hdr *= RENODX_TONE_MAP_EXPOSURE;
   }
-  hdr = ApplyGrain(hdr, v0.xy);
+  hdr = ApplyGrain(hdr, v1.xy);
   o0.xyz = renodx::draw::RenderIntermediatePass(hdr);
 }

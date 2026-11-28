@@ -11,6 +11,8 @@ Rename `## Unreleased` to the version before tagging.
   Off by default. Needs the game's ambient occlusion enabled (the motion vectors are taken from it).
 
 ### Fixed
+- Film grain showed a diagonal stripe pattern (its noise hash got pixel positions instead of
+  texture coordinates, sin() loses precision there, mostly visible on AMD).
 - Diffuse BRDF and contact shadows underwater: the game draws the underwater sun with a second
   permutation (0x6A2EEAD2) of the underwater shader, which is now replaced too.
 

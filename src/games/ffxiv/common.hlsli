@@ -85,9 +85,11 @@ float3 BridgeFromSdr(float3 sdr, SdrBridge bridge, float3 fallback) {
 }
 
 // RenoDX perceptual film grain, game image only (UI is drawn later).
-float3 ApplyGrain(float3 linear_color, float2 position) {
+// uv: texture coordinates (0-1). The grain hash is sin() based; pixel positions (thousands) push it
+// out of the range GPUs compute sin() precisely in, which shows as diagonal stripes.
+float3 ApplyGrain(float3 linear_color, float2 uv) {
   if (CUSTOM_FILM_GRAIN == 0.f) return linear_color;
-  return renodx::effects::ApplyFilmGrain(linear_color, position, CUSTOM_RANDOM, CUSTOM_FILM_GRAIN * 0.03f, 1.f);
+  return renodx::effects::ApplyFilmGrain(linear_color, uv, CUSTOM_RANDOM, CUSTOM_FILM_GRAIN * 0.03f, 1.f);
 }
 
 #endif  // SRC_GAMES_FFXIV_COMMON_HLSLI_
