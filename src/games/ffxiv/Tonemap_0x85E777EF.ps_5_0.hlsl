@@ -35,9 +35,12 @@ void main(
 
   // RenoDX: the tint LUT is relative (coordinate clamped at 1), so above its range it
   // simply extends linearly. Map that extended vanilla signal in display linear.
+  // The output is converted to the intermediate (game brightness relative to the UI) here, as the
+  // tone map always runs; the color grading 0x1F264D17 is skipped in some places (housing, gpose).
   float3 encoded = sqrt(r0.xyz);
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_VANILLA) {
-    o0.xyz = encoded;
+    // Vanilla clips in the saturate copy 0xF8F57F0A; clip here, before the brightness scale.
+    o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(saturate(encoded)));
     return;
   }
 
@@ -47,5 +50,6 @@ void main(
   } else {
     hdr *= RENODX_TONE_MAP_EXPOSURE;
   }
-  o0.xyz = EncodeGame(hdr);
+  hdr = ApplyGrain(hdr, v0.xy);
+  o0.xyz = renodx::draw::RenderIntermediatePass(hdr);
 }

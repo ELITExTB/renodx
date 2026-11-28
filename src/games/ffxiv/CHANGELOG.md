@@ -5,6 +5,11 @@ Rename `## Unreleased` to the version before tagging.
 
 ## Unreleased
 
+### Fixed
+- Game Brightness had no effect (and UI Brightness scaled the game too) where the game skips its
+  color grading pass, e.g. in housing interiors and gpose. Game brightness and film grain are now
+  applied in the tone map pass, which always runs.
+
 ### Performance
 - Contact shadows: the step count follows the ray's length on screen (fewer steps for distant
   pixels, mostly helps scenes with many overlapping lights), and the ray is marched directly in

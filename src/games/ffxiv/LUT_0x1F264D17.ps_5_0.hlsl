@@ -1,5 +1,6 @@
 // Color grading: per-channel 1D LUT (256x1, alpha), color filter matrix, dark-scene filter,
-// blended with the input by cLutParam.z (7.2+). Input and output are SDR encoded.
+// blended with the input by cLutParam.z (7.2+). Input and output are in the intermediate
+// (converted by the tone map 0x85E777EF). Not drawn in housing and some other places.
 #include "./common.hlsli"
 
 cbuffer cFilter : register(b0) {
@@ -92,20 +93,18 @@ void main(
     }
   }
 
+  float3 hdr = renodx::draw::InvertIntermediatePass(max(r2.xyz, 0.f));
+
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_VANILLA) {
-    float3 vanilla = VanillaGrade(r2.xyz, false);
+    float3 vanilla = VanillaGrade(EncodeGame(saturate(hdr)), false);
     o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(vanilla));
     return;
   }
-
-  float3 hdr = DecodeGame(max(r2.xyz, 0.f));
 
   SdrBridge bridge;
   float3 sdr = BridgeToSdr(hdr, PeakRatio(), bridge);
   float3 graded = DecodeGame(saturate(VanillaGrade(EncodeGame(sdr), true)));
   graded = lerp(sdr, graded, CUSTOM_LUT_STRENGTH);
   float3 restored = BridgeFromSdr(graded, bridge, hdr);
-
-  restored = ApplyGrain(restored, v0.xy);
   o0.xyz = renodx::draw::RenderIntermediatePass(restored);
 }
