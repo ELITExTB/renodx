@@ -77,7 +77,10 @@ float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 
   return 1.f - saturate(occlusion) * CUSTOM_SSS_STRENGTH;
 }
 
-// Sun: light is the view space direction towards the sun.
+// Sun: light is the view space direction towards the sun. The sun shaders apply this to the shadow
+// visibility before the game squares it, so it acts like the game's own sun shadows (contact^2, e.g.
+// strength 50 darkens by 75%). Point lights use it linearly. Kept on purpose: the default strength
+// was tuned with this response.
 float ScreenSpaceShadow(float2 pixel, float3 position, float3 normal, float3 light) {
   [branch]
   if (CUSTOM_SSS == 0.f || CUSTOM_SSS_STRENGTH <= 0.f) return 1.f;
