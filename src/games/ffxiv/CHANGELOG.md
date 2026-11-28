@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
-## Unreleased
+## 1.0.1
 
 ### Fixed
 - Game Brightness had no effect (and UI Brightness scaled the game too) where the game skips its
