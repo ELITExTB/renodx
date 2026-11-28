@@ -90,7 +90,14 @@ struct State {
 
   // The game's temporal outputs (ping-pong, 2 entries), redirected to the full res result.
   // Checked on every pixel shader SRV bind: a tiny vector beats a hash set.
-  std::vector<uint64_t> game_outputs;
+  // Entries not written by the AO for a few frames are dropped, in case the game reuses
+  // the texture for something else (pooled resources aren't always destroyed).
+  struct GameOutput {
+    uint64_t handle;
+    uint64_t last_seen;
+  };
+  std::vector<GameOutput> game_outputs;
+  uint64_t frame = 0u;
 };
 
 inline State state;
@@ -452,8 +459,11 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
   if (game_output.handle == 0u) return;
   auto game_resource = cmd_list->get_device()->get_resource_from_view(game_output);
   if (game_resource.handle == 0u) return;
-  if (std::ranges::find(state.game_outputs, game_resource.handle) == state.game_outputs.end()) {
-    state.game_outputs.push_back(game_resource.handle);
+  auto known = std::ranges::find(state.game_outputs, game_resource.handle, &State::GameOutput::handle);
+  if (known != state.game_outputs.end()) {
+    known->last_seen = state.frame;
+  } else {
+    state.game_outputs.push_back({game_resource.handle, state.frame});
   }
 
   const auto saved_uavs = SaveUavs(cmd_list);
@@ -498,7 +508,7 @@ inline void OnPushDescriptors(reshade::api::command_list* cmd_list, reshade::api
   for (uint32_t i = 0; i < update.count; ++i) {
     if (views[i].handle == 0u) continue;
     auto resource = device->get_resource_from_view(views[i]);
-    if (std::ranges::find(state.game_outputs, resource.handle) == state.game_outputs.end()) continue;
+    if (std::ranges::find(state.game_outputs, resource.handle, &State::GameOutput::handle) == state.game_outputs.end()) continue;
 
     auto view = ResultView();
     cmd_list->push_descriptors(
@@ -513,6 +523,8 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   if (state.result_ready) state.current ^= 1u;
   state.result_ready = false;
   state.spatial_ready = false;
+  ++state.frame;
+  std::erase_if(state.game_outputs, [](const State::GameOutput& output) { return state.frame - output.last_seen > 4u; });
 }
 
 inline void ForgetCaptures() {
@@ -524,7 +536,7 @@ inline void ForgetCaptures() {
 
 inline void OnDestroyResource(reshade::api::device*, reshade::api::resource resource) {
   if (resource.handle == 0u) return;
-  std::erase(state.game_outputs, resource.handle);
+  std::erase_if(state.game_outputs, [&](const State::GameOutput& output) { return output.handle == resource.handle; });
   if (resource.handle == state.depth_resource.handle || resource.handle == state.normal_resource.handle) ForgetCaptures();
 }
 

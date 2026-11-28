@@ -9,6 +9,8 @@ Rename `## Unreleased` to the version before tagging.
 - Game Brightness had no effect (and UI Brightness scaled the game too) where the game skips its
   color grading pass, e.g. in housing interiors and gpose. Game brightness and film grain are now
   applied in the tone map pass, which always runs.
+- Full resolution AO: textures the game stops using as its AO output are no longer redirected
+  (guards against rare AO stutter after zone changes when the game reuses pooled textures).
 
 ### Performance
 - Contact shadows: the step count follows the ray's length on screen (fewer steps for distant
