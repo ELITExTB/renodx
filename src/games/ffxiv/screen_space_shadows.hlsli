@@ -5,16 +5,26 @@
 // Included by the sun and light pre-pass shaders after their resource declarations; uses their
 // g_CommonParameter, g_CameraParameter and g_SamplerDepth (full res hardware depth).
 
-float SssViewDepth(float2 ndc, float device_depth) {
-  float4 p = float4(ndc, max(9.99999997e-007, device_depth), 1.f);
-  float z = dot(g_CameraParameter.m_InverseProjectionMatrix._m20_m21_m22_m23, p);
-  float w = dot(g_CameraParameter.m_InverseProjectionMatrix._m30_m31_m32_m33, p);
+// View depth from the hardware depth. The z and w rows of an (also off-center or jittered)
+// perspective inverse projection don't depend on x/y, so only 4 matrix entries are needed.
+float SssViewDepth(float device_depth) {
+  float d = max(9.99999997e-007, device_depth);
+  float z = g_CameraParameter.m_InverseProjectionMatrix._m22 * d + g_CameraParameter.m_InverseProjectionMatrix._m23;
+  float w = g_CameraParameter.m_InverseProjectionMatrix._m32 * d + g_CameraParameter.m_InverseProjectionMatrix._m33;
   return abs(z / w);
 }
 
+// Clip space x, y, w (returned as .xyz) of a view space position (or direction with w = 0).
+float3 SssClipXYW(float4 p) {
+  return float3(dot(g_CameraParameter.m_ProjectionMatrix._m00_m01_m02_m03, p),
+                dot(g_CameraParameter.m_ProjectionMatrix._m10_m11_m12_m13, p),
+                dot(g_CameraParameter.m_ProjectionMatrix._m30_m31_m32_m33, p));
+}
+
 // pixel: SV_Position.xy, position/normal: view space, light: normalized view space direction
-// towards the light, max_length: distance to the light (point lights). Returns the visibility (1 = lit).
-float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 light, float max_length, int steps) {
+// towards the light, max_length: distance to the light (point lights), max_steps: upper step count.
+// Returns the visibility (1 = lit).
+float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 light, float max_length, int max_steps) {
   if (dot(normal, light) <= 0.f) return 1.f;  // self shadowed anyway
 
   float view_depth = abs(position.z);
@@ -22,30 +32,39 @@ float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 
   float ray_length = min(CUSTOM_SSS_LENGTH * (1.f + view_depth * 0.02f), max_length);
   if (ray_length <= 0.f) return 1.f;
   float thickness = CUSTOM_SSS_THICKNESS * (1.f + view_depth * 0.02f);
-  float step_length = ray_length / steps;
+  float3 origin = position + normal * (0.01f + view_depth * 0.0005f);
+
+  // The projection is linear, so the ray is marched directly in clip space: start + t * delta.
+  float3 clip_start = SssClipXYW(float4(origin, 1.f));
+  float3 clip_delta = SssClipXYW(float4(light * ray_length, 0.f));
+  float z_start = abs(origin.z);
+  float z_delta = abs(origin.z + light.z * ray_length) - z_start;
+
+  // Steps by the ray's length on screen (~1 step per 2 pixels): distant pixels need few.
+  int steps = max_steps;
+  float3 clip_end = clip_start + clip_delta;
+  if (clip_start.z > 0.f && clip_end.z > 0.f) {  // .z holds w
+    float2 screen = (clip_end.xy / clip_end.z - clip_start.xy / clip_start.z) / g_CommonParameter.m_Viewport.xy;
+    steps = clamp(int(ceil(length(screen) * 0.5f)), 4, max_steps);
+  }
 
   // Interleaved gradient noise jitter (smoothed by the game's TAA).
   float jitter = frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
-  float3 origin = position + normal * (0.01f + view_depth * 0.0005f);
 
   float occlusion = 0.f;
   [loop]
   for (int i = 0; i < steps; ++i) {
-    float3 sample_position = origin + light * (step_length * (float(i) + jitter));
-    float4 clip = float4(dot(g_CameraParameter.m_ProjectionMatrix._m00_m01_m02_m03, float4(sample_position, 1.f)),
-                         dot(g_CameraParameter.m_ProjectionMatrix._m10_m11_m12_m13, float4(sample_position, 1.f)),
-                         0.f,
-                         dot(g_CameraParameter.m_ProjectionMatrix._m30_m31_m32_m33, float4(sample_position, 1.f)));
-    if (clip.w <= 0.f) break;
-    float2 ndc = clip.xy / clip.w;
+    float t = (float(i) + jitter) / steps;
+    float3 clip = clip_start + clip_delta * t;
+    if (clip.z <= 0.f) break;
+    float2 ndc = clip.xy / clip.z;
     // NDC -> pixel (inverse of m_Viewport) -> texture uv (m_RenderTarget)
     float2 sample_pixel = (ndc - g_CommonParameter.m_Viewport.zw) / g_CommonParameter.m_Viewport.xy;
     float2 uv = sample_pixel * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
     if (any(uv < 0.f) || any(uv > 1.f)) break;
 
-    float scene_depth = SssViewDepth(ndc, g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x);
-    float ray_depth = abs(sample_position.z);
-    float delta = ray_depth - scene_depth;  // > 0: geometry in front of the ray
+    float scene_depth = SssViewDepth(g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x);
+    float delta = (z_start + z_delta * t) - scene_depth;  // > 0: geometry in front of the ray
     if (delta > 0.f && delta < thickness) {
       // Fade out towards the ray end and the screen border.
       float2 border = saturate(min(uv, 1.f - uv) * 20.f);

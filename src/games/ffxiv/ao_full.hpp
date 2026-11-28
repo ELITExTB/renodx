@@ -5,8 +5,9 @@
  * temporal (0x595895C7, writes u7, b8g8r8a8) -> many lighting/material shaders sample u7 by UV.
  *
  * This keeps the game's chain intact and adds the mod's own full resolution chain:
- *   - full res depth and G-buffer normals are captured where the game binds them
- *     (draw 0x18A005E9, PS t0/t1) and reused in the next frame,
+ *   - the full res depth and G-buffer normal views are looked up where the game binds them
+ *     (draw 0x18A005E9, PS t0/t1, after the AO); only the views are kept, the next frame's AO
+ *     reads that frame's contents (the G-buffer is written before the AO),
  *   - behind the game's main pass, GT-VBAO: own full res depth pyramid (linear depth + material thin
  *     compensation, 6 mips) + full res GT-VBAO; or CORTAO: packed depth/normal (6 mips) +
  *     CORTAO main pass (Daniel Isheden, MIT); then 2 spatial denoise passes (own textures),
@@ -23,7 +24,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <span>
-#include <unordered_set>
+#include <vector>
 
 #include <include/reshade.hpp>
 
@@ -71,8 +72,8 @@ struct State {
   // Own textures.
   uint32_t width = 0u;
   uint32_t height = 0u;
-  Pyramid pyramid;
-  Pyramid cortao_packed;
+  Pyramid pyramid;        // GT-VBAO only
+  Pyramid cortao_packed;  // CORTAO only
   Texture ao_a;
   Texture ao_b;
   Texture edges;
@@ -87,8 +88,9 @@ struct State {
   bool spatial_ready = false;
   bool result_ready = false;
 
-  // The game's temporal outputs (ping-pong), redirected to the full res result.
-  std::unordered_set<uint64_t> game_outputs;
+  // The game's temporal outputs (ping-pong, 2 entries), redirected to the full res result.
+  // Checked on every pixel shader SRV bind: a tiny vector beats a hash set.
+  std::vector<uint64_t> game_outputs;
 };
 
 inline State state;
@@ -200,22 +202,28 @@ inline void DestroyTextures(reshade::api::device* device) {
 }
 
 inline bool EnsureTextures(reshade::api::device* device, uint32_t width, uint32_t height) {
-  if (width == state.width && height == state.height && state.ao_a.resource.handle != 0u) return true;
-  DestroyTextures(device);
-  bool ok = CreatePyramid(device, width, height, reshade::api::format::r16g16_float, state.pyramid)
-            && CreatePyramid(device, width, height, reshade::api::format::r32_float, state.cortao_packed)
-            && CreateTexture(device, width, height, reshade::api::format::r16_unorm, state.ao_a)
-            && CreateTexture(device, width, height, reshade::api::format::r16_unorm, state.ao_b)
-            && CreateTexture(device, width, height, reshade::api::format::r8_unorm, state.edges)
-            && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.result[0])
-            && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.result[1]);
-  if (!ok) {
+  if (width != state.width || height != state.height || state.ao_a.resource.handle == 0u) {
     DestroyTextures(device);
-    return false;
+    bool ok = CreateTexture(device, width, height, reshade::api::format::r16_unorm, state.ao_a)
+              && CreateTexture(device, width, height, reshade::api::format::r16_unorm, state.ao_b)
+              && CreateTexture(device, width, height, reshade::api::format::r8_unorm, state.edges)
+              && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.result[0])
+              && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.result[1]);
+    if (!ok) {
+      DestroyTextures(device);
+      return false;
+    }
+    state.width = width;
+    state.height = height;
   }
-  state.width = width;
-  state.height = height;
-  return true;
+
+  // Only the active mode's pyramid exists (switching modes in the menu recreates it once).
+  const bool cortao = UseCortao();
+  Pyramid& needed = cortao ? state.cortao_packed : state.pyramid;
+  DestroyPyramid(device, cortao ? state.pyramid : state.cortao_packed);
+  if (needed.resource.handle != 0u) return true;
+  return CreatePyramid(device, width, height,
+                       cortao ? reshade::api::format::r32_float : reshade::api::format::r16g16_float, needed);
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -444,7 +452,9 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
   if (game_output.handle == 0u) return;
   auto game_resource = cmd_list->get_device()->get_resource_from_view(game_output);
   if (game_resource.handle == 0u) return;
-  state.game_outputs.insert(game_resource.handle);
+  if (std::ranges::find(state.game_outputs, game_resource.handle) == state.game_outputs.end()) {
+    state.game_outputs.push_back(game_resource.handle);
+  }
 
   const auto saved_uavs = SaveUavs(cmd_list);
   const uint32_t history = state.current ^ 1u;
@@ -458,7 +468,7 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
 }
 
 // Draw 0x18A005E9 (full res view depth/normal z, right after the AO chain) binds the full res
-// hardware depth (t0) and G-buffer normals (t1): captured for the next frame's full res AO.
+// hardware depth (t0) and G-buffer normals (t1): remembers the views for the full res AO (no copy).
 inline bool OnViewDepthDraw(reshade::api::command_list* cmd_list) {
   auto depth = renodx::utils::state::GetBoundResourceView(
       cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, 0u);
@@ -488,7 +498,7 @@ inline void OnPushDescriptors(reshade::api::command_list* cmd_list, reshade::api
   for (uint32_t i = 0; i < update.count; ++i) {
     if (views[i].handle == 0u) continue;
     auto resource = device->get_resource_from_view(views[i]);
-    if (!state.game_outputs.contains(resource.handle)) continue;
+    if (std::ranges::find(state.game_outputs, resource.handle) == state.game_outputs.end()) continue;
 
     auto view = ResultView();
     cmd_list->push_descriptors(
@@ -514,7 +524,7 @@ inline void ForgetCaptures() {
 
 inline void OnDestroyResource(reshade::api::device*, reshade::api::resource resource) {
   if (resource.handle == 0u) return;
-  state.game_outputs.erase(resource.handle);
+  std::erase(state.game_outputs, resource.handle);
   if (resource.handle == state.depth_resource.handle || resource.handle == state.normal_resource.handle) ForgetCaptures();
 }
 

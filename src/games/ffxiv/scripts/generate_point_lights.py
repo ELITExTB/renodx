@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Generates the light pre-pass light wrappers in point_lights/ and point_lights.hpp.
+
+FFXIV draws every point, spot and area light of the light pre-pass with its own pixel shader
+permutation (746 as of 7.x). The mod wraps each of them: the original decompiled shader becomes
+LightMain(), and a new main() scales its output by the diffuse BRDF (point_light_common.hlsli)
+and by the contact shadows (screen_space_shadows.hlsli).
+
+Usage after a game patch:
+  1. Dump the game's shaders with the RenoDX DevKit and decompile them with 3Dmigoto
+     (cmd_Decompiler.exe -D *.cso), so the folder holds 0x????????.ps_5_0.hlsl files.
+  2. python generate_point_lights.py <decompiled folder>
+     Writes point_lights/Light_0x????????.ps_5_0.hlsl and point_lights.hpp next to this folder.
+     Old wrappers whose hash no longer exists are deleted.
+  3. Build the ffxiv target. A shader that fails to compile usually means 3Dmigoto produced a
+     new decompile quirk; extend FixDecompile() below.
+
+Selection (a light pre-pass light shader):
+  - reads g_LightParam, writes two targets (LightDiffuse, LightSpecular),
+  - samples the depth and G-buffer 0,
+  - is not one of the sun shaders (cloud shadow / directional shadow / underwater params,
+    those are hand ported in the game folder),
+  - writes o0 from m_DiffuseColor.
+"""
+
+import pathlib
+import re
+import sys
+
+GAME_DIR = pathlib.Path(__file__).resolve().parent.parent
+OUT_DIR = GAME_DIR / "point_lights"
+HEADER = GAME_DIR / "point_lights.hpp"
+
+SUN_MARKERS = re.compile(r"g_CloudShadowSampler|g_DirectionalShadowParameter|g_UnderWaterParam")
+DIRECTIONAL = re.compile(r"saturate\(dot\([^)]*-g_LightParam\.m_Direction")
+
+
+def IsLightShader(src: str) -> bool:
+  return ("g_LightParam" in src and "SV_TARGET1" in src and "g_SamplerDepth" in src
+          and re.search(r"\bg_SamplerGBuffer\.T\b", src) is not None
+          and "m_DiffuseColor.xyz *" in src and not SUN_MARKERS.search(src))
+
+
+def FixDecompile(src: str) -> str:
+  # 3Dmigoto names resources "g_Foo.T" / "g_Foo.S", which isn't valid HLSL.
+  declared = set(re.findall(
+      r"(?:Texture\w*(?:<[^>]*>)?|SamplerState|SamplerComparisonState)\s+([A-Za-z_]\w*)\.(\w+)\s*:", src))
+  for base, suffix in declared:
+    src = src.replace(f"{base}.{suffix}", f"{base}_{suffix}")
+  # Struct cbuffers come out as "g_X.g_X.member".
+  src = re.sub(r"\b(g_\w+)\.\1\.", r"\1.", src)
+  # g_OmniShadowParam is an array of structs { float4x4 m_ViewProjectionMatrix[4]; float4 m_Resolution;
+  # float4 m_ShadowTexCoordMinMax[4]; }. 3Dmigoto turns the dynamic register indexing into an index
+  # of the outer array; the game indexes the members of element 0.
+  src = re.sub(r"g_OmniShadowParam\[(r\d\.[xyzw])/4\]\.(_m\d0_m\d1_m\d2_m\d3)",
+               r"g_OmniShadowParam[0].m_ViewProjectionMatrix[(uint)(\1)/4].\2", src)
+  src = re.sub(r"g_OmniShadowParam\[(r\d\.[xyzw])\]\.m_ShadowTexCoordMinMax\[0\]",
+               r"g_OmniShadowParam[0].m_ShadowTexCoordMinMax[(uint)(\1)]", src)
+  return src
+
+
+WRAPPER = """
+#include "../screen_space_shadows.hlsli"
+
+void main({params}) {{
+  LightMain({args});
+  float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
+  float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
+  float4 clip_pos = float4(v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw, max(9.99999997e-007, depth), 1);
+  float4 view_pos = float4(dot(g_CameraParameter.m_InverseProjectionMatrix._m00_m01_m02_m03, clip_pos),
+                           dot(g_CameraParameter.m_InverseProjectionMatrix._m10_m11_m12_m13, clip_pos),
+                           dot(g_CameraParameter.m_InverseProjectionMatrix._m20_m21_m22_m23, clip_pos),
+                           dot(g_CameraParameter.m_InverseProjectionMatrix._m30_m31_m32_m33, clip_pos));
+  float3 pos = view_pos.xyz / view_pos.w;
+  float3 n = g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, uv, 0).xyz - 0.5;
+  n = normalize(float3(dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, n),
+                       dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, n),
+                       dot(g_CameraParameter.m_ViewMatrix._m20_m21_m22, n)));
+  o0.xyz *= PointLightBrdfScale(n, pos, {brdf_light}, uv);
+  // mod: contact shadows (diffuse + specular)
+  [branch]
+  if (any(o0.xyz > 0.f) || any(o1.xyz > 0.f)) {{
+    float contact = ScreenSpaceShadowLight(v0.xy, pos, n, {sss_light}, {directional});
+    o0.xyz *= contact;
+    o1 *= contact;
+  }}
+}}
+"""
+
+
+def Generate(src: str) -> str | None:
+  src = FixDecompile(src)
+  match = re.search(r"void main\((.*?)\)\s*\{", src, re.S)
+  if not match:
+    return None
+  params = match.group(1)
+  names = [re.match(r"(?:out\s+)?\w+\s+(\w+)\s*:", p.strip()) for p in params.split(",")]
+  if not all(names):
+    return None
+  names = [n.group(1) for n in names]
+  if names[0] != "v0" or "o0" not in names or "o1" not in names:
+    return None
+
+  directional = DIRECTIONAL.search(src) is not None
+  body = src[:match.start()] + "void LightMain(" + params + ") {" + src[match.end():]
+  header = (f"// Light pre-pass light ({'directional/plane' if directional else 'point/spot'}), "
+            "generated by scripts/generate_point_lights.py from the 3Dmigoto decompile.\n"
+            "// Replaces the original shader when a diffuse BRDF other than Lambert or the point light contact\n"
+            "// shadows are enabled: the output is scaled by BRDF / Lambert (point_light_common.hlsli)\n"
+            "// and by the contact shadows (screen_space_shadows.hlsli).\n"
+            '#include "../point_light_common.hlsli"\n')
+  wrapper = WRAPPER.format(
+      params=params,
+      args=", ".join(names),
+      brdf_light="-g_LightParam.m_Direction.xyz" if directional else "normalize(g_LightParam.m_Position.xyz - pos)",
+      sss_light="-g_LightParam.m_Direction.xyz" if directional else "g_LightParam.m_Position.xyz - pos",
+      directional="true" if directional else "false")
+  return header + body + "\n" + wrapper
+
+
+def main() -> int:
+  if len(sys.argv) != 2:
+    print(__doc__)
+    return 1
+  src_dir = pathlib.Path(sys.argv[1])
+  OUT_DIR.mkdir(exist_ok=True)
+
+  hashes = []
+  skipped = []
+  for path in sorted(src_dir.glob("0x*.ps_5_0.hlsl")):
+    src = path.read_text(errors="replace")
+    if not IsLightShader(src):
+      continue
+    crc = path.name.split(".")[0].upper().replace("0X", "0x")
+    out = Generate(src)
+    if out is None:
+      skipped.append(crc)
+      continue
+    (OUT_DIR / f"Light_{crc}.ps_5_0.hlsl").write_text(out)
+    hashes.append(crc)
+
+  removed = 0
+  for old in OUT_DIR.glob("Light_0x*.ps_5_0.hlsl"):
+    if old.name.split("_")[1].split(".")[0] not in hashes:
+      old.unlink()
+      removed += 1
+
+  entries = "".join(f"    {{{h}, __{h}}},\n" for h in hashes)
+  HEADER.write_text(
+      "// Generated by scripts/generate_point_lights.py: light pre-pass point/spot/plane light shaders with\n"
+      f"// the diffuse BRDF and contact shadow wrapper (see point_lights/*.hlsl). {len(hashes)} variants.\n"
+      "#pragma once\n\n#include <cstdint>\n#include <span>\n#include <utility>\n\n"
+      "namespace point_lights {\n"
+      "inline const std::pair<uint32_t, std::span<const uint8_t>> kShaders[] = {\n"
+      f"{entries}}};\n}}  // namespace point_lights\n")
+
+  print(f"{len(hashes)} light shaders generated, {removed} old ones removed")
+  if skipped:
+    print(f"skipped (unexpected main signature): {', '.join(skipped)}")
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

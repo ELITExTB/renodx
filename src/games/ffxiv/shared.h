@@ -1,8 +1,8 @@
 #ifndef SRC_GAMES_FFXIV_SHARED_H_
 #define SRC_GAMES_FFXIV_SHARED_H_
 
-// Must be 32bit aligned
-// Should be 4x32
+// Pushed as 32-bit constants into a constant buffer: keep the size a multiple of 16 bytes
+// (4 floats), pad the end when adding fields.
 struct ShaderInjectData {
   float peak_white_nits;
   float diffuse_white_nits;
@@ -46,7 +46,14 @@ struct ShaderInjectData {
   float custom_sss_thickness;
   float custom_sss_strength;
   float custom_sss_point_lights;
+  float padding0;
+  float padding1;
+  float padding2;
 };
+
+#ifdef __cplusplus
+static_assert(sizeof(ShaderInjectData) % 16 == 0, "ShaderInjectData must be a multiple of 16 bytes");
+#endif
 
 #ifndef __cplusplus
 #if ((__SHADER_TARGET_MAJOR == 5 && __SHADER_TARGET_MINOR >= 1) || __SHADER_TARGET_MAJOR >= 6)
