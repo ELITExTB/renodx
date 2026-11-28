@@ -11,5 +11,10 @@ void main(
     out float4 output : SV_Target0) {
   float4 color = sourceTexture.Sample(sourceSampler_s, texcoord.xy);
   output.rgb = renodx::draw::SwapChainPass(color.rgb, vpos.xy);
+  if (CUSTOM_SDR_DISPLAY != 0.f) {
+    // Windows HDR off: the compositor encodes scRGB with the sRGB curve, the game is graded for a
+    // 2.2 display. Pre-correct so the encoded SDR signal matches vanilla (also in the shadows).
+    output.rgb = renodx::color::correct::GammaSafe(output.rgb, true, 2.2f);
+  }
   output.a = saturate(color.a);
 }

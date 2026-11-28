@@ -46,7 +46,7 @@ struct ShaderInjectData {
   float custom_sss_thickness;
   float custom_sss_strength;
   float custom_sss_point_lights;
-  float padding0;
+  float custom_sdr_display;  // set by the addon: Windows HDR is off
   float padding1;
   float padding2;
 };
@@ -105,6 +105,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SSS_THICKNESS       shader_injection.custom_sss_thickness
 #define CUSTOM_SSS_STRENGTH        shader_injection.custom_sss_strength
 #define CUSTOM_SSS_POINT_LIGHTS    shader_injection.custom_sss_point_lights
+#define CUSTOM_SDR_DISPLAY         shader_injection.custom_sdr_display
 #define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 

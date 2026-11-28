@@ -17,6 +17,7 @@
 #include "../../utils/platform.hpp"
 #include "../../utils/random.hpp"
 #include "../../utils/settings.hpp"
+#include "../../utils/swapchain.hpp"
 #include "./shared.h"
 
 namespace {
@@ -186,6 +187,11 @@ renodx::mods::shader::CustomShaders custom_shaders = {
 const float TONE_MAP_TYPE_PSYCHOV = 2.f;
 
 renodx::utils::settings::Setting* output_mode_setting = nullptr;
+renodx::utils::settings::Setting* peak_nits_setting = nullptr;
+renodx::utils::settings::Setting* game_nits_setting = nullptr;
+renodx::utils::settings::Setting* ui_nits_setting = nullptr;
+
+bool IsHdrDisplay() { return shader_injection.custom_sdr_display == 0.f; }
 float active_output_mode = 0.f;
 
 renodx::utils::settings::Settings settings = {
@@ -201,6 +207,13 @@ renodx::utils::settings::Settings settings = {
         .labels = {"Vanilla", "None", "PsychoV"},
     },
     new renodx::utils::settings::Setting{
+        .value_type = renodx::utils::settings::SettingValueType::TEXT,
+        .label = "SDR display (Windows HDR off): brightness fixed at 80 nits, SDR gamma applied.",
+        .section = "Tone Mapping",
+        .tint = 0x5F9FFF,
+        .is_visible = []() { return !IsHdrDisplay(); },
+    },
+    peak_nits_setting = new renodx::utils::settings::Setting{
         .key = "ToneMapPeakNits",
         .binding = &shader_injection.peak_white_nits,
         .default_value = 1000.f,
@@ -210,8 +223,9 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Sets the value of peak white in nits",
         .min = 48.f,
         .max = 4000.f,
+        .is_enabled = &IsHdrDisplay,
     },
-    new renodx::utils::settings::Setting{
+    game_nits_setting = new renodx::utils::settings::Setting{
         .key = "ToneMapGameNits",
         .binding = &shader_injection.diffuse_white_nits,
         .default_value = 203.f,
@@ -220,8 +234,9 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Sets the value of 100% white in nits",
         .min = 48.f,
         .max = 500.f,
+        .is_enabled = &IsHdrDisplay,
     },
-    new renodx::utils::settings::Setting{
+    ui_nits_setting = new renodx::utils::settings::Setting{
         .key = "ToneMapUINits",
         .binding = &shader_injection.graphics_white_nits,
         .default_value = 203.f,
@@ -230,6 +245,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Sets the brightness of UI and HUD elements in nits",
         .min = 48.f,
         .max = 500.f,
+        .is_enabled = &IsHdrDisplay,
     },
     new renodx::utils::settings::Setting{
         .key = "WhitePoint",
@@ -803,7 +819,33 @@ void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
   device->destroy_resource(data->final_texture);
 }
 
+// Windows HDR on/off can change at any time (Win+Alt+B): checked about every 2 seconds.
+// With HDR off, SDR white is scRGB 1.0 = 80 nits, so all three brightness values are 80.
+void UpdateDisplayMode(reshade::api::swapchain* swapchain) {
+  static uint32_t frames_until_check = 0u;
+  if (frames_until_check == 0u) {
+    frames_until_check = 120u;
+    auto info = renodx::utils::swapchain::GetDisplayInfo(swapchain);
+    if (info.display_config.has_value()) {  // keep the last state if the display can't be queried
+      const bool sdr = !info.hdr_supported || !info.hdr_enabled;
+      if (!sdr && !IsHdrDisplay()) {
+        shader_injection.peak_white_nits = peak_nits_setting->GetValue();
+        shader_injection.diffuse_white_nits = game_nits_setting->GetValue();
+        shader_injection.graphics_white_nits = ui_nits_setting->GetValue();
+      }
+      shader_injection.custom_sdr_display = sdr ? 1.f : 0.f;
+    }
+  }
+  --frames_until_check;
+  if (!IsHdrDisplay()) {  // every frame: presets and resets write the bound values
+    shader_injection.peak_white_nits = 80.f;
+    shader_injection.diffuse_white_nits = 80.f;
+    shader_injection.graphics_white_nits = 80.f;
+  }
+}
+
 void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
+  UpdateDisplayMode(swapchain);
   auto* device = queue->get_device();
   auto* cmd_list = queue->get_immediate_command_list();
   auto* data = device->get_private_data<DeviceData>();

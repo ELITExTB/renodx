@@ -3,6 +3,13 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
+## Unreleased
+
+### Added
+- SDR displays are detected automatically (Windows HDR off, also when toggled while the game runs):
+  peak, game and UI brightness are fixed at 80 nits and the output is corrected for the sRGB
+  encoding of the Windows compositor, so shadows match vanilla SDR.
+
 ## 1.0.1
 
 ### Fixed
