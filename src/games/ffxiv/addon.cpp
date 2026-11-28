@@ -180,6 +180,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     SUN_LIGHT_ENTRY(0xEFF706B6),  // fake specular variant
     SUN_LIGHT_ENTRY(0x5FA9D33C),  // underwater variant
     SUN_LIGHT_ENTRY(0x0E4B9506),  // underwater + fake specular variant
+    SUN_LIGHT_ENTRY(0x6A2EEAD2),  // underwater + fake specular, second permutation (same code)
 #undef SUN_LIGHT_ENTRY
 };
 

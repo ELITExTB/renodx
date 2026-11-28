@@ -3,6 +3,12 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
+## Unreleased
+
+### Fixed
+- Diffuse BRDF and contact shadows underwater: the game draws the underwater sun with a second
+  permutation (0x6A2EEAD2) of the underwater shader, which is now replaced too.
+
 ## 1.1.1
 
 ### Fixed
