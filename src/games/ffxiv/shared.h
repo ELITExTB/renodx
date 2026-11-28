@@ -48,7 +48,11 @@ struct ShaderInjectData {
   float custom_sss_point_lights;
   float custom_sdr_display;  // set by the addon: Windows HDR is off
   float custom_frame_index;  // set by the addon: 0..63, temporal noise offset
-  float padding2;
+  float custom_frame_time_ms;  // set by the addon: smoothed frame time
+  float custom_motion_blur;
+  float custom_motion_blur_shutter;  // shutter speed, 1/x seconds
+  float custom_motion_blur_samples;
+  float padding3;
 };
 
 #ifdef __cplusplus
@@ -107,6 +111,10 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SSS_POINT_LIGHTS    shader_injection.custom_sss_point_lights
 #define CUSTOM_SDR_DISPLAY         shader_injection.custom_sdr_display
 #define CUSTOM_FRAME_INDEX         shader_injection.custom_frame_index
+#define CUSTOM_FRAME_TIME_MS       shader_injection.custom_frame_time_ms
+#define CUSTOM_MOTION_BLUR         shader_injection.custom_motion_blur
+#define CUSTOM_MOTION_BLUR_SHUTTER shader_injection.custom_motion_blur_shutter
+#define CUSTOM_MOTION_BLUR_SAMPLES shader_injection.custom_motion_blur_samples
 #define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 

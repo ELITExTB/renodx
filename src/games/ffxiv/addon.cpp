@@ -7,6 +7,9 @@
 
 #define DEBUG_LEVEL_0
 
+#include <algorithm>
+#include <chrono>
+
 #include <deps/imgui/imgui.h>
 #include <include/reshade.hpp>
 
@@ -100,9 +103,39 @@ bool OnPointLightDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
+// Motion blur inputs, bound by the game's AO temporal pass 0x595895C7 (compute t0 velocity,
+// t3 hardware depth), pushed to the tone map at t20/t21.
+struct {
+  reshade::api::resource_view velocity = {0u};
+  reshade::api::resource_view depth = {0u};
+} motion_blur_inputs;
+
+bool OnAoTemporalDraw(reshade::api::command_list* cmd_list) {
+  motion_blur_inputs.velocity = renodx::utils::state::GetBoundResourceView(
+      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::shader_resource_view, 0u);
+  motion_blur_inputs.depth = renodx::utils::state::GetBoundResourceView(
+      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::shader_resource_view, 3u);
+  return true;
+}
+
+bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
+  if (shader_injection.custom_motion_blur == 0.f) return true;
+  // Always bind both slots: without captured inputs they are cleared (the shader then skips the
+  // blur), otherwise the point lights' G-buffers could still be bound at t20/t21.
+  const bool ready = motion_blur_inputs.velocity.handle != 0u && motion_blur_inputs.depth.handle != 0u;
+  reshade::api::resource_view views[2] = {ready ? motion_blur_inputs.velocity : reshade::api::resource_view{0u},
+                                          ready ? motion_blur_inputs.depth : reshade::api::resource_view{0u}};
+  cmd_list->push_descriptors(
+      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
+      reshade::api::descriptor_table_update{{}, 20, 0, 2, reshade::api::descriptor_type::texture_shader_resource_view, views});
+  return true;
+}
+
 void OnDestroyResourceViewLights(reshade::api::device*, reshade::api::resource_view view) {
   if (view.handle == light_gbuffers.gbuffer1.handle) light_gbuffers.gbuffer1 = {0u};
   if (view.handle == light_gbuffers.gbuffer2.handle) light_gbuffers.gbuffer2 = {0u};
+  if (view.handle == motion_blur_inputs.velocity.handle) motion_blur_inputs.velocity = {0u};
+  if (view.handle == motion_blur_inputs.depth.handle) motion_blur_inputs.depth = {0u};
 }
 
 bool OnAoMainPass(reshade::api::command_list* cmd_list) {
@@ -140,7 +173,12 @@ void OnDestroyDeviceAoDebug(reshade::api::device* device) {
 }
 
 renodx::mods::shader::CustomShaders custom_shaders = {
-    CustomShaderEntry(0x85E777EF),  // Tone map (luminance tint LUT)
+    {0x85E777EF,
+     {
+         .crc32 = 0x85E777EF,
+         .code = __0x85E777EF,
+         .on_draw = &OnToneMapDraw,
+     }},  // Tone map (luminance tint LUT), motion blur inputs pushed at t20/t21
     CustomShaderEntry(0xF8F57F0A),  // Saturate copy (SDR clip)
     {0x1F264D17,
      {
@@ -159,6 +197,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0x595895C7,
      {
          .crc32 = 0x595895C7,
+         .on_draw = &OnAoTemporalDraw,
          .on_drawn = &ao_full::OnTemporalPassDrawn,
      }},  // AO temporal pass (not replaced), full res temporal behind it
     {0x18A005E9,
@@ -402,6 +441,40 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.02f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "MotionBlur",
+        .binding = &shader_injection.custom_motion_blur,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Motion Blur",
+        .section = "Motion Blur",
+        .tooltip = "Per pixel motion blur (camera and objects) from the game's motion vectors.\n"
+                   "Applied before the UI, needs the game's ambient occlusion enabled in the graphics settings.",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "MotionBlurShutter",
+        .binding = &shader_injection.custom_motion_blur_shutter,
+        .default_value = 60.f,
+        .label = "Shutter Speed",
+        .section = "Motion Blur",
+        .tooltip = "Exposure time in seconds (1/x). Lower = longer streaks. Independent of the frame rate.",
+        .min = 24.f,
+        .max = 1000.f,
+        .format = "1/%.0f s",
+        .is_enabled = []() { return shader_injection.custom_motion_blur != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "MotionBlurQuality",
+        .binding = &shader_injection.custom_motion_blur_samples,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Quality",
+        .section = "Motion Blur",
+        .tooltip = "Samples per pixel: Low 8, Medium 12, High 16, Ultra 24.",
+        .labels = {"Low", "Medium", "High", "Ultra"},
+        .is_enabled = []() { return shader_injection.custom_motion_blur != 0.f; },
+        .parse = [](float value) { return value < 0.5f ? 8.f : (value < 1.5f ? 12.f : (value < 2.5f ? 16.f : 24.f)); },
     },
     new renodx::utils::settings::Setting{
         .key = "AOMode",
@@ -660,7 +733,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV by ShortFuse.",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV by ShortFuse.",
         .section = "About",
     },
 };
@@ -686,6 +759,7 @@ void OnPresetOff() {
       {"FxBloomRadius", 100.f},
       {"FxVignette", 100.f},
       {"FxFilmGrain", 0.f},
+      {"MotionBlur", 0.f},
       {"AOMode", 0.f},
       {"BRDFDiffuse", 0.f},
       {"SSSEnable", 0.f},
@@ -855,6 +929,15 @@ void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain
   UpdateDisplayMode(swapchain);
   static uint32_t frame = 0u;
   shader_injection.custom_frame_index = static_cast<float>(++frame % 64u);
+
+  // Smoothed frame time for the motion blur shutter.
+  static auto last = std::chrono::steady_clock::now();
+  const auto now = std::chrono::steady_clock::now();
+  const float ms = std::clamp(std::chrono::duration<float, std::milli>(now - last).count(), 1.f, 100.f);
+  last = now;
+  shader_injection.custom_frame_time_ms = shader_injection.custom_frame_time_ms <= 0.f
+                                              ? ms
+                                              : shader_injection.custom_frame_time_ms + (ms - shader_injection.custom_frame_time_ms) * 0.1f;
 }
 
 void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {

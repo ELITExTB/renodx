@@ -1,6 +1,7 @@
 // Tone map pass: exposure, gamma 2.0 decode, luminance driven tint LUT (1024x1), sqrt encode.
 // Vanilla relies on the saturate copy (0xF8F57F0A) afterwards for the SDR clip.
 #include "./common.hlsli"
+#include "./motion_blur.hlsli"
 
 cbuffer cCommonTexParam : register(b0) {
   float4 cCommonTexParam : packoffset(c0);
@@ -21,6 +22,7 @@ void main(
     out float4 o0 : SV_TARGET0) {
   float4 r0 = sInputT.Sample(sInputS_s, v1.xy);
   r0.xyz = max(float3(0, 0, 0), r0.xyz);
+  r0.xyz = ApplyMotionBlur(sInputT, sInputS_s, v1.xy, r0.xyz, v0.xy);  // mod: off by default
   o0.w = r0.w;
   r0.xyz = cCommonTexParam.yyy * r0.xyz;
   r0.xyz = r0.xyz * r0.xyz;

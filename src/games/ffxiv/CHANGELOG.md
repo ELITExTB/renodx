@@ -5,6 +5,11 @@ Rename `## Unreleased` to the version before tagging.
 
 ## Unreleased
 
+### Added
+- **Motion blur**: per pixel (camera and objects) from the game's motion vectors, with a shutter
+  speed (1/x s, independent of the frame rate) and quality setting. Applied in HDR before the UI.
+  Off by default. Needs the game's ambient occlusion enabled (the motion vectors are taken from it).
+
 ### Fixed
 - Diffuse BRDF and contact shadows underwater: the game draws the underwater sun with a second
   permutation (0x6A2EEAD2) of the underwater shader, which is now replaced too.
@@ -108,4 +113,5 @@ First release of the modernized FFXIV mod. Install: put `renodx-ffxiv.addon64` n
 CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr.
 Proxima BRDF after Jimenez et al., port by ElSuicio (MIT). GT-VBAO after Therrien et al. and Mirko Salm.
 Contact shadows inspired by Bend Studio (Days Gone), own implementation.
+Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation.
 Bloom controls based on work by jann-hann. PsychoV by ShortFuse.
