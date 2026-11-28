@@ -37,8 +37,9 @@ float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 
   // The projection is linear, so the ray is marched directly in clip space: start + t * delta.
   float3 clip_start = SssClipXYW(float4(origin, 1.f));
   float3 clip_delta = SssClipXYW(float4(light * ray_length, 0.f));
-  float z_start = abs(origin.z);
-  float z_delta = abs(origin.z + light.z * ray_length) - z_start;
+  // Signed view z is linear along the ray too; abs() per sample stays exact if the ray crosses z = 0.
+  float z_start = origin.z;
+  float z_delta = light.z * ray_length;
 
   // Steps by the ray's length on screen (~1 step per 2 pixels): distant pixels need few.
   int steps = max_steps;
@@ -64,7 +65,7 @@ float ScreenSpaceShadowRay(float2 pixel, float3 position, float3 normal, float3 
     if (any(uv < 0.f) || any(uv > 1.f)) break;
 
     float scene_depth = SssViewDepth(g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x);
-    float delta = (z_start + z_delta * t) - scene_depth;  // > 0: geometry in front of the ray
+    float delta = abs(z_start + z_delta * t) - scene_depth;  // > 0: geometry in front of the ray
     if (delta > 0.f && delta < thickness) {
       // Fade out towards the ray end and the screen border.
       float2 border = saturate(min(uv, 1.f - uv) * 20.f);
