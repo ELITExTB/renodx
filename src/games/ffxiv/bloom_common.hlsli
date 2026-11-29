@@ -1,7 +1,6 @@
 // Bloom pyramid (compute): 13 tap downsample and 3x3 tent upsample after Jimenez,
 // "Next Generation Post Processing in Call of Duty: Advanced Warfare" (SIGGRAPH 2014).
-// The game's bright pass output is gamma 2.0 encoded (sqrt), the pyramid works in linear light
-// and the final pass encodes again for the game's merge.
+// Works on the bright pass output as it is (sqrt encoded), like the game's own blur.
 #include "./shared.h"
 
 SamplerState s_linear_clamp : register(s15);

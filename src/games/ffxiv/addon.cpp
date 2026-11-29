@@ -414,7 +414,7 @@ renodx::utils::settings::Settings settings = {
         .label = "Bloom Type",
         .section = "Effects",
         .tooltip = "Vanilla: the game's two blur levels.\n"
-                   "Pyramid: six levels in linear light, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
+                   "Pyramid: six levels, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
                    "Both use the game's threshold and the settings below.",
         .labels = {"Vanilla", "Pyramid"},
         .is_visible = []() { return bloom::kPyramidAvailable; },

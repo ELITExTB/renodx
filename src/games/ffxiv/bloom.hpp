@@ -8,10 +8,10 @@
  *
  * Pyramid mode keeps the game's bright pass (threshold, knee) and merge (strength, saturation,
  * the game's weights) and replaces the levels in between: behind the bright pass, six levels
- * down (13 tap, the first one decodes the bright pass) and back up (tent, blended by the
- * radius setting) in linear light, encoded again at the bright pass resolution (levels only,
- * the unblurred bright pass is not part of the glow). The merge samples
- * that result at t20.
+ * down (13 tap) and back up (tent, blended by the radius setting), written at the bright pass
+ * resolution (levels only, the unblurred bright pass is not part of the glow). Like the game's
+ * blur it works on the encoded (sqrt) values: blurred in linear light thin lights came out several
+ * times brighter, by a factor that depends on the scene. The merge samples the result at t20.
  */
 
 #pragma once
@@ -28,7 +28,6 @@
 namespace bloom {
 
 struct State {
-  reshade::api::pipeline prefilter = {0u};
   reshade::api::pipeline downsample = {0u};
   reshade::api::pipeline upsample = {0u};
   reshade::api::pipeline upsample_final = {0u};
@@ -79,7 +78,6 @@ inline void ForgetSource(reshade::api::device* device) {
 
 inline void OnInitDevice(reshade::api::device* device) {
   if (device->get_api() != reshade::api::device_api::d3d11) return;
-  state.prefilter = ao_full::CreateComputePipeline(device, __bloom_prefilter);
   state.downsample = ao_full::CreateComputePipeline(device, __bloom_downsample);
   state.upsample = ao_full::CreateComputePipeline(device, __bloom_upsample);
   state.upsample_final = ao_full::CreateComputePipeline(device, __bloom_upsample_final);
@@ -90,7 +88,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   if (device->get_api() != reshade::api::device_api::d3d11) return;
   DestroyTextures(device);
   ForgetSource(device);
-  for (auto* pipeline : {&state.prefilter, &state.downsample, &state.upsample, &state.upsample_final}) {
+  for (auto* pipeline : {&state.downsample, &state.upsample, &state.upsample_final}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
   }
   if (state.linear_clamp.handle != 0u) device->destroy_sampler(state.linear_clamp);
@@ -101,7 +99,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   state.result_ready = false;
   if (!Enabled()) return;
-  if (state.prefilter.handle == 0u || state.downsample.handle == 0u || state.upsample.handle == 0u
+  if (state.downsample.handle == 0u || state.upsample.handle == 0u
       || state.upsample_final.handle == 0u || state.linear_clamp.handle == 0u
       || ao_full::state.constants_layout.handle == 0u) {
     return;
@@ -154,7 +152,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
     // UAV first: D3D11 drops an SRV bind of a subresource still bound as UAV.
     ao_full::PushUavs(cmd_list, 0, {state.down.mip_uav[level]});
     ao_full::PushSrvs(cmd_list, 20, {(level == 0u ? state.source_srv : state.down.mip_srv[level - 1u])});
-    ao_full::Dispatch(cmd_list, (level == 0u ? state.prefilter : state.downsample),
+    ao_full::Dispatch(cmd_list, state.downsample,
                       level_size(level_width, level), level_size(level_height, level));
   }
 

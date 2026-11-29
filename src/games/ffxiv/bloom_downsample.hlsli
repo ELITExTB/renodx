@@ -1,16 +1,10 @@
 // 13 tap downsample: four 2x2 corner boxes (0.125 each) and the center box (0.5), each box from
-// bilinear taps. BLOOM_PREFILTER: first level, decodes the bright pass. No Karis average: it
-// weights by 1 / (1 + luma) and removed most of the energy of thin neon lines (the game's TAA
-// already keeps single bright pixels stable).
+// bilinear taps. No Karis average: it weights by 1 / (1 + luma) and removed most of the energy of
+// thin neon lines (the game's TAA already keeps single bright pixels stable).
 #include "./bloom_common.hlsli"
 
 float4 Tap(float2 uv) {
-  float4 color = t_source.SampleLevel(s_linear_clamp, uv, 0);
-#ifdef BLOOM_PREFILTER
-  // Decoding after the bilinear tap is slightly low on sharp edges, the boxes average anyway.
-  color.rgb *= color.rgb;
-#endif
-  return color;
+  return t_source.SampleLevel(s_linear_clamp, uv, 0);
 }
 
 [numthreads(8, 8, 1)]
