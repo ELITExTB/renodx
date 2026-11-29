@@ -8,7 +8,7 @@
  *
  * Pyramid mode keeps the game's bright pass (threshold, knee) and merge (strength, saturation,
  * the game's weights) and replaces the levels in between: behind the bright pass, six levels
- * down (13 tap, the first one decodes and Karis averages) and back up (tent, blended by the
+ * down (13 tap, the first one decodes the bright pass) and back up (tent, blended by the
  * radius setting) in linear light, encoded again at the bright pass resolution. The merge samples
  * that result at t20.
  */

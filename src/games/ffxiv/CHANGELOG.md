@@ -7,13 +7,14 @@ Rename `## Unreleased` to the version before tagging.
 
 ### Added
 - **Bloom Type: Pyramid** (default): the game's bright pass and merge stay, the two blur levels in
-  between are replaced by a six level pyramid in linear light (13 tap downsample with Karis
-  average, tent upsample, after Jimenez, Call of Duty: Advanced Warfare). Wider, smoother glow
-  without flicker on small highlights. Bloom Radius controls how far it spreads.
+  between are replaced by a six level pyramid in linear light (13 tap downsample, tent upsample,
+  after Jimenez, Call of Duty: Advanced Warfare). Wider, smoother glow. Bloom Radius controls how
+  far it spreads.
   "Vanilla" keeps the game's blur.
 - **Hue Shift** (Color Grading, default 50): the game clips every color channel, which turns bright
   saturated lights towards their strongest channels (purple neon becomes pink). 0 keeps the light's
-  own color in HDR, 100 takes the vanilla hue, brightness stays HDR either way.
+  own color in HDR, 100 takes the vanilla hue, brightness stays HDR either way. Where the clip
+  went white the shift fades out, so bright cores keep their color instead of turning grey.
 
 ## 1.2.0
 

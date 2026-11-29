@@ -30,8 +30,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   detail.rgb *= detail.rgb;
 #endif
   // Lerp keeps the result a normalized blend of all levels, so the bloom keeps the bright pass
-  // energy; the radius setting moves the weight towards the wide levels.
-  float scatter = lerp(0.4f, 0.85f, saturate(CUSTOM_BLOOM_RADIUS));
+  // energy; the radius setting moves the weight towards the wide levels. Each level gets
+  // scatter^n: at 0.85 the coarsest level (screen wide haze) took about 40 %, at 0.6 it is ~5 %.
+  float scatter = lerp(0.3f, 0.6f, saturate(CUSTOM_BLOOM_RADIUS));
   float4 result = max(lerp(detail, tent, scatter), 0.f);
 #ifdef BLOOM_FINAL
   result.rgb = sqrt(result.rgb);

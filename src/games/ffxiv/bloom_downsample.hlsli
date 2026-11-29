@@ -1,6 +1,7 @@
 // 13 tap downsample: four 2x2 corner boxes (0.125 each) and the center box (0.5), each box from
-// bilinear taps. BLOOM_PREFILTER: first level, decodes the bright pass and weights the boxes
-// with 1 / (1 + luma) (Karis average) so single bright pixels don't flicker.
+// bilinear taps. BLOOM_PREFILTER: first level, decodes the bright pass. No Karis average: it
+// weights by 1 / (1 + luma) and removed most of the energy of thin neon lines (the game's TAA
+// already keeps single bright pixels stable).
 #include "./bloom_common.hlsli"
 
 float4 Tap(float2 uv) {
@@ -42,9 +43,6 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float weight_sum = 0.f;
   [unroll] for (uint box = 0; box < 5u; ++box) {
     float weight = (box == 0u) ? 0.5f : 0.125f;
-#ifdef BLOOM_PREFILTER
-    weight *= rcp(1.f + dot(boxes[box].rgb, float3(0.2126f, 0.7152f, 0.0722f)));
-#endif
     sum += boxes[box] * weight;
     weight_sum += weight;
   }
