@@ -30,10 +30,11 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float4 result = max(tent, 0.f);
 #else
   // Lerp keeps the result a normalized blend of all levels; each level gets (1 - scatter) and
-  // passes scatter on to the wider ones. The radius setting moves the weight outwards: at 0.7 the
-  // finest level keeps ~30 %, the coarsest (screen wide haze) ~17 %.
+  // passes scatter on to the wider ones. The radius setting moves the weight outwards. At 0.7 the
+  // three coarsest levels took ~34 % and read as a bright haze over the whole picture; at 0.55
+  // the finest level keeps ~45 %, the three coarsest ~17 %.
   float4 detail = t_detail.Load(int3(vThreadID.xy, 0));
-  float scatter = lerp(0.4f, 0.7f, saturate(CUSTOM_BLOOM_RADIUS));
+  float scatter = lerp(0.4f, 0.55f, saturate(CUSTOM_BLOOM_RADIUS));
   float4 result = max(lerp(detail, tent, scatter), 0.f);
 #endif
   u_output[vThreadID.xy] = result;
