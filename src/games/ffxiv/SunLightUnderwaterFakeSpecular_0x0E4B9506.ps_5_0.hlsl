@@ -1,5 +1,4 @@
 #include "./diffuse_brdf.hlsli"
-#include "./sun_fake_specular.hlsli"
 // Sun light (light pre-pass). Diffuse N.L replaced by the selected diffuse BRDF, see diffuse_brdf.hlsli.
 // ---- Created with 3Dmigoto v1.3.16 on Fri Nov 27 15:02:58 2026
 
@@ -160,6 +159,8 @@ Texture2D<float4> g_SamplerCaustics_T : register(t9);
 
 
 // 3Dmigoto declarations
+#include "./sun_fake_specular.hlsli"
+
 #define cmp -
 #include "./screen_space_shadows.hlsli"
 
