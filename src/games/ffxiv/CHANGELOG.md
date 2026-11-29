@@ -3,6 +3,12 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
+## Unreleased
+
+### Fixed
+- Diffuse BRDF (mostly Hammon): dark, see-through looking stripes on plants close to the camera.
+  Foliage normals often face away from the camera, that was treated as a grazing view.
+
 ## 1.2.0
 
 ### Added

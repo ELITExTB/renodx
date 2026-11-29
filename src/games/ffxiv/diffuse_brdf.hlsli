@@ -81,7 +81,9 @@ float3 DiffuseBrdfFactor(float3 n, float3 position, float3 l, float roughness, f
 
   float3 v = normalize(-position);
   float n_dot_l = n_dot_l_vanilla;
-  float n_dot_v = saturate(dot(n, v));
+  // abs: foliage is two sided and its normals often face away from the camera (N.V < 0). Clamped to
+  // 0 that is a grazing view, Hammon's smooth term goes to 0 and leaves dark stripes on near plants.
+  float n_dot_v = abs(dot(n, v));
   float l_dot_v = dot(l, v);
   roughness = saturate(roughness);
 
