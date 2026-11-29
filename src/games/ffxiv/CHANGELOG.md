@@ -6,6 +6,8 @@ Rename `## Unreleased` to the version before tagging.
 ## Unreleased
 
 ### Fixed
+- Full res AO (CORTAO, GT-VBAO Full): with the character window open, the character preview's
+  depth ended up under the world's AO (a huge dark silhouette over the scene).
 - Hammon BRDF: bright and dark streaks on ground and plants, mostly at low sun angles. One of its
   terms grows up to 6x where the normal is almost perpendicular to the half vector, the game's
   detailed normal maps made that jump from pixel to pixel. Now capped at 2x.

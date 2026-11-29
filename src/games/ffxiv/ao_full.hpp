@@ -87,6 +87,10 @@ struct State {
   // Per frame.
   bool spatial_ready = false;
   bool result_ready = false;
+  // The game's AO temporal pass ran: the next 0x18A005E9 belongs to the scene with the AO. The
+  // character preview (character window) draws 0x18A005E9 too, without the AO chain and earlier
+  // in the frame: capturing that one put the preview's depth under the world's AO.
+  bool capture_armed = false;
 
   // The game's temporal outputs (ping-pong, 2 entries), redirected to the full res result.
   // Checked on every pixel shader SRV bind: a tiny vector beats a hash set.
@@ -450,6 +454,7 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
 // and constants are still bound. Remembers the game's output (u7, ping-pong) for the redirect
 // and runs the full res temporal pass.
 inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
+  state.capture_armed = true;
   if (!state.spatial_ready) return;
   state.spatial_ready = false;
   if (!Enabled() || !PipelinesReady()) return;
@@ -479,7 +484,10 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
 
 // Draw 0x18A005E9 (full res view depth/normal z, right after the AO chain) binds the full res
 // hardware depth (t0) and G-buffer normals (t1): remembers the views for the full res AO (no copy).
+// Only the one right after the AO temporal pass (see capture_armed).
 inline bool OnViewDepthDraw(reshade::api::command_list* cmd_list) {
+  if (!state.capture_armed) return true;
+  state.capture_armed = false;
   auto depth = renodx::utils::state::GetBoundResourceView(
       cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, 0u);
   auto normal = renodx::utils::state::GetBoundResourceView(
@@ -523,6 +531,7 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   if (state.result_ready) state.current ^= 1u;
   state.result_ready = false;
   state.spatial_ready = false;
+  state.capture_armed = false;
   ++state.frame;
   std::erase_if(state.game_outputs, [](const State::GameOutput& output) { return state.frame - output.last_seen > 4u; });
 }
