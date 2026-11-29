@@ -50,13 +50,12 @@ void main(
   // Vanilla clips every channel at 1, which turns bright saturated lights towards the strongest
   // channels (purple neon -> pink). Hue Shift blends the HDR hue towards that clipped look,
   // brightness and chrominance stay from the HDR signal. Where the clip went (nearly) white, its
-  // hue carries no information: the shift fades out with the clipped color's share of chroma,
-  // otherwise full strength would turn those cores grey.
+  // hue carries no information (full strength turned those cores grey): the shift fades out below
+  // an OKLab chroma of 0.1 of the clipped color (0 - 1 range, saturated colors are 0.15 - 0.3).
   if (CUSTOM_HUE_SHIFT > 0.f) {
     float3 vanilla = DecodeGame(saturate(encoded));
-    float hdr_chroma = length(renodx::color::oklab::from::BT709(hdr).yz);
     float vanilla_chroma = length(renodx::color::oklab::from::BT709(vanilla).yz);
-    float hue_strength = CUSTOM_HUE_SHIFT * saturate(vanilla_chroma / max(hdr_chroma, 1e-6f));
+    float hue_strength = CUSTOM_HUE_SHIFT * saturate(vanilla_chroma * 10.f);
     hdr = renodx::color::correct::Hue(hdr, vanilla, hue_strength);
   }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
