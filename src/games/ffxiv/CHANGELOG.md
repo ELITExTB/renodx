@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
-## Unreleased
+## 1.2.1
 
 ### Fixed
 - Full res AO (CORTAO, GT-VBAO Full): with the character window open, the character preview's
