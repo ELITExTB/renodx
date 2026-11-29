@@ -50,7 +50,10 @@ float3 EonFactor(float3 albedo, float r, float n_dot_l, float n_dot_v, float l_d
 // pi * f / rho * N.L, f = rho * single + rho^2 * multi.
 float3 HammonFactor(float3 albedo, float alpha, float n_dot_l, float n_dot_v, float n_dot_h, float l_dot_v) {
   float facing = 0.5f + 0.5f * l_dot_v;  // = (V.H)^2, in [0, 1]
-  float rough = facing * (0.9f - 0.4f * facing) * ((0.5f + n_dot_h) / max(n_dot_h, 0.1f));
+  // (0.5 + N.H) / N.H: the paper's term, up to 6x near N.H = 0. With the game's detailed normal
+  // maps N.H jumps from pixel to pixel at low sun angles, that turned ground and plants into
+  // bright and dark streaks. The floor at 0.5 caps it at 2x.
+  float rough = facing * (0.9f - 0.4f * facing) * ((0.5f + n_dot_h) / max(n_dot_h, 0.5f));
   float l5 = pow(1.f - n_dot_l, 5.f);
   float v5 = pow(1.f - n_dot_v, 5.f);
   float smooth_term = 1.05f * (1.f - l5) * (1.f - v5);
@@ -81,20 +84,23 @@ float3 DiffuseBrdfFactor(float3 n, float3 position, float3 l, float roughness, f
 
   float3 v = normalize(-position);
   float n_dot_l = n_dot_l_vanilla;
-  // abs: foliage is two sided and its normals often face away from the camera (N.V < 0). Clamped to
-  // 0 that is a grazing view, Hammon's smooth term goes to 0 and leaves dark stripes on near plants.
-  float n_dot_v = abs(dot(n, v));
+  // Foliage is two sided and its normals often face away from the camera (N.V <= 0). The view
+  // dependent models have no answer for that: those pixels fade to the vanilla N.L.
+  float n_dot_v_raw = dot(n, v);
+  float n_dot_v = saturate(n_dot_v_raw);
   float l_dot_v = dot(l, v);
   roughness = saturate(roughness);
 
+  float3 factor;
   if (CUSTOM_BRDF_DIFFUSE == 1.f) {
-    return EonFactor(albedo, roughness, n_dot_l, n_dot_v, l_dot_v);
+    factor = EonFactor(albedo, roughness, n_dot_l, n_dot_v, l_dot_v);
+  } else {
+    float3 h = (v + l) * rsqrt(max(dot(v + l, v + l), 1e-8f));  // l = -v would be 0/0
+    factor = (CUSTOM_BRDF_DIFFUSE == 3.f)
+                 ? HammonFactor(albedo, roughness * roughness, n_dot_l, n_dot_v, saturate(dot(n, h)), l_dot_v)
+                 : ProximaFactor(roughness, n_dot_l, dot(h, n), dot(h, l), max(dot(-v, l), 0.f), CUSTOM_BRDF_TERMINATOR);
   }
-  float3 h = (v + l) * rsqrt(max(dot(v + l, v + l), 1e-8f));  // l = -v would be 0/0
-  if (CUSTOM_BRDF_DIFFUSE == 3.f) {
-    return HammonFactor(albedo, roughness * roughness, n_dot_l, n_dot_v, saturate(dot(n, h)), l_dot_v);
-  }
-  return ProximaFactor(roughness, n_dot_l, dot(h, n), dot(h, l), max(dot(-v, l), 0.f), CUSTOM_BRDF_TERMINATOR);
+  return lerp(n_dot_l_vanilla.xxx, factor, saturate(n_dot_v_raw * 10.f));
 }
 
 #endif  // SRC_GAMES_FFXIV_DIFFUSE_BRDF_HLSLI_

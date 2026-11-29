@@ -6,8 +6,11 @@ Rename `## Unreleased` to the version before tagging.
 ## Unreleased
 
 ### Fixed
-- Diffuse BRDF (Hammon, EON): two sided foliage whose normals face away from the camera was
-  treated as a grazing view and lit too dark.
+- Hammon BRDF: bright and dark streaks on ground and plants, mostly at low sun angles. One of its
+  terms grows up to 6x where the normal is almost perpendicular to the half vector, the game's
+  detailed normal maps made that jump from pixel to pixel. Now capped at 2x.
+- Diffuse BRDF: pixels whose normal faces away from the camera (two sided foliage) fade to the
+  vanilla lighting, the view dependent models have no answer for them.
 
 ## 1.2.0
 
