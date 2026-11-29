@@ -18,6 +18,8 @@ Rename `## Unreleased` to the version before tagging.
   pass had not captured them yet (first frame, some scenes).
 - AO Strength 0 left black specks on fully occluded pixels.
 - NaN guards: negative HDR values in the bloom bright pass, motion blur on static pixels.
+- CORTAO: back facing normals (two sided foliage) could divide by zero in its normal encoding.
+- Motion blur no longer reuses last frame's velocity/depth when the game's AO pass doesn't run.
 
 ## 1.2.1
 

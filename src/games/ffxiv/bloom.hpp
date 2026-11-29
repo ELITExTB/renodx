@@ -110,7 +110,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   if (source.handle != state.source.handle) {
     ForgetSource(device);
     if (!device->create_resource_view(source, reshade::api::resource_usage::shader_resource,
-                                      reshade::api::resource_view_desc(source_desc.texture.format), &state.source_srv)) {
+                                      reshade::api::resource_view_desc(reshade::api::format_to_default_typed(source_desc.texture.format)), &state.source_srv)) {
       state.source_srv = {0u};
       return;
     }
@@ -168,13 +168,21 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   state.result_ready = true;
 }
 
-// Before the merge: t20 is the pyramid's result, or null (the shader then uses the game's levels).
-inline bool OnMergeDraw(reshade::api::command_list* cmd_list) {
-  auto view = (Enabled() && state.result_ready ? state.result.srv : reshade::api::resource_view{0u});
+inline void PushMergeView(reshade::api::command_list* cmd_list, reshade::api::resource_view view) {
   cmd_list->push_descriptors(
       reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
       reshade::api::descriptor_table_update{{}, 20, 0, 1, reshade::api::descriptor_type::texture_shader_resource_view, &view});
+}
+
+// Before the merge: t20 is the pyramid's result, or null (the shader then uses the game's levels).
+inline bool OnMergeDraw(reshade::api::command_list* cmd_list) {
+  PushMergeView(cmd_list, (Enabled() && state.result_ready ? state.result.srv : reshade::api::resource_view{0u}));
   return true;
+}
+
+// Behind the merge: unbinds the result, the next frame writes it as a compute UAV.
+inline void OnMergeDrawn(reshade::api::command_list* cmd_list) {
+  PushMergeView(cmd_list, {0u});
 }
 
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,

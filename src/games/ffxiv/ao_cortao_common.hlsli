@@ -29,6 +29,10 @@ float3 CortaoViewNormal(float3 gbuffer) {
   float3 view = float3(dot(m_ViewMatrix._m00_m01_m02, n), dot(m_ViewMatrix._m10_m11_m12, n),
                        -dot(m_ViewMatrix._m20_m21_m22, n));  // game view space (+z forward)
   view.z = -view.z;                                           // CORTAO view space (-z forward)
+  // Back facing normals (two sided foliage): CORTAO's normal encoding and tangent basis divide by
+  // 1 + z, which is 0 at z = -1. Turned towards the camera like the GT-VBAO path does.
+  view = normalize(view);
+  view.z = max(view.z, 0.05f);
   return normalize(view);
 }
 

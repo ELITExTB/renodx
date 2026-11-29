@@ -220,6 +220,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x1E38C801,
          .code = __0x1E38C801,
          .on_draw = &bloom::OnMergeDraw,
+         .on_drawn = &bloom::OnMergeDrawn,
      }},  // Bloom merge (strength, saturation), pyramid result at t20
     CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
@@ -971,6 +972,9 @@ void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain
   UpdateDisplayMode(swapchain);
   static uint32_t frame = 0u;
   shader_injection.custom_frame_index = static_cast<float>(++frame % 64u);
+  // Captured again each frame by the AO temporal pass (before the tone map). Without it (game AO
+  // off, some cutscenes) the old views would stay, the game may reuse those textures.
+  motion_blur_inputs = {};
 
   // Smoothed frame time for the motion blur shutter.
   static auto last = std::chrono::steady_clock::now();
