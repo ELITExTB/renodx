@@ -11,6 +11,14 @@ Rename `## Unreleased` to the version before tagging.
   after Jimenez, Call of Duty: Advanced Warfare). Same strength as the game's bloom, wider and
   smoother glow. Bloom Radius sets how far it spreads.
 
+### Fixed
+- Hammon BRDF: the 1.2.1 cap of its rough term was off. Below the cap the term fell back towards
+  1x instead of staying at 2x, so very rough surfaces lit at low angles were slightly too dark.
+- Point lights could read the bloom or motion blur textures as material G-buffers when the sun
+  pass had not captured them yet (first frame, some scenes).
+- AO Strength 0 left black specks on fully occluded pixels.
+- NaN guards: negative HDR values in the bloom bright pass, motion blur on static pixels.
+
 ## 1.2.1
 
 ### Fixed

@@ -50,10 +50,10 @@ float3 EonFactor(float3 albedo, float r, float n_dot_l, float n_dot_v, float l_d
 // pi * f / rho * N.L, f = rho * single + rho^2 * multi.
 float3 HammonFactor(float3 albedo, float alpha, float n_dot_l, float n_dot_v, float n_dot_h, float l_dot_v) {
   float facing = 0.5f + 0.5f * l_dot_v;  // = (V.H)^2, in [0, 1]
-  // (0.5 + N.H) / N.H: the paper's term, up to 6x near N.H = 0. With the game's detailed normal
-  // maps N.H jumps from pixel to pixel at low sun angles, that turned ground and plants into
+  // 1 + 0.5 / N.H: the paper's (0.5 + N.H) / N.H, up to 6x near N.H = 0. With the game's detailed
+  // normal maps N.H jumps from pixel to pixel at low sun angles, that turned ground and plants into
   // bright and dark streaks. The floor at 0.5 caps it at 2x.
-  float rough = facing * (0.9f - 0.4f * facing) * ((0.5f + n_dot_h) / max(n_dot_h, 0.5f));
+  float rough = facing * (0.9f - 0.4f * facing) * (1.f + 0.5f / max(n_dot_h, 0.5f));
   float l5 = pow(1.f - n_dot_l, 5.f);
   float v5 = pow(1.f - n_dot_v, 5.f);
   float smooth_term = 1.05f * (1.f - l5) * (1.f - v5);

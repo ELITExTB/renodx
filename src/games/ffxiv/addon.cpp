@@ -96,8 +96,11 @@ bool OnPointLightReplace(reshade::api::command_list*) {
 
 bool OnPointLightDraw(reshade::api::command_list* cmd_list) {
   if (shader_injection.custom_brdf_diffuse == 0.f) return true;
-  if (light_gbuffers.gbuffer1.handle == 0u || light_gbuffers.gbuffer2.handle == 0u) return true;
-  reshade::api::resource_view views[2] = {light_gbuffers.gbuffer1, light_gbuffers.gbuffer2};
+  // Always bind both slots: without captured G-buffers they are cleared (the shader then stays
+  // vanilla), otherwise the bloom pyramid or the motion blur inputs could still be bound there.
+  const bool ready = light_gbuffers.gbuffer1.handle != 0u && light_gbuffers.gbuffer2.handle != 0u;
+  reshade::api::resource_view views[2] = {ready ? light_gbuffers.gbuffer1 : reshade::api::resource_view{0u},
+                                          ready ? light_gbuffers.gbuffer2 : reshade::api::resource_view{0u}};
   cmd_list->push_descriptors(
       reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
       reshade::api::descriptor_table_update{{}, 20, 0, 2, reshade::api::descriptor_type::texture_shader_resource_view, views});

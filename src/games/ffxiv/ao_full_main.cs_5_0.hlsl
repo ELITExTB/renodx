@@ -182,6 +182,6 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   }
 
   visibility /= float(slice_count);
-  visibility = pow(max(visibility, 0.f), cConstant0[4].y * CUSTOM_AO_STRENGTH);
+  visibility = pow(max(visibility, 1e-6f), cConstant0[4].y * CUSTOM_AO_STRENGTH);
   u_ao[pixel] = saturate(max(0.03f, visibility));
 }

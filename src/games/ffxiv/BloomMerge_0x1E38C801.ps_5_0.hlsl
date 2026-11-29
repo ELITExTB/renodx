@@ -31,7 +31,7 @@ void main(
     // The game's narrow level runs through 0x5E42F039 twice, its weights sum to 3.03: that level
     // carries 3.03^2 = 9.18x the bright pass. The pyramid is normalized, so it gets that gain here.
     static const float kGameLevelGain = 9.18f;
-    combined = ((cMergeWeight.x * kGameLevelGain + cMergeWeight.y) * CUSTOM_BLOOM) * t_bloom_pyramid.Sample(sMerge1S_s, v1.xy);
+    combined = ((cMergeWeight.x * kGameLevelGain + cMergeWeight.y) * CUSTOM_BLOOM) * t_bloom_pyramid.SampleLevel(sMerge1S_s, v1.xy, 0);
   } else {
     combined = cMergeWeight.y * merge + (cMergeWeight.x * CUSTOM_BLOOM) * bloom;
   }

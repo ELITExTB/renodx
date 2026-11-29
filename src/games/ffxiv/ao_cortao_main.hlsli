@@ -37,7 +37,7 @@ cortao_uint cortao_sampleOccluderLookupTable(cortao_float3 texCoords) {
 
 void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
                         cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
-  u_ao[pixelCoords] = saturate(max(0.03f, pow(max(occlusion, 0.f), g_power)));
+  u_ao[pixelCoords] = saturate(max(0.03f, pow(max(occlusion, 1e-6f), g_power)));
 }
 
 float LinearDepth(int2 p) {

@@ -21,7 +21,7 @@ void main(
   float z_factor = 1.f - geo.w * geo.w;
 
   float4 scene = sInputT.Sample(sInputS_s, v1.xy);
-  float3 masked = sqrt(scene.rgb) * scene.a * geo_factor * z_factor;
+  float3 masked = sqrt(max(scene.rgb, 0.f)) * scene.a * geo_factor * z_factor;
   o0.w = scene.a;
 
   float luma = dot(masked, 1.f / 3.f);

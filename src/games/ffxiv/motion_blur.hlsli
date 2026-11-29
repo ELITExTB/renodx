@@ -36,6 +36,7 @@ float MbCone(float distance, float v_length) {
 }
 
 float MbCylinder(float distance, float v_length) {
+  v_length = max(v_length, 1e-4f);
   return 1.f - smoothstep(0.95f * v_length, 1.05f * v_length, distance);
 }
 
