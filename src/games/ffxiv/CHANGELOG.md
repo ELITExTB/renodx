@@ -3,6 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
+## Unreleased
+
+### Added
+- **Bloom Type: Pyramid** (default): the game's bright pass and merge stay, the two blur levels in
+  between are replaced by a six level pyramid in linear light (13 tap downsample with Karis
+  average, tent upsample, after Jimenez, Call of Duty: Advanced Warfare). Wider, smoother glow
+  without flicker on small highlights. Bloom Radius controls how far it spreads.
+  "Vanilla" keeps the game's blur.
+
 ## 1.2.0
 
 ### Added

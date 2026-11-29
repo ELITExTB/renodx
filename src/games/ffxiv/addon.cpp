@@ -30,6 +30,7 @@ ShaderInjectData shader_injection;
 }  // namespace
 
 #include "./ao_full.hpp"
+#include "./bloom.hpp"
 #include "./point_lights.hpp"
 
 namespace {
@@ -205,8 +206,18 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x18A005E9,
          .on_draw = &ao_full::OnViewDepthDraw,
      }},  // Full res view depth (not replaced), capture of full res depth + normals
-    CustomShaderEntry(0xD31DE90F),  // Bloom bright pass (threshold, knee)
-    CustomShaderEntry(0x1E38C801),  // Bloom merge (strength, saturation)
+    {0xD31DE90F,
+     {
+         .crc32 = 0xD31DE90F,
+         .code = __0xD31DE90F,
+         .on_drawn = &bloom::OnBrightPassDrawn,
+     }},  // Bloom bright pass (threshold, knee), bloom pyramid behind it
+    {0x1E38C801,
+     {
+         .crc32 = 0x1E38C801,
+         .code = __0x1E38C801,
+         .on_draw = &bloom::OnMergeDraw,
+     }},  // Bloom merge (strength, saturation), pyramid result at t20
     CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
@@ -384,6 +395,18 @@ renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "FxBloomMode",
+        .binding = &shader_injection.custom_bloom_mode,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Bloom Type",
+        .section = "Effects",
+        .tooltip = "Vanilla: the game's two blur levels.\n"
+                   "Pyramid: six levels in linear light, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
+                   "Both use the game's threshold and the settings below.",
+        .labels = {"Vanilla", "Pyramid"},
+    },
+    new renodx::utils::settings::Setting{
         .key = "FxBloomSaturation",
         .binding = &shader_injection.custom_bloom_saturation,
         .default_value = 50.f,
@@ -419,7 +442,7 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Bloom Radius",
         .section = "Effects",
-        .tooltip = "Radius of the game's bloom.",
+        .tooltip = "Radius of the game's bloom. Pyramid: how much the wide levels outweigh the narrow ones.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
@@ -735,7 +758,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV by ShortFuse.",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV by ShortFuse.",
         .section = "About",
     },
 };
@@ -755,6 +778,7 @@ void OnPresetOff() {
       {"ColorGradeLUTStrength", 100.f},
       {"ColorGradeBlackFloorOffset", 0.f},
       {"FxBloom", 100.f},
+      {"FxBloomMode", 0.f},
       {"FxBloomSaturation", 50.f},
       {"FxBloomThreshold", 0.f},
       {"FxBloomKnee", 0.f},
@@ -1084,6 +1108,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
   ao_full::Use(fdw_reason, &shader_injection);
+  bloom::Use(fdw_reason, &shader_injection);
   renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {

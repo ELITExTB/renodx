@@ -1,6 +1,8 @@
 // Bloom merge (based on jann-hann's FFXIV bloom work): combines the smaller bloom level
 // (sInput, weight .x) with the larger one (sMerge1, weight .y), then a brightness driven
 // saturation push (.z). Strength scales the bloom weight once, so it is linear.
+// Pyramid mode: both levels are replaced by the mod's bloom pyramid (t20, see bloom.hpp), weighted
+// with the sum of the game's two weights.
 #include "./shared.h"
 
 cbuffer cMergeWeight : register(b0) {
@@ -11,6 +13,7 @@ SamplerState sInputS_s : register(s0);
 SamplerState sMerge1S_s : register(s1);
 Texture2D<float4> sInputT : register(t0);
 Texture2D<float4> sMerge1T : register(t1);
+Texture2D<float4> t_bloom_pyramid : register(t20);
 
 void main(
     float4 v0 : SV_POSITION0,
@@ -20,7 +23,15 @@ void main(
   float4 merge = sMerge1T.Sample(sMerge1S_s, v1.xy);
 
   // vanilla: cMergeWeight.x * bloom + cMergeWeight.y * merge
-  float4 combined = cMergeWeight.y * merge + (cMergeWeight.x * CUSTOM_BLOOM) * bloom;
+  // The addon binds t20 to null until the pyramid is ready: fall back to the game's levels.
+  uint2 pyramid_size;
+  t_bloom_pyramid.GetDimensions(pyramid_size.x, pyramid_size.y);
+  float4 combined;
+  if (CUSTOM_BLOOM_MODE != 0.f && pyramid_size.x != 0u) {
+    combined = ((cMergeWeight.x + cMergeWeight.y) * CUSTOM_BLOOM) * t_bloom_pyramid.Sample(sMerge1S_s, v1.xy);
+  } else {
+    combined = cMergeWeight.y * merge + (cMergeWeight.x * CUSTOM_BLOOM) * bloom;
+  }
   o0.w = combined.w;
 
   float sum_rgb = combined.r + combined.g + combined.b;

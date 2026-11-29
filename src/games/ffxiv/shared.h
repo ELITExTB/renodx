@@ -52,7 +52,7 @@ struct ShaderInjectData {
   float custom_motion_blur;
   float custom_motion_blur_shutter;  // shutter speed, 1/x seconds
   float custom_motion_blur_samples;
-  float padding3;
+  float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid (bloom.hpp)
 };
 
 #ifdef __cplusplus
@@ -116,6 +116,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_MOTION_BLUR_SHUTTER shader_injection.custom_motion_blur_shutter
 #define CUSTOM_MOTION_BLUR_SAMPLES shader_injection.custom_motion_blur_samples
 #define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
+#define CUSTOM_BLOOM_MODE          shader_injection.custom_bloom_mode
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 
 #include "../../shaders/renodx.hlsl"
