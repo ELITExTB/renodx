@@ -47,6 +47,10 @@ void main(
   }
 
   float3 hdr = DecodeGame(encoded);
+  // Vanilla clips every channel at 1, which turns bright saturated lights towards the strongest
+  // channels (purple neon -> pink). Hue Shift blends the HDR hue towards that clipped look,
+  // brightness and chrominance stay from the HDR signal.
+  hdr = renodx::color::correct::Hue(hdr, DecodeGame(saturate(encoded)), CUSTOM_HUE_SHIFT);
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
     hdr = ApplyPsychoV(hdr);
   } else {

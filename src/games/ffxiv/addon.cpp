@@ -385,6 +385,18 @@ renodx::utils::settings::Settings settings = {
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
     },
     new renodx::utils::settings::Setting{
+        .key = "ColorGradeHueShift",
+        .binding = &shader_injection.custom_hue_shift,
+        .default_value = 50.f,
+        .label = "Hue Shift",
+        .section = "Color Grading",
+        .tooltip = "Hue of bright saturated colors. 0 = the light's own color, 100 = the vanilla look\n"
+                   "(the game clips every color channel, e.g. purple neon turns pink).",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "FxBloom",
         .binding = &shader_injection.custom_bloom,
         .default_value = 100.f,
@@ -779,6 +791,7 @@ void OnPresetOff() {
       {"ColorGradeBlackFloorOffset", 0.f},
       {"FxBloom", 100.f},
       {"FxBloomMode", 0.f},
+      {"ColorGradeHueShift", 0.f},
       {"FxBloomSaturation", 50.f},
       {"FxBloomThreshold", 0.f},
       {"FxBloomKnee", 0.f},

@@ -11,6 +11,9 @@ Rename `## Unreleased` to the version before tagging.
   average, tent upsample, after Jimenez, Call of Duty: Advanced Warfare). Wider, smoother glow
   without flicker on small highlights. Bloom Radius controls how far it spreads.
   "Vanilla" keeps the game's blur.
+- **Hue Shift** (Color Grading, default 50): the game clips every color channel, which turns bright
+  saturated lights towards their strongest channels (purple neon becomes pink). 0 keeps the light's
+  own color in HDR, 100 takes the vanilla hue, brightness stays HDR either way.
 
 ## 1.2.0
 
