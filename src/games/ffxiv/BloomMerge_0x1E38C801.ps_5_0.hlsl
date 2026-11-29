@@ -2,7 +2,7 @@
 // (sInput, weight .x) with the larger one (sMerge1, weight .y), then a brightness driven
 // saturation push (.z). Strength scales the bloom weight once, so it is linear.
 // Pyramid mode: both levels are replaced by the mod's bloom pyramid (t20, see bloom.hpp), weighted
-// with the sum of the game's two weights.
+// with the game's two weights (and the gain the game's blur gives its narrow level).
 #include "./shared.h"
 
 cbuffer cMergeWeight : register(b0) {
@@ -28,7 +28,10 @@ void main(
   t_bloom_pyramid.GetDimensions(pyramid_size.x, pyramid_size.y);
   float4 combined;
   if (CUSTOM_BLOOM_MODE != 0.f && pyramid_size.x != 0u) {
-    combined = ((cMergeWeight.x + cMergeWeight.y) * CUSTOM_BLOOM) * t_bloom_pyramid.Sample(sMerge1S_s, v1.xy);
+    // The game's narrow level runs through 0x5E42F039 twice, its weights sum to 3.03: that level
+    // carries 3.03^2 = 9.18x the bright pass. The pyramid is normalized, so it gets that gain here.
+    static const float kGameLevelGain = 9.18f;
+    combined = ((cMergeWeight.x * kGameLevelGain + cMergeWeight.y) * CUSTOM_BLOOM) * t_bloom_pyramid.Sample(sMerge1S_s, v1.xy);
   } else {
     combined = cMergeWeight.y * merge + (cMergeWeight.x * CUSTOM_BLOOM) * bloom;
   }
