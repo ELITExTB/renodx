@@ -11,7 +11,7 @@ Rename `## Unreleased` to the version before tagging.
   after Jimenez, Call of Duty: Advanced Warfare). Wider, smoother glow. Bloom Radius controls how
   far it spreads.
   "Vanilla" keeps the game's blur.
-- **Hue Shift** (Color Grading, default 50): the game clips every color channel, which turns bright
+- **Hue Shift** (Color Grading, default 100 = vanilla look): the game clips every color channel, which turns bright
   saturated lights towards their strongest channels (purple neon becomes pink). 0 keeps the light's
   own color in HDR, 100 takes the vanilla hue, brightness stays HDR either way. Where the clip
   went white the shift fades out, so bright cores keep their color instead of turning grey.

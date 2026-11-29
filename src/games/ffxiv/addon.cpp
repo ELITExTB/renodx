@@ -387,7 +387,7 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "ColorGradeHueShift",
         .binding = &shader_injection.custom_hue_shift,
-        .default_value = 50.f,
+        .default_value = 100.f,
         .label = "Hue Shift",
         .section = "Color Grading",
         .tooltip = "Hue of bright saturated colors. 0 = the light's own color, 100 = the vanilla look\n"

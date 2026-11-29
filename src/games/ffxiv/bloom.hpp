@@ -9,7 +9,8 @@
  * Pyramid mode keeps the game's bright pass (threshold, knee) and merge (strength, saturation,
  * the game's weights) and replaces the levels in between: behind the bright pass, six levels
  * down (13 tap, the first one decodes the bright pass) and back up (tent, blended by the
- * radius setting) in linear light, encoded again at the bright pass resolution. The merge samples
+ * radius setting) in linear light, encoded again at the bright pass resolution (levels only,
+ * the unblurred bright pass is not part of the glow). The merge samples
  * that result at t20.
  */
 
@@ -161,10 +162,10 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   }
 
   ao_full::PushUavs(cmd_list, 0, {state.result.uav});
-  ao_full::PushSrvs(cmd_list, 20, {state.up.mip_srv[0], state.source_srv});
+  ao_full::PushSrvs(cmd_list, 20, {state.up.mip_srv[0]});
   ao_full::Dispatch(cmd_list, state.upsample_final, width, height);
 
-  ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});
+  ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});  // t20, t21
   ao_full::RestoreUavs(cmd_list, saved_uavs);
   state.result_ready = true;
 }

@@ -1,6 +1,6 @@
 // Upsample: 3x3 tent of the coarser level (t_source), blended over the level being written
-// (t_detail). BLOOM_FINAL: the last step onto the bright pass resolution, the
-// detail is the encoded bright pass itself and the result is encoded again for the game's merge.
+// (t_detail). BLOOM_FINAL: the last step onto the bright pass resolution, only the tent, encoded
+// again for the game's merge.
 #include "./bloom_common.hlsli"
 
 [numthreads(8, 8, 1)]
@@ -25,17 +25,18 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
           + t_source.SampleLevel(s_linear_clamp, uv + texel * float2(1.f, 1.f), 0);
   tent *= 1.f / 16.f;
 
-  float4 detail = t_detail.Load(int3(vThreadID.xy, 0));
 #ifdef BLOOM_FINAL
-  detail.rgb *= detail.rgb;
-#endif
-  // Lerp keeps the result a normalized blend of all levels, so the bloom keeps the bright pass
-  // energy; the radius setting moves the weight towards the wide levels. Each level gets
-  // scatter^n: at 0.85 the coarsest level (screen wide haze) took about 40 %, at 0.6 it is ~5 %.
-  float scatter = lerp(0.3f, 0.6f, saturate(CUSTOM_BLOOM_RADIUS));
-  float4 result = max(lerp(detail, tent, scatter), 0.f);
-#ifdef BLOOM_FINAL
+  // Only the levels: the bright pass itself is unblurred, its share would land on the lights
+  // themselves and read as no glow at all (at 40 % it took most of the visible bloom).
+  float4 result = max(tent, 0.f);
   result.rgb = sqrt(result.rgb);
+#else
+  // Lerp keeps the result a normalized blend of all levels; each level gets (1 - scatter) and
+  // passes scatter on to the wider ones. The radius setting moves the weight outwards: at 0.7 the
+  // finest level keeps ~30 %, the coarsest (screen wide haze) ~17 %.
+  float4 detail = t_detail.Load(int3(vThreadID.xy, 0));
+  float scatter = lerp(0.4f, 0.7f, saturate(CUSTOM_BLOOM_RADIUS));
+  float4 result = max(lerp(detail, tent, scatter), 0.f);
 #endif
   u_output[vThreadID.xy] = result;
 }
