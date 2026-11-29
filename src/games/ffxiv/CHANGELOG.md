@@ -6,8 +6,8 @@ Rename `## Unreleased` to the version before tagging.
 ## Unreleased
 
 ### Fixed
-- Diffuse BRDF (mostly Hammon): dark, see-through looking stripes on plants close to the camera.
-  Foliage normals often face away from the camera, that was treated as a grazing view.
+- Diffuse BRDF (Hammon, EON): two sided foliage whose normals face away from the camera was
+  treated as a grazing view and lit too dark.
 
 ## 1.2.0
 
