@@ -417,7 +417,6 @@ renodx::utils::settings::Settings settings = {
                    "Pyramid: six levels, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
                    "Both use the game's threshold and the settings below.",
         .labels = {"Vanilla", "Pyramid"},
-        .is_visible = []() { return bloom::kPyramidAvailable; },
     },
     new renodx::utils::settings::Setting{
         .key = "FxBloomSaturation",
@@ -455,7 +454,7 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Bloom Radius",
         .section = "Effects",
-        .tooltip = "Radius of the game's bloom.",
+        .tooltip = "Radius of the game's bloom. Pyramid: how much of the glow goes to the wide levels.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },

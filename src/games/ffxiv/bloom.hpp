@@ -53,12 +53,8 @@ inline ShaderInjectData* injection = nullptr;
 
 inline constexpr uint32_t kSamplerSlot = 15u;
 
-// Work in progress: the glow does not show yet. Off and hidden until that is solved (a saved
-// "Pyramid" setting is ignored too).
-inline constexpr bool kPyramidAvailable = false;
-
 inline bool Enabled() {
-  return kPyramidAvailable && injection != nullptr && injection->custom_bloom_mode != 0.f;
+  return injection != nullptr && injection->custom_bloom_mode != 0.f;
 }
 
 inline void DestroyTextures(reshade::api::device* device) {
