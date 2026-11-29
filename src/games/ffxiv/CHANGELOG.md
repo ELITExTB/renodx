@@ -3,25 +3,16 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
-## Unreleased
-
-### Added
-- **Bloom Type: Pyramid** (default): the game's bright pass and merge stay, the two blur levels in
-  between are replaced by a six level pyramid in linear light (13 tap downsample, tent upsample,
-  after Jimenez, Call of Duty: Advanced Warfare). Wider, smoother glow. Bloom Radius controls how
-  far it spreads.
-  "Vanilla" keeps the game's blur.
-- **Hue Shift** (Color Grading, default 100 = vanilla look): the game clips every color channel, which turns bright
-  saturated lights towards their strongest channels (purple neon becomes pink). 0 keeps the light's
-  own color in HDR, 100 takes the vanilla hue, brightness stays HDR either way. Where the clip
-  went white the shift fades out, so bright cores keep their color instead of turning grey.
-
 ## 1.2.0
 
 ### Added
 - **Motion blur**: per pixel (camera and objects) from the game's motion vectors, with a shutter
   speed (1/x s, independent of the frame rate) and quality setting. Applied in HDR before the UI.
   Off by default. Needs the game's ambient occlusion enabled (the motion vectors are taken from it).
+- **Hue Shift** (Color Grading, default 100 = vanilla look): the game clips every color channel, which turns bright
+  saturated lights towards their strongest channels (purple neon becomes pink). 0 keeps the light's
+  own color in HDR, 100 takes the vanilla hue, brightness stays HDR either way. Where the clip
+  went white the shift fades out, so bright cores keep their color instead of turning grey.
 
 ### Fixed
 - Film grain showed a diagonal stripe pattern (its noise hash got pixel positions instead of

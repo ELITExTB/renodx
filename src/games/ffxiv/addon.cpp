@@ -410,13 +410,14 @@ renodx::utils::settings::Settings settings = {
         .key = "FxBloomMode",
         .binding = &shader_injection.custom_bloom_mode,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
-        .default_value = 1.f,
+        .default_value = 0.f,
         .label = "Bloom Type",
         .section = "Effects",
         .tooltip = "Vanilla: the game's two blur levels.\n"
                    "Pyramid: six levels in linear light, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
                    "Both use the game's threshold and the settings below.",
         .labels = {"Vanilla", "Pyramid"},
+        .is_visible = []() { return bloom::kPyramidAvailable; },
     },
     new renodx::utils::settings::Setting{
         .key = "FxBloomSaturation",
@@ -454,7 +455,7 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Bloom Radius",
         .section = "Effects",
-        .tooltip = "Radius of the game's bloom. Pyramid: how much the wide levels outweigh the narrow ones.",
+        .tooltip = "Radius of the game's bloom.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
