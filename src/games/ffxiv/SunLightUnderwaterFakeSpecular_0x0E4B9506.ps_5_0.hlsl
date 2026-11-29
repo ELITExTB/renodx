@@ -1,4 +1,5 @@
 #include "./diffuse_brdf.hlsli"
+#include "./sun_fake_specular.hlsli"
 // Sun light (light pre-pass). Diffuse N.L replaced by the selected diffuse BRDF, see diffuse_brdf.hlsli.
 // ---- Created with 3Dmigoto v1.3.16 on Fri Nov 27 15:02:58 2026
 
@@ -659,6 +660,10 @@ void main(
     r6.w = 0;
   }
   if (r1.w != 0) {
+#if defined(SUN_FAKE_SPECULAR_COUNT) && SUN_FAKE_SPECULAR_COUNT >= 2
+    // 0x71EEC21F (2) / 0x6A2EEAD2 (3 fake specular lights), see sun_fake_specular.hlsli.
+    r0.xyz = SunFakeSpecular(r1.xyz, r3.xyz, r3.w, r8.y != 0, r9.xyz, r0.w, r4.z == 0);
+#else
     r0.x = saturate(dot(r1.xyz, g_FakeSpecularParam[0].m_Direction.xyz));
     r0.y = cmp(0 < r0.x);
     r1.w = ~(int)r4.z;
@@ -731,6 +736,7 @@ void main(
       r0.xyz = float3(0,0,0);
     }
     r0.xyz = g_FakeSpecularParam[0].m_Color.xyz * r0.xyz;
+#endif
   } else {
     r0.xyz = float3(0,0,0);
   }

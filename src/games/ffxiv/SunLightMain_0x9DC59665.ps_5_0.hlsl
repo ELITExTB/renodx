@@ -1,5 +1,6 @@
 #include "./diffuse_brdf.hlsli"
-// Sun light (light pre-pass), main opaque variant with 3 fake specular lights.
+// Sun light (light pre-pass), main opaque variant with 3 fake specular lights
+// (2 when SUN_FAKE_SPECULAR_COUNT is 2, see SunLightMain_0xEEB01C17).
 // Rebuilt from 0xEFF706B6 (same code, 1 fake specular light) and the 0x9DC59665 disassembly.
 // Diffuse N.L replaced by the selected diffuse BRDF, see diffuse_brdf.hlsli.
 // ---- Created with 3Dmigoto v1.3.16 on Fri Nov 27 15:12:43 2026
@@ -146,38 +147,10 @@ Texture2D<float4> g_SamplerShadowMask_T : register(t8);
 
 // 3Dmigoto declarations
 
-// Specular of one fake specular light, as in the game's shader (hair: Kajiya style lobe, else GGX).
-// n, v: view space normal and direction to the camera, f0: specular color, roughness: G-buffer roughness.
-float3 FakeSpecularLight(float3 l, float3 n, float3 v, float hair_power, bool is_hair, float3 f0, float roughness) {
-  float n_dot_l = saturate(dot(n, l));
-  if (!(n_dot_l > 0)) return 0;
-  float3 spec;
-  if (is_hair) {
-    float3 reflected = n * (-2.f * dot(-v, n)) - v;
-    float lobe = exp2(log2(saturate(dot(reflected, l))) * hair_power);
-    float fade = 1.f - n_dot_l;
-    fade = min(1.f, fade * fade * -3.f + 3.f);
-    spec = fade * lobe;
-  } else {
-    float n_dot_v = dot(n, v);
-    float3 h = normalize(v + l);
-    float f = 1.f - saturate(dot(v, h));
-    f = f * f * f * f * f;
-    float3 fresnel = (1.f - f0) * f + f0;
-    float x = n_dot_l * abs(n_dot_v);
-    float n_dot_h = saturate(dot(n, h));
-    float a = max(0.001f, roughness * roughness);
-    float a2 = a * a;
-    float d = n_dot_h * n_dot_h * (a * a - 1.f) + 1.f;
-    float distribution = a2 * rcp(3.14159274f * d * d);
-    float k = (roughness + 1.f) * (roughness + 1.f) * 0.125f;
-    float geometry = (n_dot_l * rcp(n_dot_l * (1.f - k) + k)) * (abs(n_dot_v) * rcp(abs(n_dot_v) * (1.f - k) + k));
-    spec = fresnel * distribution * geometry * rcp(4.f * x);
-    spec = (x <= 0.f) ? 0.f : spec;
-  }
-  float weight = is_hair ? 1.f : n_dot_l * 3.14159274f;
-  return min(100.f, spec * weight);
-}
+#ifndef SUN_FAKE_SPECULAR_COUNT
+#define SUN_FAKE_SPECULAR_COUNT 3
+#endif
+#include "./sun_fake_specular.hlsli"
 
 #define cmp -
 #include "./screen_space_shadows.hlsli"
@@ -649,13 +622,8 @@ void main(
     r6.w = 0;
   }
   if (r1.w != 0) {
-    // Three fake specular lights (0x9DC59665; 0xEFF706B6 has one), see FakeSpecularLight below.
-    bool is_hair = r8.y != 0;
-    float3 fake0 = (r4.z == 0) ? FakeSpecularLight(g_FakeSpecularParam[0].m_Direction.xyz, r1.xyz, r3.xyz, r3.w, is_hair, r9.xyz, r0.w) : 0;
-    float3 fake1 = FakeSpecularLight(g_FakeSpecularParam[1].m_Direction.xyz, r1.xyz, r3.xyz, r3.w, is_hair, r9.xyz, r0.w);
-    float3 fake2 = FakeSpecularLight(g_FakeSpecularParam[2].m_Direction.xyz, r1.xyz, r3.xyz, r3.w, is_hair, r9.xyz, r0.w);
-    r0.xyz = fake0 * g_FakeSpecularParam[0].m_Color.xyz + fake1 * g_FakeSpecularParam[1].m_Color.xyz
-             + fake2 * g_FakeSpecularParam[2].m_Color.xyz;
+    // Two or three fake specular lights (0x9DC59665: 3, 0xEEB01C17: 2; 0xEFF706B6 has one).
+    r0.xyz = SunFakeSpecular(r1.xyz, r3.xyz, r3.w, r8.y != 0, r9.xyz, r0.w, r4.z == 0);
   } else {
     r0.xyz = float3(0,0,0);
   }

@@ -214,12 +214,14 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
 #define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw}}
-    SUN_LIGHT_ENTRY(0x9DC59665),  // opaque (main)
+    SUN_LIGHT_ENTRY(0x9DC59665),  // opaque, 3 fake specular lights (main)
+    SUN_LIGHT_ENTRY(0xEEB01C17),  // opaque, 2 fake specular lights
+    SUN_LIGHT_ENTRY(0xEFF706B6),  // opaque, 1 fake specular light
     SUN_LIGHT_ENTRY(0xABA675C4),  // semi transparent layer
-    SUN_LIGHT_ENTRY(0xEFF706B6),  // fake specular variant
-    SUN_LIGHT_ENTRY(0x5FA9D33C),  // underwater variant
-    SUN_LIGHT_ENTRY(0x0E4B9506),  // underwater + fake specular variant
-    SUN_LIGHT_ENTRY(0x6A2EEAD2),  // underwater + fake specular, second permutation (same code)
+    SUN_LIGHT_ENTRY(0x5FA9D33C),  // underwater
+    SUN_LIGHT_ENTRY(0x0E4B9506),  // underwater, 1 fake specular light
+    SUN_LIGHT_ENTRY(0x71EEC21F),  // underwater, 2 fake specular lights
+    SUN_LIGHT_ENTRY(0x6A2EEAD2),  // underwater, 3 fake specular lights
 #undef SUN_LIGHT_ENTRY
 };
 

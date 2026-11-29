@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
-## Unreleased
+## 1.2.0
 
 ### Added
 - **Motion blur**: per pixel (camera and objects) from the game's motion vectors, with a shutter
@@ -15,6 +15,9 @@ Rename `## Unreleased` to the version before tagging.
   texture coordinates, sin() loses precision there, mostly visible on AMD).
 - Diffuse BRDF and contact shadows underwater: the game draws the underwater sun with a second
   permutation (0x6A2EEAD2) of the underwater shader, which is now replaced too.
+- The sun shader comes in variants with 1, 2 or 3 fake specular lights (character rim lights).
+  The two variants with 2 lights (0xEEB01C17, underwater 0x71EEC21F) are now replaced as well,
+  and the underwater variant with 3 lights (0x6A2EEAD2) no longer drops lights 2 and 3.
 
 ## 1.1.1
 
