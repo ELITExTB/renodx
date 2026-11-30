@@ -3,9 +3,10 @@
  *
  * The game draws its sun shadows into one depth atlas, the cascades stacked vertically
  * (max settings: 5 x 2048x2048 in 2048x10240). The casters take their projection from
- * g_CameraParameter.m_MainViewToProjectionMatrix (b0 or b1 depending on the vertex shader, its
- * constant buffer is the only bound one with 944 bytes); a new camera buffer per cascade is all
- * that changes between cascades.
+ * g_CameraParameter.m_MainViewToProjectionMatrix (b0 or b1 depending on the vertex shader); a new
+ * camera buffer per cascade is all that changes between cascades. Its slot is read from each
+ * vertex shader's reflection when the game creates it (the D3D11 buffer is larger than the
+ * struct, so its size doesn't identify it).
  *
  * Every caster draw of every cascade is issued a second time into the mod's 1024x1024 height
  * map: own depth target, viewport, rasterizer (no culling, no bias) and depth state, and a copy
@@ -27,21 +28,27 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
+#include <shared_mutex>
+#include <string>
+#include <string_view>
 
 #include <include/reshade.hpp>
 
+#include "../../utils/data.hpp"
 #include "./ao_full.hpp"
 #include "./shared.h"
 
 namespace sky_occlusion {
 
 inline constexpr uint32_t kHeightMapSize = 1024u;             // SKY_HEIGHT_MAP_SIZE
-inline constexpr uint32_t kCameraParameterSize = 944u;        // g_CameraParameter (shader reflection)
+// The casters read up to the end of m_MainViewToProjectionMatrix (c22-c25).
+inline constexpr uint32_t kCameraMinimumSize = 416u;
+inline constexpr std::string_view kCameraParameterName = "g_CameraParameter";
 inline constexpr uint32_t kSkyCameraRegisters = 60u;          // SKY_CAMERA_REGISTERS: + c59 parameters
 inline constexpr uint32_t kSkyCameraSlot = 2u;                // sky pass b2
 inline constexpr uint32_t kHeightMapSlot = 28u;               // sky pass t28
-inline constexpr uint32_t kVertexConstantSlotsSearched = 4u;  // casters bind the camera at b0 or b1
 
 struct State {
   reshade::api::pipeline build = {0u};
@@ -63,11 +70,15 @@ struct State {
   uint32_t atlas_width = 0u;
   bool in_cascade = false;    // ... and the viewport is one of its cascades
   bool height_map_ready = false;
-  bool missing_camera_logged = false;
+  bool camera_logged = false;
 };
 
 inline State state;
 inline ShaderInjectData* injection = nullptr;
+
+// Vertex shaders that declare g_CameraParameter -> its constant buffer slot. Keyed by the D3D11
+// pipeline handle, which is the native ID3D11VertexShader*. Filled on the game's loader threads.
+inline renodx::utils::data::ParallelFlatHashMap<uint64_t, uint32_t, std::shared_mutex> camera_slots;
 
 inline bool Enabled() {
   return injection != nullptr && injection->custom_sky_occlusion > 0.f && ao_full::Enabled();
@@ -154,6 +165,51 @@ inline bool ResourcesReady() {
          && ao_full::state.constants_layout.handle != 0u;
 }
 
+// Reads the bind point of g_CameraParameter from the vertex shader's DXBC reflection (RDEF chunk).
+inline void OnInitPipeline(reshade::api::device* device, reshade::api::pipeline_layout, uint32_t subobject_count,
+                           const reshade::api::pipeline_subobject* subobjects, reshade::api::pipeline pipeline) {
+  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  for (uint32_t i = 0; i < subobject_count; ++i) {
+    if (subobjects[i].type != reshade::api::pipeline_subobject_type::vertex_shader || subobjects[i].data == nullptr) continue;
+    const auto* desc = static_cast<const reshade::api::shader_desc*>(subobjects[i].data);
+    const auto* code = static_cast<const uint8_t*>(desc->code);
+    const size_t size = desc->code_size;
+    auto read = [&](size_t offset) {
+      uint32_t value = 0u;
+      if (offset + sizeof(value) <= size) std::memcpy(&value, code + offset, sizeof(value));
+      return value;
+    };
+    // Container: "DXBC", 16 byte checksum, version, total size, chunk count, chunk offsets.
+    if (code == nullptr || size < 32u || std::memcmp(code, "DXBC", 4) != 0) continue;
+    const uint32_t chunk_count = read(28u);
+    for (uint32_t chunk = 0; chunk < chunk_count; ++chunk) {
+      const size_t chunk_offset = read(32u + (chunk * 4u));
+      if (chunk_offset + 8u > size || std::memcmp(code + chunk_offset, "RDEF", 4) != 0) continue;
+      // RDEF: cbuffer count/offset, binding count/offset; a binding is 8 uint32: name offset, type
+      // (0 = cbuffer), return type, dimension, samples, bind point, bind count, flags.
+      const size_t base = chunk_offset + 8u;
+      const uint32_t binding_count = read(base + 8u);
+      const size_t bindings = base + read(base + 12u);
+      for (uint32_t binding = 0; binding < binding_count; ++binding) {
+        const size_t entry = bindings + (binding * 32u);
+        if (entry + 32u > size || read(entry + 4u) != 0u) continue;
+        const size_t name = base + read(entry);
+        if (name + kCameraParameterName.size() + 1u > size) continue;
+        if (std::memcmp(code + name, kCameraParameterName.data(), kCameraParameterName.size()) != 0
+            || code[name + kCameraParameterName.size()] != 0u) {
+          continue;
+        }
+        camera_slots.insert_or_assign(pipeline.handle, read(entry + 20u));
+        return;
+      }
+    }
+  }
+}
+
+inline void OnDestroyPipeline(reshade::api::device*, reshade::api::pipeline pipeline) {
+  camera_slots.erase(pipeline.handle);
+}
+
 // ----------------------------------------------------------------------------------------------
 // Height map
 
@@ -187,20 +243,27 @@ void Replay(reshade::api::command_list* cmd_list, const Draw& draw) {
   if (!state.in_cascade || !Enabled() || !ResourcesReady()) return;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
 
-  std::array<ID3D11Buffer*, kVertexConstantSlotsSearched> vertex_constants = {};
-  context->VSGetConstantBuffers(0u, kVertexConstantSlotsSearched, vertex_constants.data());
-  uint32_t camera_slot = kVertexConstantSlotsSearched;
-  for (uint32_t slot = 0; slot < kVertexConstantSlotsSearched; ++slot) {
-    if (vertex_constants[slot] == nullptr) continue;
-    D3D11_BUFFER_DESC desc;
-    vertex_constants[slot]->GetDesc(&desc);
-    if (desc.ByteWidth == kCameraParameterSize) {
-      camera_slot = slot;
-      break;
-    }
+  ID3D11VertexShader* vertex_shader = nullptr;
+  context->VSGetShader(&vertex_shader, nullptr, nullptr);
+  uint32_t camera_slot = D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT;
+  camera_slots.if_contains(reinterpret_cast<uintptr_t>(vertex_shader),
+                           [&](const auto& entry) { camera_slot = entry.second; });
+  if (vertex_shader != nullptr) vertex_shader->Release();
+  if (camera_slot >= D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT) return;
+
+  ID3D11Buffer* camera_buffer = nullptr;
+  context->VSGetConstantBuffers(camera_slot, 1u, &camera_buffer);
+  if (camera_buffer == nullptr) return;
+  D3D11_BUFFER_DESC camera_desc;
+  camera_buffer->GetDesc(&camera_desc);
+  if (!state.camera_logged) {
+    state.camera_logged = true;
+    const std::string message = "ffxiv: sky occlusion: camera constants at b" + std::to_string(camera_slot)
+                                + ", " + std::to_string(camera_desc.ByteWidth) + " bytes";
+    reshade::log::message(reshade::log::level::info, message.c_str());
   }
 
-  if (camera_slot < kVertexConstantSlotsSearched) {
+  if (camera_desc.ByteWidth >= kCameraMinimumSize) {
     if (!state.height_map_ready) {
       // First caster of the frame: the build pass turns its camera constants (at compute b0)
       // into the sky camera. Compute shader, b0 and u0 are the game's again afterwards.
@@ -211,7 +274,7 @@ void Replay(reshade::api::command_list* cmd_list, const Draw& draw) {
       ID3D11UnorderedAccessView* saved_uav = nullptr;
       context->CSGetUnorderedAccessViews(0u, 1u, &saved_uav);
 
-      context->CSSetConstantBuffers(0u, 1u, &vertex_constants[camera_slot]);
+      context->CSSetConstantBuffers(0u, 1u, &camera_buffer);
       ao_full::PushUavs(cmd_list, 0, {state.sky_camera_uav});
       ao_full::Dispatch(cmd_list, state.build, kSkyCameraRegisters, 1u, 64u);
       ao_full::PushUavs(cmd_list, 0, {{0u}});
@@ -261,7 +324,7 @@ void Replay(reshade::api::command_list* cmd_list, const Draw& draw) {
 
     draw();
 
-    context->VSSetConstantBuffers(camera_slot, 1u, &vertex_constants[camera_slot]);
+    context->VSSetConstantBuffers(camera_slot, 1u, &camera_buffer);
     context->RSSetViewports(saved_viewport_count, saved_viewports.data());
     context->RSSetState(saved_rasterizer);
     context->OMSetDepthStencilState(saved_depth_stencil, saved_stencil_ref);
@@ -274,15 +337,8 @@ void Replay(reshade::api::command_list* cmd_list, const Draw& draw) {
     if (saved_depth != nullptr) saved_depth->Release();
     if (saved_depth_stencil != nullptr) saved_depth_stencil->Release();
     if (saved_rasterizer != nullptr) saved_rasterizer->Release();
-  } else if (!state.missing_camera_logged) {
-    state.missing_camera_logged = true;
-    reshade::log::message(reshade::log::level::warning,
-                          "ffxiv: sky occlusion: no 944 byte camera constant buffer bound at a cascade draw");
   }
-
-  for (auto* buffer : vertex_constants) {
-    if (buffer != nullptr) buffer->Release();
-  }
+  camera_buffer->Release();
 }
 
 inline bool OnDraw(reshade::api::command_list* cmd_list, uint32_t vertex_count, uint32_t instance_count,
@@ -353,6 +409,8 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
       injection = data;
       reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::register_event<reshade::addon_event::init_pipeline>(OnInitPipeline);
+      reshade::register_event<reshade::addon_event::destroy_pipeline>(OnDestroyPipeline);
       reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(OnBindRenderTargets);
       reshade::register_event<reshade::addon_event::bind_viewports>(OnBindViewports);
       reshade::register_event<reshade::addon_event::draw>(OnDraw);
@@ -362,6 +420,8 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
     case DLL_PROCESS_DETACH:
       reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::unregister_event<reshade::addon_event::init_pipeline>(OnInitPipeline);
+      reshade::unregister_event<reshade::addon_event::destroy_pipeline>(OnDestroyPipeline);
       reshade::unregister_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(OnBindRenderTargets);
       reshade::unregister_event<reshade::addon_event::bind_viewports>(OnBindViewports);
       reshade::unregister_event<reshade::addon_event::draw>(OnDraw);

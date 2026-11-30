@@ -76,8 +76,11 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
 - `sky_occlusion` behind the AO main pass (game b1 constants for depth/view rays): 8 directions x 6
   steps from 1 m to the range, cos weighted horizon (1 - sin^2). Multiplied into the AO in the full
   res temporal pass (t23, skipped when unbound).
-- Not verified in game yet: the 944 byte match for the camera CB (a warning is logged if no draw
-  matches), the y up / view sign conventions, cost.
+- Camera CB slot: read from each VS's DXBC reflection (RDEF, binding `g_CameraParameter`) at
+  `init_pipeline`, keyed by the native `ID3D11VertexShader*`. Matching the buffer by its 944 byte
+  struct size failed in game (the D3D11 buffer is larger). The first match is logged with slot and
+  real size.
+- Not verified in game yet: the y up / view sign conventions, cost.
 
 ### Bloom
 - Game chain (3440x1440): adaptation `0x7F65DAF2` -> bright pass `0xD31DE90F` (half res in,
