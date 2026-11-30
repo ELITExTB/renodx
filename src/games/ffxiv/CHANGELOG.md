@@ -10,6 +10,9 @@ Rename `## Unreleased` to the version before tagging.
   blur levels in between are replaced by a six level pyramid (13 tap downsample, tent upsample,
   after Jimenez, Call of Duty: Advanced Warfare). Same strength as the game's bloom, wider and
   smoother glow. Bloom Radius sets how far it spreads.
+- **Settings Mode** (Simple / Advanced, top of the menu): Simple shows the main settings only, the
+  fine tuning sliders (bloom shape, AO and contact shadow details, white point, LUT, hue shift…)
+  appear in Advanced. Hidden sliders keep their values.
 
 ### Fixed
 - Hammon BRDF: the 1.2.1 cap of its rough term was off. Below the cap the term fell back towards

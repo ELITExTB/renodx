@@ -250,7 +250,23 @@ renodx::utils::settings::Setting* ui_nits_setting = nullptr;
 bool IsHdrDisplay() { return shader_injection.custom_sdr_display == 0.f; }
 float active_output_mode = 0.f;
 
+// Simple hides the fine tuning sliders (their values still apply).
+float settings_mode = 0.f;
+bool IsAdvancedMode() { return settings_mode != 0.f; }
+
 renodx::utils::settings::Settings settings = {
+    new renodx::utils::settings::Setting{
+        .key = "SettingsMode",
+        .binding = &settings_mode,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .can_reset = false,
+        .label = "Settings Mode",
+        .tooltip = "Simple: the main settings. Advanced: all sliders for fine tuning.\n"
+                   "Hidden sliders keep their values.",
+        .labels = {"Simple", "Advanced"},
+        .is_global = true,
+    },
     new renodx::utils::settings::Setting{
         .key = "ToneMapType",
         .binding = &shader_injection.tone_map_type,
@@ -312,6 +328,7 @@ renodx::utils::settings::Settings settings = {
         .section = "Tone Mapping",
         .tooltip = "Applied at the output, affects game and UI.",
         .labels = {"US Modern (D65)", "JPN Modern (D93)"},
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "ColorGradeExposure",
@@ -374,6 +391,7 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "ColorGradeBlackFloorOffset",
@@ -387,6 +405,7 @@ renodx::utils::settings::Settings settings = {
         .max = 0.f,
         .format = "%.3f",
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "ColorGradeHueShift",
@@ -399,6 +418,7 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "FxBloom",
@@ -431,6 +451,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Brightness driven color push of the bloom. 50 = vanilla, lower is greyer, higher more colorful.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.02f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "FxBloomThreshold",
@@ -441,6 +462,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Added to the game's bloom threshold. 0 = vanilla, higher stops mid-bright surfaces from glowing.",
         .max = 1.f,
         .format = "%.2f",
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "FxBloomKnee",
@@ -451,6 +473,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Soft transition around the threshold. A lifted threshold already gets half its lift as knee.",
         .max = 1.f,
         .format = "%.2f",
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "FxBloomRadius",
@@ -461,6 +484,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Radius of the game's bloom. Pyramid: how much of the glow goes to the wide levels.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "FxVignette",
@@ -504,6 +528,7 @@ renodx::utils::settings::Settings settings = {
         .max = 1000.f,
         .format = "1/%.0f s",
         .is_enabled = []() { return shader_injection.custom_motion_blur != 0.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "MotionBlurQuality",
@@ -516,6 +541,7 @@ renodx::utils::settings::Settings settings = {
         .labels = {"Low", "Medium", "High", "Ultra"},
         .is_enabled = []() { return shader_injection.custom_motion_blur != 0.f; },
         .parse = [](float value) { return value < 0.5f ? 8.f : (value < 1.5f ? 12.f : (value < 2.5f ? 16.f : 24.f)); },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "AOMode",
@@ -542,6 +568,7 @@ renodx::utils::settings::Settings settings = {
                    "Falls back to half automatically if the game's full res inputs are not found.",
         .labels = {"Half", "Full"},
         .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "AOQuality",
@@ -576,6 +603,7 @@ renodx::utils::settings::Settings settings = {
         .max = 300.f,
         .is_enabled = []() { return shader_injection.custom_ao_mode != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "AOThickness",
@@ -588,6 +616,7 @@ renodx::utils::settings::Settings settings = {
         .max = 200.f,
         .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "AOBackfaceBoost",
@@ -600,6 +629,7 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.custom_ao_mode == 2.f; },
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "AOSlopeCompensation",
@@ -613,6 +643,7 @@ renodx::utils::settings::Settings settings = {
         .max = 8.f,
         .format = "%.1f",
         .is_enabled = []() { return shader_injection.custom_ao_mode == 2.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "AODebug",
@@ -622,6 +653,7 @@ renodx::utils::settings::Settings settings = {
         .label = "Debug View",
         .section = "Ambient Occlusion",
         .tooltip = "Shows the ambient occlusion instead of the image (Half: after the game's denoiser, Full: the mod's final full res result).",
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "BRDFDiffuse",
@@ -648,6 +680,7 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.custom_brdf_diffuse == 2.f; },
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "SSSEnable",
@@ -670,6 +703,7 @@ renodx::utils::settings::Settings settings = {
         .max = 2.f,
         .format = "%.2f",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "SSSThickness",
@@ -682,6 +716,7 @@ renodx::utils::settings::Settings settings = {
         .max = 1.f,
         .format = "%.2f",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "SSSStrength",
@@ -692,6 +727,7 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "SSSPointLights",
@@ -703,6 +739,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Also trace contact shadows for lamps, torches, spot and area lights (interiors, night).\n"
                    "Costs more where many lights overlap.",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+        .is_visible = &IsAdvancedMode,
     },
     output_mode_setting = new renodx::utils::settings::Setting{
         .key = "OutputMode",
