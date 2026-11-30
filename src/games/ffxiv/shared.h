@@ -54,9 +54,9 @@ struct ShaderInjectData {
   float custom_motion_blur_samples;
   float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid (bloom.hpp)
   float custom_hue_shift;   // 0 = hue of the HDR signal, 1 = hue of the vanilla per channel clip
+  float custom_sky_occlusion;        // 0..1, large scale AO from the height map (sky_occlusion.hpp)
+  float custom_sky_occlusion_range;  // meters
   float padding0;
-  float padding1;
-  float padding2;
 };
 
 #ifdef __cplusplus
@@ -123,6 +123,8 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_BLOOM_MODE          shader_injection.custom_bloom_mode
 #define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
+#define CUSTOM_SKY_OCCLUSION       shader_injection.custom_sky_occlusion
+#define CUSTOM_SKY_OCCLUSION_RANGE shader_injection.custom_sky_occlusion_range
 
 #include "../../shaders/renodx.hlsl"
 #endif

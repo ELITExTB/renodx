@@ -3,6 +3,16 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
+## Unreleased
+
+### Added
+- **Sky Occlusion** (Ambient Occlusion, default 0 = off, experimental): large scale AO. Darkens the
+  ambient light under roofs, trees and overhangs and between buildings, also where screen space AO
+  can't see the cover (off screen, far away). Everything that casts sun shadows is drawn a second
+  time into a top down height map; each pixel looks for the horizon around it. Sky Occlusion Range
+  (Advanced, default 32 m) sets how far. Needs full resolution AO (CORTAO or GT-VBAO Full) and the
+  game's shadows; costs a second pass over the shadow casters.
+
 ## 1.3.0
 
 ### Added

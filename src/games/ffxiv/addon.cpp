@@ -32,6 +32,7 @@ ShaderInjectData shader_injection;
 #include "./ao_full.hpp"
 #include "./bloom.hpp"
 #include "./point_lights.hpp"
+#include "./sky_occlusion.hpp"
 
 namespace {
 
@@ -153,6 +154,13 @@ bool OnAoMainPass(reshade::api::command_list* cmd_list) {
   return shader_injection.custom_ao_mode == 1.f && shader_injection.custom_ao_resolution == 0.f;
 }
 
+// Behind the game's AO main pass: the full res AO's main and denoise passes, then the sky
+// occlusion (both need the game's AO constants that are still bound).
+void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
+  ao_full::OnMainPassDrawn(cmd_list);
+  sky_occlusion::OnAoMainPassDrawn(cmd_list);
+}
+
 reshade::api::resource_view AoDebugSource() {
   if (ao_full::Active()) return ao_full::ResultView();
   return ao_debug.srv;
@@ -200,8 +208,8 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0xB88AE7DF,
          .code = __0xB88AE7DF,
          .on_replace = &OnAoMainPass,
-         .on_drawn = &ao_full::OnMainPassDrawn,
-     }},  // AO main pass (XeGTAO -> GT-VBAO), full res main + denoise behind it
+         .on_drawn = &OnAoMainPassDrawn,
+     }},  // AO main pass (XeGTAO -> GT-VBAO), full res main + denoise + sky occlusion behind it
     {0x595895C7,
      {
          .crc32 = 0x595895C7,
@@ -651,6 +659,36 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "AOSkyOcclusion",
+        .binding = &shader_injection.custom_sky_occlusion,
+        .default_value = 0.f,
+        .label = "Sky Occlusion",
+        .section = "Ambient Occlusion",
+        .tooltip = "Large scale AO: darkens the ambient light under roofs, trees and overhangs and between buildings,\n"
+                   "from a top down height map of everything that casts sun shadows. 0 = off.\n"
+                   "Needs full resolution AO (CORTAO or GT-VBAO Full) and the game's shadows. Costs a second pass\n"
+                   "over the shadow casters.",
+        .max = 100.f,
+        .is_enabled = []() {
+          return shader_injection.custom_ao_mode == 2.f
+                 || (shader_injection.custom_ao_mode == 1.f && shader_injection.custom_ao_resolution != 0.f);
+        },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOSkyOcclusionRange",
+        .binding = &shader_injection.custom_sky_occlusion_range,
+        .default_value = 32.f,
+        .label = "Sky Occlusion Range",
+        .section = "Ambient Occlusion",
+        .tooltip = "How far around each pixel the sky occlusion looks for cover, in meters.",
+        .min = 8.f,
+        .max = 96.f,
+        .format = "%.0f m",
+        .is_enabled = []() { return shader_injection.custom_sky_occlusion > 0.f; },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
         .key = "AODebug",
         .binding = &shader_injection.custom_ao_debug,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -852,6 +890,7 @@ void OnPresetOff() {
       {"SSSEnable", 0.f},
       {"AOResolution", 0.f},
       {"AODebug", 0.f},
+      {"AOSkyOcclusion", 0.f},
   });
 }
 
@@ -1180,6 +1219,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
   ao_full::Use(fdw_reason, &shader_injection);
+  sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
   renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
 

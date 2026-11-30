@@ -12,7 +12,7 @@
  *     compensation, 6 mips) + full res GT-VBAO; or CORTAO: packed depth/normal (6 mips) +
  *     CORTAO main pass (Daniel Isheden, MIT); then 2 spatial denoise passes (own textures),
  *   - behind the game's temporal pass (its bindings still bound): full res temporal filter into
- *     the mod's own ping-pong result,
+ *     the mod's own ping-pong result, with the sky occlusion (sky_occlusion.hpp) multiplied in,
  *   - every pixel shader bind of the game's temporal output is redirected to the full res
  *     result (all readers sample it by UV).
  */
@@ -85,6 +85,8 @@ struct State {
   reshade::api::resource_view cortao_lut_srv = {0u};
 
   // Per frame.
+  // Sky occlusion of this frame (sky_occlusion.hpp, not owned), multiplied in by the temporal pass.
+  reshade::api::resource_view sky_occlusion = {0u};
   bool spatial_ready = false;
   bool result_ready = false;
   // The game's AO temporal pass ran: the next 0x18A005E9 belongs to the scene with the AO. The
@@ -473,7 +475,7 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
 
   const auto saved_uavs = SaveUavs(cmd_list);
   const uint32_t history = state.current ^ 1u;
-  PushSrvs(cmd_list, 22, {state.ao_a.srv, {0u}, state.result[history].srv});
+  PushSrvs(cmd_list, 22, {state.ao_a.srv, state.sky_occlusion, state.result[history].srv});
   PushUavs(cmd_list, 0, {state.result[state.current].uav});
   Dispatch(cmd_list, state.temporal);
   PushSrvs(cmd_list, 22, {{0u}, {0u}, {0u}});
@@ -532,6 +534,7 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   state.result_ready = false;
   state.spatial_ready = false;
   state.capture_armed = false;
+  state.sky_occlusion = {0u};
   ++state.frame;
   std::erase_if(state.game_outputs, [](const State::GameOutput& output) { return state.frame - output.last_seen > 4u; });
 }

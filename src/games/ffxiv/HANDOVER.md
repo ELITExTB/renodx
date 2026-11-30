@@ -59,6 +59,26 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   The game's AO SRVs are redirected to the mod's result.
 - CORTAO is Daniel Isheden's (MIT, `cortao/LICENSE`).
 
+### Sky occlusion (`sky_occlusion.hpp`, `sky_occlusion*.hlsl`)
+- Sun shadows (trace, outdoors, max settings): one depth atlas 2048x10240, 5 cascades of 2048x2048
+  stacked vertically (viewport y 0, 2048, ... 8192), 97/211/245/396/533 draws. Casters project with
+  `g_CameraParameter.m_MainViewToProjectionMatrix` (944 byte CB, b0 or b1 depending on the VS); a new
+  camera CB per cascade is all that changes. Every camera CB holds the main camera's view matrices
+  (`m_InverseViewMatrix` = main view -> world, the wind casters use it). World is y up. Right after
+  the cascades: cloud shadow map (3x 256x256, `0xFDA965B0`).
+- Detection: depth target taller than wide (vertical strip) + square viewport of its width. Every
+  draw there is replayed natively (D3D11) into a 1024x1024 D32 height map: own DSV, viewport, no cull
+  rasterizer, LESS depth, camera CB swapped for the sky camera. Game VS/PS stay (wind, skinning,
+  alpha test). State is saved/restored per draw (the mod's own calls raise no ReShade events).
+- Sky camera: `sky_occlusion_build` (once per frame, at the first cascade draw) copies the game's
+  camera CB, replaces c22-c25 with a top down ortho (camera centered, texel snapped, +-100 m height),
+  c59 = parameters. Casters above the top are flattened by the game's own `max(z, 1e-5)`.
+- `sky_occlusion` behind the AO main pass (game b1 constants for depth/view rays): 8 directions x 6
+  steps from 1 m to the range, cos weighted horizon (1 - sin^2). Multiplied into the AO in the full
+  res temporal pass (t23, skipped when unbound).
+- Not verified in game yet: the 944 byte match for the camera CB (a warning is logged if no draw
+  matches), the y up / view sign conventions, cost.
+
 ### Bloom
 - Game chain (3440x1440): adaptation `0x7F65DAF2` -> bright pass `0xD31DE90F` (half res in,
   quarter res out, sqrt encoded) -> blur `0xBF06786C` / `0xB0CE42B9` / `0x5E42F039` x2 ->
@@ -107,11 +127,10 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   Remastered and Endfield RenoDX mods. Needs the hook point from a trace.
 - **Fog and cubemap** (ideas from the Endfield mod, MIT): hue preserving fog (find the fog shader),
   specular occlusion for cubemap reflections from the mod's AO (find the composite shader).
-- **Sky occlusion / large scale AO**: top down height map by replaying the sun shadow pass with an
-  orthographic top view, or accumulating screen depth. Needs a trace of the shadow pass (outdoors,
-  day, shadows at max). FFXIV shadow facts (BetterShadows, facts only): cascaded sun shadows, up
-  to 5 split distances with blending, 512-4096 resolution, depth formats, texture groups Global (4),
-  Near (5), Far (20, probably local lights), Distance (5).
+- **Sky occlusion**: first version in (see Architecture), needs in-game verification and tuning
+  (strength default, interiors with sun cascades, cost). FFXIV shadow facts (BetterShadows, facts
+  only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
+  formats, texture groups Global (4), Near (5), Far (20, probably local lights), Distance (5).
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).

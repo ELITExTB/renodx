@@ -21,18 +21,26 @@ Texture2D<float4> g_VelocityBufferT : register(t0);
 Texture2D<float4> g_SamplerDepthT : register(t3);
 Texture2D<float4> g_PrvDepthBufferT : register(t4);
 Texture2D<float> g_CurrentAOT : register(t22);       // mod: full res denoised AO
+Texture2D<float> g_SkyOcclusionT : register(t23);    // mod: sky occlusion, or unbound (sky_occlusion.hpp)
 Texture2D<float4> g_HistoryT : register(t24);        // mod: previous full res result
 RWTexture2D<float4> u_result : register(u0);         // mod: full res result (x = AO, w = 0)
 
 static uint2 g_size;
+static bool g_has_sky;
 
 float LoadAO(int2 p) {
-  return g_CurrentAOT.Load(int3(clamp(p, int2(0, 0), int2(g_size) - 1), 0));
+  int3 texel = int3(clamp(p, int2(0, 0), int2(g_size) - 1), 0);
+  float ao = g_CurrentAOT.Load(texel);
+  if (g_has_sky) ao *= g_SkyOcclusionT.Load(texel);
+  return ao;
 }
 
 [numthreads(8, 8, 1)]
 void main(uint3 vThreadID : SV_DispatchThreadID) {
   g_CurrentAOT.GetDimensions(g_size.x, g_size.y);
+  uint2 sky_size;
+  g_SkyOcclusionT.GetDimensions(sky_size.x, sky_size.y);  // 0 when unbound
+  g_has_sky = all(sky_size == g_size);
   if (any(vThreadID.xy >= g_size)) return;
   const int2 p = int2(vThreadID.xy);
   const float2 pixel_size = 1.f / float2(g_size);
