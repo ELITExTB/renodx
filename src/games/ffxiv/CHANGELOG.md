@@ -13,7 +13,6 @@ Rename `## Unreleased` to the version before tagging.
 - **Settings Mode** (Simple / Advanced, top of the menu): Simple shows the main settings only, the
   fine tuning sliders (bloom shape, AO and contact shadow details, white point, LUT, hue shift…)
   appear in Advanced. Hidden sliders keep their values.
-
 - Diffuse BRDF and contact shadows for the sun variants without a directional shadow map (6 more,
   also underwater), wrapped like the point lights.
 - Bloom Radius goes up to 200 (Pyramid and Vanilla).
