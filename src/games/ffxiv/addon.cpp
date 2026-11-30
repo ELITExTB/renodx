@@ -674,7 +674,7 @@ renodx::utils::settings::Settings settings = {
                    "everything that casts sun shadows. 0 = off.\n"
                    "Only works where the game draws sun shadows: no effect in caves and some areas without open sky\n"
                    "(e.g. dense forests).\n"
-                   "Needs full resolution AO (CORTAO or GT-VBAO Full). Costs a second pass over the shadow casters.",
+                   "Needs full resolution AO (CORTAO or GT-VBAO Full).",
         .max = 100.f,
         .is_enabled = []() {
           return shader_injection.custom_ao_mode == 2.f

@@ -8,11 +8,11 @@ Rename `## Unreleased` to the version before tagging.
 ### Added
 - **Sky Occlusion (Experimental)** (Ambient Occlusion, default 0 = off): large scale AO. Darkens the
   ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where
-  screen space AO can't see the cover (off screen, far away). Everything that casts sun shadows is
-  drawn a second time into a top down height map; each pixel looks for the horizon around it. Sky
-  Occlusion Range (Advanced, 8-256 m, default 64 m) sets how far. Needs full resolution AO (CORTAO
-  or GT-VBAO Full); costs a second pass over the shadow casters. Only works where the game draws
-  sun shadows: no effect in caves and some areas without open sky (e.g. dense forests).
+  screen space AO can't see the cover (off screen, far away). The game's sun shadow maps are turned
+  into a top down height map; each pixel looks for the horizon around it. Sky Occlusion Range
+  (Advanced, 8-256 m, default 64 m) sets how far. Needs full resolution AO (CORTAO or GT-VBAO Full).
+  Only works where the game draws sun shadows: no effect in caves and some areas without open sky
+  (e.g. dense forests).
 
 ### Fixed
 - AO Debug View showed nothing in areas where the game skips its color grading pass (housing, gpose,

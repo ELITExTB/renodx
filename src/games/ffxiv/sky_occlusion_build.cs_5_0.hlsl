@@ -1,12 +1,10 @@
-// Sky occlusion: builds the camera constants for the top down height map (sky_occlusion.hpp).
-// Dispatched once per frame at the first sun cascade draw, with that draw's g_CameraParameter
-// bound at b0. Writes a copy of it where only m_MainViewToProjectionMatrix (c22-c25) is replaced
-// by an orthographic projection looking straight down, centered on the camera; the shadow casters
-// redrawn with it write the highest occluder per texel into the height map. c59 (past the end of
-// the game's struct) carries the height map parameters for the sky occlusion pass.
+// Sky occlusion: the matrices for the scatter and sky passes (sky_occlusion.hpp).
+// Dispatched behind the game's AO main pass, whose camera constants (main view) are at b0.
+// t21 holds the camera constants of each sun cascade, copied at its first draw (the game's
+// g_CameraParameter, 64 registers per cascade).
 //
 // Every camera constant buffer holds the main camera's view matrices (the casters' wind code goes
-// main view -> world -> main view with them), so m_InverseViewMatrix is main view -> world here.
+// main view -> world -> main view with them), so m_InverseViewMatrix is main view -> world.
 // FFXIV's world is y up.
 #include "./sky_occlusion_common.hlsli"
 
@@ -14,12 +12,15 @@ cbuffer g_CameraParameter : register(b0) {
   float4 g_camera[59] : packoffset(c0);  // c3-c5 m_InverseViewMatrix (row major 3x4)
 }
 
-RWBuffer<float4> u_patched : register(u0);  // SKY_CAMERA_REGISTERS float4
+Buffer<float4> g_CascadeCameras : register(t21);
+RWBuffer<float4> u_sky_data : register(u0);
 
-[numthreads(64, 1, 1)]
+static const uint CASCADE_REGISTERS = 64u;
+static const uint MAIN_VIEW_TO_PROJECTION = 22u;  // c22-c25
+
+[numthreads(8, 1, 1)]
 void main(uint3 vThreadID : SV_DispatchThreadID) {
-  const uint index = vThreadID.x;
-  if (index >= SKY_CAMERA_REGISTERS) return;
+  const uint cascade = vThreadID.x;
 
   const float4 inverse_view_x = g_camera[3];
   const float4 inverse_view_y = g_camera[4];
@@ -27,22 +28,48 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const float3 camera = float3(inverse_view_x.w, inverse_view_y.w, inverse_view_z.w);
 
   const float half_extent = SkyHalfExtent();
-  // Snapped to whole texels: the casters land on the same texels while the camera moves.
+  // Snapped to whole texels: casters land on the same texels while the camera moves.
   const float texel = 2.f * half_extent / SKY_HEIGHT_MAP_SIZE;
   const float2 center = floor(camera.xz / texel + 0.5f) * texel;
   const float top = camera.y + SkyHeightHalfRange();
   const float range = 2.f * SkyHeightHalfRange();
 
-  // clip.x = (x - cx) / e, clip.y = -(z - cz) / e (v grows with z), clip.z = (top - y) / range.
-  // Casters above the top are flattened onto it by the game's max(z, 1e-5) (pancaking).
-  float4 value;
-  switch (index) {
-    case 22u: value = float4(inverse_view_x.xyz, inverse_view_x.w - center.x) / half_extent; break;
-    case 23u: value = -float4(inverse_view_z.xyz, inverse_view_z.w - center.y) / half_extent; break;
-    case 24u: value = -float4(inverse_view_y.xyz, inverse_view_y.w - top) / range; break;
-    case 25u: value = float4(0.f, 0.f, 0.f, 1.f); break;
-    case 59u: value = float4(half_extent, range, 0.f, 1.f); break;
-    default:  value = g_camera[index]; break;
+  // Main view -> height map clip: x = (x - cx) / e, y = -(z - cz) / e, z = (top - y) / range.
+  const float4x4 main_view_to_map = float4x4(
+      float4(inverse_view_x.xyz, inverse_view_x.w - center.x) / half_extent,
+      -float4(inverse_view_z.xyz, inverse_view_z.w - center.y) / half_extent,
+      -float4(inverse_view_y.xyz, inverse_view_y.w - top) / range,
+      float4(0.f, 0.f, 0.f, 1.f));
+
+  if (cascade == 0u) {
+    [unroll] for (uint row = 0u; row < 4u; ++row) {
+      u_sky_data[SKY_DATA_MAIN_VIEW + row] = main_view_to_map[row];
+    }
+    u_sky_data[SKY_DATA_PARAMS] = float4(half_extent, range, 0.f, 0.f);
   }
-  u_patched[index] = value;
+
+  // Cascade clip -> main view: the inverse of the cascade's m_MainViewToProjectionMatrix, an
+  // orthographic (affine) projection, so the inverse is the inverse 3x3 plus the translation.
+  const uint base = cascade * CASCADE_REGISTERS + MAIN_VIEW_TO_PROJECTION;
+  const float4 row_x = g_CascadeCameras[base];
+  const float4 row_y = g_CascadeCameras[base + 1u];
+  const float4 row_z = g_CascadeCameras[base + 2u];
+  const float3 cross_yz = cross(row_y.xyz, row_z.xyz);
+  const float determinant = dot(row_x.xyz, cross_yz);
+  float4x4 cascade_to_map = (float4x4)0;
+  if (abs(determinant) > 1e-20f) {
+    const float3x3 inverse = transpose(float3x3(cross_yz, cross(row_z.xyz, row_x.xyz),
+                                                cross(row_x.xyz, row_y.xyz)))
+                             / determinant;
+    const float3 translation = -mul(inverse, float3(row_x.w, row_y.w, row_z.w));
+    const float4x4 clip_to_main_view = float4x4(
+        float4(inverse[0], translation.x),
+        float4(inverse[1], translation.y),
+        float4(inverse[2], translation.z),
+        float4(0.f, 0.f, 0.f, 1.f));
+    cascade_to_map = mul(main_view_to_map, clip_to_main_view);
+  }
+  [unroll] for (uint row = 0u; row < 4u; ++row) {
+    u_sky_data[SKY_DATA_CASCADES + cascade * 4u + row] = cascade_to_map[row];
+  }
 }
