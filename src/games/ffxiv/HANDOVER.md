@@ -97,7 +97,14 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   b0, 1024 bytes; the result looked right, so y up and the view signs hold. The scatter version
   (copy from the game's dynamic CB, cascade inverse) looks the same in game. No effect where the game draws no casters into the
   cascades (caves, dense forests without open sky; the atlas is still bound, only the cloud shadow
-  draw happens). Cost of the scatter version still to be measured.
+  draw happens). Current version (block scatter, half res, two maps) verified in game: looks
+  right, costs about 10 fps at 1024 m range (128 -> 118 fps, 3440x1440, 7900 XTX).
+- Cascade log (max shadow settings), width / near plane center distance per cascade: one zone
+  41/11, 86/30, 160/59, 307/114, 578/222 m (shadows reach about 500 m), another zone
+  96/29, 289/98, 910/309, 2152/761, 4563/1658 m (several km). The shadow distance is set per
+  zone; the range max stays at 1024 m (beyond that a hill sits a few degrees above the horizon
+  and barely occludes, and the far map texel would grow past 1 m). The cascades are fitted to
+  the view frustum, so they cover little behind the camera.
 - AO Debug View: drawn in the tone map pass (t10) and again in the grading pass when that runs;
   the game skips grading in some zones, the debug view used to be missing there.
 
@@ -149,8 +156,8 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   Remastered and Endfield RenoDX mods. Needs the hook point from a trace.
 - **Fog and cubemap** (ideas from the Endfield mod, MIT): hue preserving fog (find the fog shader),
   specular occlusion for cubemap reflections from the mod's AO (find the composite shader).
-- **Sky occlusion**: first version in (see Architecture), needs in-game verification and tuning
-  (strength default, interiors with sun cascades, cost). FFXIV shadow facts (BetterShadows, facts
+- **Sky occlusion**: in and verified (see Architecture); open: strength and range defaults,
+  interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
   formats, texture groups Global (4), Near (5), Far (20, probably local lights), Distance (5).
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
