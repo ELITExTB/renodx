@@ -107,7 +107,8 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   the view frustum, so they cover little behind the camera.
 - Works with the Dalamud plugin BetterShadows at a higher shadow resolution than the game menu
   allows (tested in game). Nothing assumes 2048: detection, scatter and blocks follow the atlas
-  size; the scatter cost grows with the atlas texel count. Changed cascade splits are untested,
+  size. Doubled shadow resolution made no visible fps difference (the horizon search
+  dominates, not the scatter). Changed cascade splits are untested,
   but everything is read from the cascade cameras.
 - AO Debug View: drawn in the tone map pass (t10) and again in the grading pass when that runs;
   the game skips grading in some zones, the debug view used to be missing there.
