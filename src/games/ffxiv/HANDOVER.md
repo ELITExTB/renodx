@@ -1,0 +1,117 @@
+# FFXIV mod: handover notes
+
+Technical state of the `ffxiv-modernize` branch (fork `ELITExTB/renodx`) for whoever picks the work
+up next, human or AI. Read this, `CHANGELOG.md` and the repo's `AGENTS.md` files first.
+
+State: release 1.3.0 (tag `ffxiv-v1.3.0`).
+
+## Workflow
+
+- **Build:** Windows with fxc (Shader Model 5.0). fxc is stricter than other compilers: declare
+  before use (cbuffers before an include that reads them), no SM6 features. Build only the ffxiv
+  addon target.
+- **Shader check without Windows:** slang can catch most HLSL errors, but it isn't fxc. A shader
+  that passes slang can still fail in fxc; the user's build log is the reference.
+- **Testing:** in game with the RenoDX DevKit. Its **Trace** writes every draw/dispatch of a
+  frame (shader hashes, bound resources, render targets) to `reshade.log`. Best tool for render
+  order questions. Trace options: "Trace Descriptor Tables" on, the rest off is usually enough.
+  The trace shows the game's calls only, not the mod's own compute passes or pushes.
+- **Commits:** `[mod:ffxiv] Summary` titles; the CHANGELOG gets an entry under `## Unreleased`.
+- **Releases:** rename `## Unreleased` to the version, push; the release (tag `ffxiv-vX.Y.Z`,
+  target `ffxiv-modernize`) is created on GitHub by hand with that section as notes. Tag pushes
+  from automation are blocked.
+- **Licenses:** everything must stay MIT compatible. Ideas from other projects are reimplemented
+  and credited (credits in `addon.cpp`). No code from GPL/AGPL (Skyrim Community Shaders,
+  Gaolbreak) or non-commercial (ReBlur) projects; reading their docs for concepts is fine.
+  Repos without a license file (e.g. BetterShadows) are all rights reserved: facts only.
+
+## Debugging lessons
+
+- **"Debug: Lights Off"** (Diffuse BRDF) zeroes the diffuse output of every light the mod
+  replaces. Anything still lit is a light shader the mod doesn't cover. Trust that signal.
+- FFXIV draws the same lamp with different shader variants depending on whether the camera is
+  inside the light volume. Effects that only one variant has (contact shadows, BRDF) pop in or out
+  when the camera crosses the volume.
+- When matching trace hashes against the mod, search recursively: the light wrappers live in
+  `point_lights/` (1573 files), not in the game folder itself.
+- Captured resource views (G-buffers, motion blur inputs) must be captured every frame and dropped
+  at present. FFXIV pools textures; a stale view shows whatever the game reuses it for.
+- The character window preview draws a second, smaller scene (576x960) with some of the same
+  shaders, earlier in the frame and without the AO chain.
+
+## Architecture
+
+### Settings and injection
+- `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
+  callbacks. `shared.h`: `ShaderInjectData` (48 floats) and the `CUSTOM_*` macros.
+
+### Tone mapping and grading
+- `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV), color grading, film grain,
+  motion blur (`motion_blur.hlsli`, velocity + depth captured at the AO temporal pass), Hue Shift
+  (blends the HDR hue towards the clipped vanilla hue in OKLab, fades out on near white).
+- `PostTonemapPreLUT_0xF8F57F0A` (saturate copy), `LUT_0x1F264D17` (LUT + filters, AO debug view),
+  `Vignette_0xCDC56365`, `FullscreenGammaCorrection_0xF6E81A1B`, final/swap chain proxy shaders.
+
+### Ambient occlusion (`ao_full.hpp` + `ao_*` compute shaders, `cortao/`)
+- Replaces the game's half res XeGTAO (`AO_0xB88AE7DF`) with GT-VBAO or CORTAO, half or full res.
+- Full res: depth + normals captured at `0x18A005E9`, but only the draw right after the AO
+  temporal pass `0x595895C7` (`capture_armed`; the character preview draws `0x18A005E9` too).
+  The game's AO SRVs are redirected to the mod's result.
+- CORTAO is Daniel Isheden's (MIT, `cortao/LICENSE`).
+
+### Bloom
+- Game chain (3440x1440): adaptation `0x7F65DAF2` -> bright pass `0xD31DE90F` (half res in,
+  quarter res out, sqrt encoded) -> blur `0xBF06786C` / `0xB0CE42B9` / `0x5E42F039` x2 ->
+  merge `0x1E38C801` -> `0x5A8C9B6B` -> composite `0x749A1AA3` -> tone map.
+- Bright pass: threshold lift + soft knee (0 / 0 = vanilla). A knee can make single bright
+  points drop out of the bloom; that is expected.
+- **Pyramid** (`bloom.hpp`, `bloom_*.hlsl`): compute passes behind the bright pass (`on_drawn`),
+  6 levels, 13 tap down, tent up, blended by scatter 0.4-0.7 (Bloom Radius 0-200 %). Works in the
+  game's sqrt encoded space on purpose. The merge samples it at PS t20 with a 9.18x gain: the
+  game's `0x5E42F039` weights sum to 3.03 and it runs twice. The result is unbound after the merge.
+
+### Lighting (`Lighting (Experimental)`)
+- `diffuse_brdf.hlsli`: Lambert / EON / Proxima (Callisto) / Hammon / Debug. Hammon's rough term
+  is capped at 2x (`1 + 0.5 / max(N.H, 0.5)`); back facing normals fade to vanilla.
+- `screen_space_shadows.hlsli`: contact shadows (own implementation). Sun: squared like the game's
+  shadow. Point lights: optional, with a Debug mask mode (white = lit).
+- **Sun shaders**, hand ported (all bind G-buffer 1/2 at t4/t5): `SunLightMain_0x9DC59665` (3 fake
+  specular lights), `0xEEB01C17` (2), `SunLightFakeSpecular_0xEFF706B6` (1), `SunLight_0xABA675C4`
+  (semi transparent), underwater `0x5FA9D33C`, `0x0E4B9506`, `0x71EEC21F`, `0x6A2EEAD2`.
+  The fake specular lights share `sun_fake_specular.hlsli` (`SUN_FAKE_SPECULAR_COUNT`).
+- **Generated wrappers** (`point_lights/`, `point_lights.hpp`, `scripts/generate_point_lights.py`):
+  - `Light_*.hlsl`: 1573 light pre-pass lights (point/spot/plane). The original becomes
+    `LightMain()`, `main()` scales by `PointLightBrdfScale` and the contact shadows. Replaced only
+    while a BRDF other than Lambert or point light contact shadows are on (`OnPointLightReplace`).
+    Material G-buffers are captured at the sun draw and pushed to t20/t21.
+  - `Sun_*.hlsl`: 6 sun variants without the directional shadow map, always replaced.
+  - 6 more "sun" variants only draw the fake specular lights (no `m_DiffuseColor`); not replaced,
+    they only capture the G-buffers (`kSuns` entries with empty code).
+- **asm translation** (`scripts/asm_to_hlsl.py`): 3Dmigoto fails on about half of the light
+  shaders. This script turns the DevKit's fxc disassembly into HLSL with 3Dmigoto style names
+  (raw float4 registers, asint/asuint for integer ops, cbuffer structs from the reflection header).
+  Literals carry 6 decimals (disassembly text). Validated in game: Lambert + contact strength 0
+  must look identical with point light contact shadows on and off.
+
+### After a game patch
+1. DevKit: dump all shaders. Decompile with 3Dmigoto (`cmd_Decompiler.exe -D *.cso`), keep the
+   `.asm` of the ones that fail.
+2. `python asm_to_hlsl.py <asm folder> <out folder> g_LightParam`
+3. `python generate_point_lights.py <decompiled folder> <translated folder>`
+4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
+
+## Open list
+
+- **Render ReShade before UI** (tester request, replaces Gaolbreak/REST for that purpose): call
+  the ReShade effects after the last post pass before the first UI draw. Precedent: the Oblivion
+  Remastered and Endfield RenoDX mods. Needs the hook point from a trace.
+- **Fog and cubemap** (ideas from the Endfield mod, MIT): hue preserving fog (find the fog shader),
+  specular occlusion for cubemap reflections from the mod's AO (find the composite shader).
+- **Sky occlusion / large scale AO**: top down height map by replaying the sun shadow pass with an
+  orthographic top view, or accumulating screen depth. Needs a trace of the shadow pass (outdoors,
+  day, shadows at max). FFXIV shadow facts (BetterShadows, facts only): cascaded sun shadows, up
+  to 5 split distances with blending, 512-4096 resolution, depth formats, texture groups Global (4),
+  Near (5), Far (20, probably local lights), Distance (5).
+- **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
+- **Menu tabs** like the Endfield mod, once more features land.
+- Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
