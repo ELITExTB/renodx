@@ -667,7 +667,7 @@ renodx::utils::settings::Settings settings = {
         .key = "AOSkyOcclusion",
         .binding = &shader_injection.custom_sky_occlusion,
         .default_value = 0.f,
-        .label = "Sky Occlusion (Experimental)",
+        .label = "Sky Occlusion",
         .section = "Ambient Occlusion",
         .tooltip = "Large scale AO: darkens the ambient light under roofs, trees and overhangs, between buildings and\n"
                    "below cliffs, also where screen space AO can't see the cover. Built from a top down height map of\n"
@@ -685,7 +685,7 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "AOSkyOcclusionRange",
         .binding = &shader_injection.custom_sky_occlusion_range,
-        .default_value = 128.f,
+        .default_value = 256.f,
         .label = "Sky Occlusion Range",
         .section = "Ambient Occlusion",
         .tooltip = "How far around each pixel the sky occlusion looks for cover, in meters.\n"

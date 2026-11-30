@@ -156,8 +156,8 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   Remastered and Endfield RenoDX mods. Needs the hook point from a trace.
 - **Fog and cubemap** (ideas from the Endfield mod, MIT): hue preserving fog (find the fog shader),
   specular occlusion for cubemap reflections from the mod's AO (find the composite shader).
-- **Sky occlusion**: in and verified (see Architecture); open: strength and range defaults,
-  interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
+- **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
+  256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
   formats, texture groups Global (4), Near (5), Far (20, probably local lights), Distance (5).
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
