@@ -685,13 +685,14 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "AOSkyOcclusionRange",
         .binding = &shader_injection.custom_sky_occlusion_range,
-        .default_value = 64.f,
+        .default_value = 128.f,
         .label = "Sky Occlusion Range",
         .section = "Ambient Occlusion",
         .tooltip = "How far around each pixel the sky occlusion looks for cover, in meters.\n"
-                   "Large values let mountains and big buildings cast cover far away, the height map gets coarser.",
+                   "Large values let mountains and big buildings give cover far away. Limited by the game's\n"
+                   "shadow distance: beyond it the game draws no shadow casters (the log lists the cascades' extent).",
         .min = 8.f,
-        .max = 256.f,
+        .max = 1024.f,
         .format = "%.0f m",
         .is_enabled = []() { return shader_injection.custom_sky_occlusion > 0.f; },
         .is_visible = &IsAdvancedMode,

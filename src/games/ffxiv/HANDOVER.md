@@ -70,27 +70,32 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   cascade index is viewport y / width. At the first draw of each cascade its camera CB is copied
   (944 bytes) into the mod's buffer, nothing else happens during the shadow pass.
 - Behind the AO main pass (main camera at b0, AO constants at b1), when the cascades are complete:
-  `sky_occlusion_build` (main view -> top down height map, camera centered, texel snapped, range +
-  8 m around it, height +-max(100 m, that); per cascade: inverse of its affine
-  `m_MainViewToProjectionMatrix` -> height map), `sky_occlusion_scatter` (every atlas texel is the
-  first surface the sun hits, reprojected into a 2048x2048 r32_uint height map with InterlockedMax;
-  skips cleared depth and the near plane where pancaked casters sit), `sky_occlusion_downsample`
-  (6 max mips: far samples, gaps of the coarse far cascades), `sky_occlusion` (per pixel horizon
-  search, 8 directions x 6 steps from 1 m to the range, cos weighted 1 - sin^2, each step reads the
-  mip whose texel is about an eighth of its distance). Multiplied into the AO in the full res
-  temporal pass (t23, skipped when unbound).
+  `sky_occlusion_build` (main view and each cascade's clip -> camera relative sky space; cascade
+  inverse: its affine `m_MainViewToProjectionMatrix`; placement of two 2048x2048 r32_uint height
+  maps, near +-128 m, far = range + 8 m, texel snapped; height +-max(100 m, far extent)),
+  `sky_occlusion_scatter` (every atlas texel is the first surface the sun hits, reprojected with
+  InterlockedMax into both maps; skips cleared depth and the near plane where pancaked casters
+  sit; the fine near cascades are read in blocks about one near map texel wide, one write per
+  block), `sky_occlusion_downsample` (6 max mips per map), `sky_occlusion` (half res, per pixel
+  horizon search, 8 directions x 6 steps from 1 m to the range, cos weighted 1 - sin^2; a step
+  reads the near map while inside it, else the far map, at the mip whose texel is about an eighth
+  of its distance). Multiplied into the AO in the full res temporal pass (t23, half res, skipped
+  when unbound).
+- Once per session the sky data is copied to a staging buffer and read 3 frames later: the log
+  lists each cascade's width and the distance of its near plane center from the camera, which
+  shows the game's shadow distance (the useful limit of the range).
 - History: the first version replayed every cascade draw into the height map (natively, own
   targets and states). It worked, but cost 30-40 fps on a 7900 XTX (1500 extra DX11 draws plus
   state save/restore); the cascades contain different objects each (only ~40 % of cascade 1's
-  draws are also in cascade 5), so replaying one cascade wasn't an option.
+  draws are also in cascade 5), so replaying one cascade wasn't an option. The scatter version
+  with one full res map cost 6-12 fps; then came the block scatter, half res and the two maps.
 - Camera CB slot: read from each VS's DXBC reflection (RDEF, binding `g_CameraParameter`) at
   `init_pipeline`, keyed by the native `ID3D11VertexShader*`. Matching the buffer by its 944 byte
   struct size failed in game (the D3D11 buffer is larger). The first match is logged with slot and
   real size.
 - Verified in game with the replay version (open world, dungeons, all times of day): camera CB at
-  b0, 1024 bytes; the result looked right, so y up and the view signs hold. Not yet verified: the
-  scatter version (copying from the game's dynamic CB, cascade inverse, the half texel viewport
-  offset). No effect where the game draws no casters into the
+  b0, 1024 bytes; the result looked right, so y up and the view signs hold. The scatter version
+  (copy from the game's dynamic CB, cascade inverse) looks the same in game. No effect where the game draws no casters into the
   cascades (caves, dense forests without open sky; the atlas is still bound, only the cloud shadow
   draw happens). Cost of the scatter version still to be measured.
 - AO Debug View: drawn in the tone map pass (t10) and again in the grading pass when that runs;

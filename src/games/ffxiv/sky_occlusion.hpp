@@ -11,11 +11,16 @@
  * At the first draw of each cascade its camera constants are copied into the mod's buffer (one
  * small copy per cascade, nothing else happens during the shadow pass). Behind the game's AO main
  * pass, when the cascades are complete:
- *   - sky_occlusion_build: cascade clip -> top down height map matrices (camera centered),
+ *   - sky_occlusion_build: cascade clip -> camera relative sky space matrices, placement of the
+ *     two height maps (2048x2048 each, near: +-128 m, far: the whole range),
  *   - sky_occlusion_scatter: every cascade texel is the first surface the sun hits; reprojected
- *     into the 2048x2048 height map it keeps the highest per texel (InterlockedMax),
+ *     into the height maps they keep the highest per texel (InterlockedMax); blocks of the fine
+ *     near cascades write only their highest point,
  *   - sky_occlusion_downsample: max filtered mips (far samples, gaps of the coarse cascades),
- *   - sky_occlusion: per pixel horizon search; the full res AO temporal pass multiplies it in.
+ *   - sky_occlusion: per pixel horizon search at half resolution; the full res AO temporal pass
+ *     multiplies it in.
+ * Once per session the cascades' extent is logged (read back a few frames later, no stall): the
+ * game's shadow distance is the useful limit of the range.
  * Needs the full res AO (GT-VBAO Full or CORTAO) and sun shadows (no effect where the game draws
  * no casters into the cascades: caves, dense forests).
  */
@@ -25,6 +30,7 @@
 #include <d3d11.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -41,6 +47,8 @@
 namespace sky_occlusion {
 
 inline constexpr uint32_t kHeightMapSize = 2048u;  // SKY_HEIGHT_MAP_SIZE (mips: ao_full::kPyramidMips)
+inline constexpr uint32_t kSkyDataCascades = 8u;   // SKY_DATA_CASCADES
+inline constexpr uint32_t kReadbackFrames = 3u;    // frames between the copy and the map
 inline constexpr uint32_t kMaxCascades = 8u;       // SKY_MAX_CASCADES
 inline constexpr uint32_t kSkyDataSize = 8u + (4u * kMaxCascades);  // float4, see sky_occlusion_common.hlsli
 inline constexpr uint32_t kCascadeCameraBytes = 1024u;  // 64 registers per cascade in the copy
@@ -60,8 +68,11 @@ struct State {
   reshade::api::resource_view sky_data_srv = {0u};
   reshade::api::resource_view sky_data_uav = {0u};
 
-  ao_full::Pyramid height_map;  // r32_uint, EncodeSkyHeight
-  ao_full::Texture result;
+  reshade::api::resource sky_data_readback = {0u};  // cascade extents, logged once
+
+  ao_full::Pyramid near_map;  // r32_uint, EncodeSkyHeight
+  ao_full::Pyramid far_map;
+  ao_full::Texture result;    // half resolution
 
   // The game's cascade atlas and the mod's view of it.
   reshade::api::resource atlas = {0u};
@@ -73,6 +84,8 @@ struct State {
   uint32_t cascade = kMaxCascades;  // cascade of the bound viewport, kMaxCascades: none
   uint32_t captured_cascades = 0u;  // bit mask
   bool camera_logged = false;
+  uint32_t readback_frames = 0u;    // frames since the sky data was copied for the log, 0: none
+  bool extents_logged = false;
 };
 
 inline State state;
@@ -121,18 +134,24 @@ inline void OnInitDevice(reshade::api::device* device) {
     device->create_resource_view(state.sky_data, reshade::api::resource_usage::shader_resource, view_desc, &state.sky_data_srv);
     device->create_resource_view(state.sky_data, reshade::api::resource_usage::unordered_access, view_desc, &state.sky_data_uav);
   }
-  ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.height_map);
+  device->create_resource(
+      reshade::api::resource_desc(kSkyDataSize * 16u, reshade::api::memory_heap::gpu_to_cpu,
+                                  reshade::api::resource_usage::copy_dest),
+      nullptr, reshade::api::resource_usage::copy_dest, &state.sky_data_readback);
+  ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.near_map);
+  ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.far_map);
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (device->get_api() != reshade::api::device_api::d3d11) return;
   ForgetAtlas(device);
-  ao_full::DestroyPyramid(device, state.height_map);
+  ao_full::DestroyPyramid(device, state.near_map);
+  ao_full::DestroyPyramid(device, state.far_map);
   ao_full::DestroyTexture(device, state.result);
   for (auto view : {state.cascade_cameras_srv, state.sky_data_srv, state.sky_data_uav}) {
     if (view.handle != 0u) device->destroy_resource_view(view);
   }
-  for (auto resource : {state.cascade_cameras, state.sky_data}) {
+  for (auto resource : {state.cascade_cameras, state.sky_data, state.sky_data_readback}) {
     if (resource.handle != 0u) device->destroy_resource(resource);
   }
   for (auto pipeline : {state.build, state.scatter, state.downsample, state.sky}) {
@@ -145,7 +164,8 @@ inline bool ResourcesReady() {
   return state.build.handle != 0u && state.scatter.handle != 0u && state.downsample.handle != 0u
          && state.sky.handle != 0u && state.cascade_cameras_srv.handle != 0u
          && state.sky_data_srv.handle != 0u && state.sky_data_uav.handle != 0u
-         && state.height_map.resource.handle != 0u && ao_full::state.constants_layout.handle != 0u;
+         && state.near_map.resource.handle != 0u && state.far_map.resource.handle != 0u
+         && ao_full::state.constants_layout.handle != 0u;
 }
 
 // Reads the bind point of g_CameraParameter from the vertex shader's DXBC reflection (RDEF chunk).
@@ -295,8 +315,8 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
     }
   }
 
-  const uint32_t width = ao_full::state.width;
-  const uint32_t height = ao_full::state.height;
+  const uint32_t width = (ao_full::state.width + 1u) / 2u;
+  const uint32_t height = (ao_full::state.height + 1u) / 2u;
   if (state.result.resource.handle != 0u) {
     auto desc = device->get_resource_desc(state.result.resource);
     if (desc.texture.width != width || desc.texture.height != height) ao_full::DestroyTexture(device, state.result);
@@ -314,37 +334,68 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0, {state.sky_data_uav});
   ao_full::Dispatch(cmd_list, state.build, kMaxCascades, 1u, 8u);
   ao_full::PushUavs(cmd_list, 0, {{0u}});
+  if (!state.extents_logged && state.readback_frames == 0u && state.sky_data_readback.handle != 0u) {
+    cmd_list->copy_buffer_region(state.sky_data, 0u, state.sky_data_readback, 0u, UINT64_MAX);
+    state.readback_frames = 1u;
+  }
 
-  // Height map: the cascades scattered into mip 0, then the max mips.
+  // Height maps: the cascades scattered into mip 0, then the max mips.
   const uint32_t clear_values[4] = {0u, 0u, 0u, 0u};
-  cmd_list->clear_unordered_access_view_uint(state.height_map.mip_uav[0], clear_values);
-  ao_full::PushUavs(cmd_list, 0, {state.height_map.mip_uav[0]});
+  cmd_list->clear_unordered_access_view_uint(state.near_map.mip_uav[0], clear_values);
+  cmd_list->clear_unordered_access_view_uint(state.far_map.mip_uav[0], clear_values);
+  ao_full::PushUavs(cmd_list, 0, {state.near_map.mip_uav[0], state.far_map.mip_uav[0]});
   ao_full::PushSrvs(cmd_list, 20, {state.atlas_srv, state.sky_data_srv});
   const auto atlas_desc = device->get_resource_desc(state.atlas);
   ao_full::Dispatch(cmd_list, state.scatter, atlas_desc.texture.width, atlas_desc.texture.height);
-  for (uint32_t mip = 1; mip < ao_full::kPyramidMips; ++mip) {
-    // UAV first: D3D11 drops an SRV bind of a subresource still bound as UAV.
-    ao_full::PushUavs(cmd_list, 0, {state.height_map.mip_uav[mip]});
-    ao_full::PushSrvs(cmd_list, 20, {state.height_map.mip_srv[mip - 1u]});
-    ao_full::Dispatch(cmd_list, state.downsample, kHeightMapSize >> mip, kHeightMapSize >> mip);
+  ao_full::PushUavs(cmd_list, 0, {{0u}, {0u}});
+  for (auto* map : {&state.near_map, &state.far_map}) {
+    for (uint32_t mip = 1; mip < ao_full::kPyramidMips; ++mip) {
+      // UAV first: D3D11 drops an SRV bind of a subresource still bound as UAV.
+      ao_full::PushUavs(cmd_list, 0, {map->mip_uav[mip]});
+      ao_full::PushSrvs(cmd_list, 20, {map->mip_srv[mip - 1u]});
+      ao_full::Dispatch(cmd_list, state.downsample, kHeightMapSize >> mip, kHeightMapSize >> mip);
+    }
   }
   ao_full::PushUavs(cmd_list, 0, {{0u}});
 
   // Sky pass.
   ao_full::PushSrvs(cmd_list, 20, {ao_full::state.depth_srv, {0u}});
-  ao_full::PushSrvs(cmd_list, 27, {state.sky_data_srv, state.height_map.srv});
+  ao_full::PushSrvs(cmd_list, 27, {state.sky_data_srv, state.near_map.srv, state.far_map.srv});
   ao_full::PushUavs(cmd_list, 0, {state.result.uav});
-  ao_full::Dispatch(cmd_list, state.sky);
+  ao_full::Dispatch(cmd_list, state.sky, width, height);
   ao_full::PushUavs(cmd_list, 0, {{0u}});
-  ao_full::PushSrvs(cmd_list, 27, {{0u}, {0u}});
+  ao_full::PushSrvs(cmd_list, 27, {{0u}, {0u}, {0u}});
   ao_full::PushSrvs(cmd_list, 20, {{0u}});
   ao_full::RestoreUavs(cmd_list, saved_uavs);
 
   ao_full::state.sky_occlusion = state.result.srv;
 }
 
-inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
+inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
+  // Cascade extents in sky space (meters around the camera): a clip unit is half the cascade's
+  // width; its center is clip (0, 0).
+  if (state.readback_frames != 0u && ++state.readback_frames > kReadbackFrames) {
+    state.readback_frames = 0u;
+    state.extents_logged = true;
+    auto* device = queue->get_device();
+    void* mapped = nullptr;
+    if (device->map_buffer_region(state.sky_data_readback, 0u, UINT64_MAX, reshade::api::map_access::read_only, &mapped)
+        && mapped != nullptr) {
+      const auto* data = static_cast<const float*>(mapped);
+      std::string message = "ffxiv: sky occlusion: sun cascades (width, center distance):";
+      for (uint32_t cascade = 0; cascade < kMaxCascades; ++cascade) {
+        const float* rows = data + ((kSkyDataCascades + (cascade * 4u)) * 4u);
+        if (rows[15] != 1.f) continue;
+        const float half_width = std::sqrt((rows[0] * rows[0]) + (rows[4] * rows[4]));
+        const float center_distance = std::sqrt((rows[3] * rows[3]) + (rows[7] * rows[7]));
+        message += " " + std::to_string(cascade + 1u) + ": " + std::to_string(static_cast<int>(2.f * half_width))
+                   + " m, " + std::to_string(static_cast<int>(center_distance)) + " m;";
+      }
+      reshade::log::message(reshade::log::level::info, message.c_str());
+      device->unmap_buffer_region(state.sky_data_readback);
+    }
+  }
   state.captured_cascades = 0u;
   state.bound_atlas = {0u};
   state.cascade = kMaxCascades;

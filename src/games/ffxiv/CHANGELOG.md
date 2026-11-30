@@ -9,8 +9,9 @@ Rename `## Unreleased` to the version before tagging.
 - **Sky Occlusion (Experimental)** (Ambient Occlusion, default 0 = off): large scale AO. Darkens the
   ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where
   screen space AO can't see the cover (off screen, far away). The game's sun shadow maps are turned
-  into a top down height map; each pixel looks for the horizon around it. Sky Occlusion Range
-  (Advanced, 8-256 m, default 64 m) sets how far. Needs full resolution AO (CORTAO or GT-VBAO Full).
+  into two top down height maps (fine near the camera, coarse for the whole range); each pixel looks
+  for the horizon around it, at half resolution. Sky Occlusion Range (Advanced, 8-1024 m, default
+  128 m) sets how far; the game's shadow distance is the useful limit. Needs full resolution AO (CORTAO or GT-VBAO Full).
   Only works where the game draws sun shadows: no effect in caves and some areas without open sky
   (e.g. dense forests).
 
