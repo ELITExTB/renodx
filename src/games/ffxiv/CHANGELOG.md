@@ -15,6 +15,10 @@ Rename `## Unreleased` to the version before tagging.
   appear in Advanced. Hidden sliders keep their values.
 
 ### Fixed
+- Point lights: 828 more light variants are covered (diffuse BRDF, contact shadows). 3Dmigoto
+  could not decompile them, they are now translated from their disassembly
+  (scripts/asm_to_hlsl.py). Before, contact shadows popped in when the camera moved into a light's
+  volume (the game switches to a covered variant there), e.g. many lamps in forests at night.
 - Hammon BRDF: the 1.2.1 cap of its rough term was off. Below the cap the term fell back towards
   1x instead of staying at 2x, so very rough surfaces lit at low angles were slightly too dark.
 - Point lights could read the bloom or motion blur textures as material G-buffers when the sun
