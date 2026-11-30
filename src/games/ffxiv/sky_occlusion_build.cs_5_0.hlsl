@@ -30,8 +30,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // Snapped to whole texels: the casters land on the same texels while the camera moves.
   const float texel = 2.f * half_extent / SKY_HEIGHT_MAP_SIZE;
   const float2 center = floor(camera.xz / texel + 0.5f) * texel;
-  const float top = camera.y + SKY_HEIGHT_ABOVE;
-  const float range = SKY_HEIGHT_ABOVE + SKY_HEIGHT_BELOW;
+  const float top = camera.y + SkyHeightHalfRange();
+  const float range = 2.f * SkyHeightHalfRange();
 
   // clip.x = (x - cx) / e, clip.y = -(z - cz) / e (v grows with z), clip.z = (top - y) / range.
   // Casters above the top are flattened onto it by the game's max(z, 1e-5) (pancaking).

@@ -127,7 +127,30 @@ bool OnAoTemporalDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
+reshade::api::resource_view AoDebugSource() {
+  if (ao_full::Active()) return ao_full::ResultView();
+  return ao_debug.srv;
+}
+
+// AO debug view at t10 of the tone map pass and the grading pass. The tone map always runs, the
+// grading pass is skipped in some areas (housing, gpose, some open world zones); where it runs it
+// shows the same view again on top of the tone map's.
+bool OnAoDebugDraw(reshade::api::command_list* cmd_list) {
+  if (shader_injection.custom_ao_debug != 0.f) {
+    auto view = AoDebugSource();
+    if (view.handle != 0u) PushAoDebugView(cmd_list, view);
+  }
+  return true;
+}
+
+void OnAoDebugDrawn(reshade::api::command_list* cmd_list) {
+  if (shader_injection.custom_ao_debug != 0.f && AoDebugSource().handle != 0u) {
+    PushAoDebugView(cmd_list, {0u});
+  }
+}
+
 bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
+  OnAoDebugDraw(cmd_list);
   if (shader_injection.custom_motion_blur == 0.f) return true;
   // Always bind both slots: without captured inputs they are cleared (the shader then skips the
   // blur), otherwise the point lights' G-buffers could still be bound at t20/t21.
@@ -161,25 +184,6 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   sky_occlusion::OnAoMainPassDrawn(cmd_list);
 }
 
-reshade::api::resource_view AoDebugSource() {
-  if (ao_full::Active()) return ao_full::ResultView();
-  return ao_debug.srv;
-}
-
-bool OnGradingDraw(reshade::api::command_list* cmd_list) {
-  if (shader_injection.custom_ao_debug != 0.f) {
-    auto view = AoDebugSource();
-    if (view.handle != 0u) PushAoDebugView(cmd_list, view);
-  }
-  return true;
-}
-
-void OnGradingDrawn(reshade::api::command_list* cmd_list) {
-  if (shader_injection.custom_ao_debug != 0.f && AoDebugSource().handle != 0u) {
-    PushAoDebugView(cmd_list, {0u});
-  }
-}
-
 void OnDestroyResource(reshade::api::device* device, reshade::api::resource resource) {
   if (resource.handle != 0u && resource.handle == ao_debug.resource.handle) ReleaseAoDebugView(device);
 }
@@ -194,14 +198,15 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x85E777EF,
          .code = __0x85E777EF,
          .on_draw = &OnToneMapDraw,
-     }},  // Tone map (luminance tint LUT), motion blur inputs pushed at t20/t21
+         .on_drawn = &OnAoDebugDrawn,
+     }},  // Tone map (luminance tint LUT), motion blur inputs at t20/t21, AO debug view at t10
     CustomShaderEntry(0xF8F57F0A),  // Saturate copy (SDR clip)
     {0x1F264D17,
      {
          .crc32 = 0x1F264D17,
          .code = __0x1F264D17,
-         .on_draw = &OnGradingDraw,
-         .on_drawn = &OnGradingDrawn,
+         .on_draw = &OnAoDebugDraw,
+         .on_drawn = &OnAoDebugDrawn,
      }},  // Color grading LUT + filters (7.2+), AO debug view
     {0xB88AE7DF,
      {
@@ -662,12 +667,14 @@ renodx::utils::settings::Settings settings = {
         .key = "AOSkyOcclusion",
         .binding = &shader_injection.custom_sky_occlusion,
         .default_value = 0.f,
-        .label = "Sky Occlusion",
+        .label = "Sky Occlusion (Experimental)",
         .section = "Ambient Occlusion",
-        .tooltip = "Large scale AO: darkens the ambient light under roofs, trees and overhangs and between buildings,\n"
-                   "from a top down height map of everything that casts sun shadows. 0 = off.\n"
-                   "Needs full resolution AO (CORTAO or GT-VBAO Full) and the game's shadows. Costs a second pass\n"
-                   "over the shadow casters.",
+        .tooltip = "Large scale AO: darkens the ambient light under roofs, trees and overhangs, between buildings and\n"
+                   "below cliffs, also where screen space AO can't see the cover. Built from a top down height map of\n"
+                   "everything that casts sun shadows. 0 = off.\n"
+                   "Only works where the game draws sun shadows: no effect in caves and some areas without open sky\n"
+                   "(e.g. dense forests).\n"
+                   "Needs full resolution AO (CORTAO or GT-VBAO Full). Costs a second pass over the shadow casters.",
         .max = 100.f,
         .is_enabled = []() {
           return shader_injection.custom_ao_mode == 2.f
@@ -678,12 +685,13 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "AOSkyOcclusionRange",
         .binding = &shader_injection.custom_sky_occlusion_range,
-        .default_value = 32.f,
+        .default_value = 64.f,
         .label = "Sky Occlusion Range",
         .section = "Ambient Occlusion",
-        .tooltip = "How far around each pixel the sky occlusion looks for cover, in meters.",
+        .tooltip = "How far around each pixel the sky occlusion looks for cover, in meters.\n"
+                   "Large values let mountains and big buildings cast cover far away, the height map gets coarser.",
         .min = 8.f,
-        .max = 96.f,
+        .max = 256.f,
         .format = "%.0f m",
         .is_enabled = []() { return shader_injection.custom_sky_occlusion > 0.f; },
         .is_visible = &IsAdvancedMode,

@@ -8,7 +8,7 @@
  * vertex shader's reflection when the game creates it (the D3D11 buffer is larger than the
  * struct, so its size doesn't identify it).
  *
- * Every caster draw of every cascade is issued a second time into the mod's 1024x1024 height
+ * Every caster draw of every cascade is issued a second time into the mod's 2048x2048 height
  * map: own depth target, viewport, rasterizer (no culling, no bias) and depth state, and a copy
  * of the camera constants with an orthographic top down projection around the camera
  * (sky_occlusion_build). The depth test keeps the highest occluder per texel. The game's vertex
@@ -42,7 +42,7 @@
 
 namespace sky_occlusion {
 
-inline constexpr uint32_t kHeightMapSize = 1024u;             // SKY_HEIGHT_MAP_SIZE
+inline constexpr uint32_t kHeightMapSize = 2048u;             // SKY_HEIGHT_MAP_SIZE
 // The casters read up to the end of m_MainViewToProjectionMatrix (c22-c25).
 inline constexpr uint32_t kCameraMinimumSize = 416u;
 inline constexpr std::string_view kCameraParameterName = "g_CameraParameter";

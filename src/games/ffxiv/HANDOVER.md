@@ -67,12 +67,12 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   (`m_InverseViewMatrix` = main view -> world, the wind casters use it). World is y up. Right after
   the cascades: cloud shadow map (3x 256x256, `0xFDA965B0`).
 - Detection: depth target taller than wide (vertical strip) + square viewport of its width. Every
-  draw there is replayed natively (D3D11) into a 1024x1024 D32 height map: own DSV, viewport, no cull
+  draw there is replayed natively (D3D11) into a 2048x2048 D32 height map: own DSV, viewport, no cull
   rasterizer, LESS depth, camera CB swapped for the sky camera. Game VS/PS stay (wind, skinning,
   alpha test). State is saved/restored per draw (the mod's own calls raise no ReShade events).
 - Sky camera: `sky_occlusion_build` (once per frame, at the first cascade draw) copies the game's
-  camera CB, replaces c22-c25 with a top down ortho (camera centered, texel snapped, +-100 m height),
-  c59 = parameters. Casters above the top are flattened by the game's own `max(z, 1e-5)`.
+  camera CB, replaces c22-c25 with a top down ortho (camera centered, texel snapped, range + 8 m
+  around it, height +-max(100 m, that)), c59 = parameters. Casters above the top are flattened by the game's own `max(z, 1e-5)`.
 - `sky_occlusion` behind the AO main pass (game b1 constants for depth/view rays): 8 directions x 6
   steps from 1 m to the range, cos weighted horizon (1 - sin^2). Multiplied into the AO in the full
   res temporal pass (t23, skipped when unbound).
@@ -80,7 +80,12 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   `init_pipeline`, keyed by the native `ID3D11VertexShader*`. Matching the buffer by its 944 byte
   struct size failed in game (the D3D11 buffer is larger). The first match is logged with slot and
   real size.
-- Not verified in game yet: the y up / view sign conventions, cost.
+- Verified in game (open world, dungeons, all times of day): camera CB at b0, 1024 bytes; the result
+  looks right, so y up and the view signs hold. No effect where the game draws no casters into the
+  cascades (caves, dense forests without open sky; the atlas is still bound, only the cloud shadow
+  draw happens). Cost still to be measured without the DevKit.
+- AO Debug View: drawn in the tone map pass (t10) and again in the grading pass when that runs;
+  the game skips grading in some zones, the debug view used to be missing there.
 
 ### Bloom
 - Game chain (3440x1440): adaptation `0x7F65DAF2` -> bright pass `0xD31DE90F` (half res in,

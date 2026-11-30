@@ -15,12 +15,24 @@ SamplerState sInputS_s : register(s0);
 SamplerState sToneMapS_s : register(s1);
 Texture2D<float4> sInputT : register(t0);
 Texture2D<float4> sToneMapT : register(t1);
+Texture2D<float> sAODebugT : register(t10);  // bound by the addon for the AO debug view
 
 void main(
     float4 v0 : SV_POSITION0,
     float2 v1 : TEXCOORD0,
     out float4 o0 : SV_TARGET0) {
   float4 r0 = sInputT.Sample(sInputS_s, v1.xy);
+  if (CUSTOM_AO_DEBUG != 0.f) {
+    uint2 ao_size, screen_size;
+    sAODebugT.GetDimensions(ao_size.x, ao_size.y);
+    sInputT.GetDimensions(screen_size.x, screen_size.y);
+    if (ao_size.x != 0u) {
+      int2 ao_pixel = int2(v0.xy * float2(ao_size) / float2(screen_size));
+      float ao = saturate(sAODebugT.Load(int3(ao_pixel, 0)));
+      o0 = float4(renodx::draw::RenderIntermediatePass(DecodeGame(ao.xxx)), r0.w);
+      return;
+    }
+  }
   r0.xyz = max(float3(0, 0, 0), r0.xyz);
   r0.xyz = ApplyMotionBlur(sInputT, sInputS_s, v1.xy, r0.xyz, v0.xy);  // mod: off by default
   o0.w = r0.w;
