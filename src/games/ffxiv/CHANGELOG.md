@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Rename `## Unreleased` to the version before tagging.
 
-## Unreleased
+## 1.3.0
 
 ### Added
 - **Bloom Type: Pyramid** (Effects, default Vanilla): the game's bright pass and merge stay, the two
