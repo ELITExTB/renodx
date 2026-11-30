@@ -34,7 +34,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // three coarsest levels took ~34 % and read as a bright haze over the whole picture; at 0.55
   // the finest level keeps ~45 %, the three coarsest ~17 %.
   float4 detail = t_detail.Load(int3(vThreadID.xy, 0));
-  float scatter = lerp(0.4f, 0.55f, saturate(CUSTOM_BLOOM_RADIUS));
+  float scatter = 0.4f + 0.15f * clamp(CUSTOM_BLOOM_RADIUS, 0.f, 2.f);  // radius 0-200 %: 0.4-0.7
   float4 result = max(lerp(detail, tent, scatter), 0.f);
 #endif
   u_output[vThreadID.xy] = result;

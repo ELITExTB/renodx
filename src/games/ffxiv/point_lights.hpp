@@ -1582,4 +1582,26 @@ inline const std::pair<uint32_t, std::span<const uint8_t>> kShaders[] = {
     {0xFFEDECB8, __0xFFEDECB8},
     {0xFFFAC62B, __0xFFFAC62B},
 };
+
+// Sun variants without the directional shadow map: hash, code (Sun_*.hlsl, empty: fake specular only,
+// not replaced), G-buffer 1 register.
+struct SunShader {
+  uint32_t crc32;
+  std::span<const uint8_t> code;
+  uint32_t gbuffer1_slot;
+};
+inline const SunShader kSuns[] = {
+    {0x055EAD9F, __0x055EAD9F, 5u},
+    {0x1FE113EC, __0x1FE113EC, 5u},
+    {0x33525463, {}, 3u},
+    {0x44859E24, __0x44859E24, 5u},
+    {0x4691F92C, __0x4691F92C, 5u},
+    {0x5A3230E2, {}, 3u},
+    {0x6788FAA1, __0x6788FAA1, 5u},
+    {0x9D4CD4D1, {}, 3u},
+    {0xCCE32A46, {}, 3u},
+    {0xE1C25359, {}, 3u},
+    {0xE6307B92, {}, 3u},
+    {0xEEADEF49, __0xEEADEF49, 5u},
+};
 }  // namespace point_lights

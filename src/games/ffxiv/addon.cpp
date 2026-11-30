@@ -75,8 +75,8 @@ void PushAoDebugView(reshade::api::command_list* cmd_list, reshade::api::resourc
 
 // Material G-buffers for the light pre-pass lights (not all of them bind them): captured at the
 // sun draw, which comes first in the light pre-pass, and pushed to t20/t21. Every sun variant
-// captures, also the ones the mod doesn't replace yet; kGBuffer1Slot is its G-buffer 1 register
-// (G-buffer 2 follows). Dropped at present: stale views would show whatever the game reuses those
+// captures (the shadowless ones from point_lights::kSuns bind them at t3 or t5); kGBuffer1Slot is
+// its G-buffer 1 register (G-buffer 2 follows). Dropped at present: stale views would show whatever the game reuses those
 // textures for.
 struct LightGBuffers {
   reshade::api::resource_view gbuffer1 = {0u};
@@ -242,21 +242,6 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     SUN_LIGHT_ENTRY(0x71EEC21F),  // underwater, 2 fake specular lights
     SUN_LIGHT_ENTRY(0x6A2EEAD2),  // underwater, 3 fake specular lights
 #undef SUN_LIGHT_ENTRY
-// Sun variants without the directional shadow map (not replaced yet): G-buffer capture only.
-#define SUN_CAPTURE_ENTRY(crc, slot) {crc, {.crc32 = crc, .on_draw = &OnSunLightDraw<slot>}}
-    SUN_CAPTURE_ENTRY(0x1FE113EC, 5u),
-    SUN_CAPTURE_ENTRY(0x4691F92C, 5u),
-    SUN_CAPTURE_ENTRY(0xEEADEF49, 5u),
-    SUN_CAPTURE_ENTRY(0x055EAD9F, 5u),  // underwater
-    SUN_CAPTURE_ENTRY(0x44859E24, 5u),  // underwater
-    SUN_CAPTURE_ENTRY(0x6788FAA1, 5u),  // underwater
-    SUN_CAPTURE_ENTRY(0x5A3230E2, 3u),
-    SUN_CAPTURE_ENTRY(0xCCE32A46, 3u),
-    SUN_CAPTURE_ENTRY(0xE1C25359, 3u),
-    SUN_CAPTURE_ENTRY(0x33525463, 3u),  // underwater
-    SUN_CAPTURE_ENTRY(0x9D4CD4D1, 3u),  // underwater
-    SUN_CAPTURE_ENTRY(0xE6307B92, 3u),  // underwater
-#undef SUN_CAPTURE_ENTRY
 };
 
 const float TONE_MAP_TYPE_PSYCHOV = 2.f;
@@ -500,8 +485,9 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Bloom Radius",
         .section = "Effects",
-        .tooltip = "Radius of the game's bloom. Pyramid: how much of the glow goes to the wide levels.",
-        .max = 100.f,
+        .tooltip = "Radius of the game's bloom. Pyramid: how much of the glow goes to the wide levels.\n"
+                   "Above 100 the glow spreads further than the game's.",
+        .max = 200.f,
         .parse = [](float value) { return value * 0.01f; },
         .is_visible = &IsAdvancedMode,
     },
@@ -1179,6 +1165,13 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .code = code,
           .on_replace = &OnPointLightReplace,
           .on_draw = &OnPointLightDraw,
+      };
+    }
+    for (const auto& sun : point_lights::kSuns) {
+      custom_shaders[sun.crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = sun.crc32,
+          .code = sun.code,
+          .on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>),
       };
     }
     reshade::register_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceViewLights);
