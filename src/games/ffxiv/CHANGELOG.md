@@ -11,7 +11,8 @@ Rename `## Unreleased` to the version before tagging.
   screen space AO can't see the cover (off screen, far away). The game's sun shadow maps are turned
   into two top down height maps (fine near the camera, coarse for the whole range); each pixel looks
   for the horizon around it, at half resolution. Sky Occlusion Range (Advanced, 8-1024 m, default
-  128 m) sets how far; the game's shadow distance is the useful limit. Needs full resolution AO (CORTAO or GT-VBAO Full).
+  128 m) sets how far; the game's shadow distance is the useful limit ("Log Shadow Cascades" writes
+  it to reshade.log). Needs full resolution AO (CORTAO or GT-VBAO Full).
   Only works where the game draws sun shadows: no effect in caves and some areas without open sky
   (e.g. dense forests).
 

@@ -698,6 +698,16 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .value_type = renodx::utils::settings::SettingValueType::BUTTON,
+        .label = "Log Shadow Cascades",
+        .section = "Ambient Occlusion",
+        .tooltip = "Writes the extent of the game's sun shadow cascades to reshade.log (with Sky Occlusion on, at the\n"
+                   "next frame with sun shadows). The last cascade shows how far Sky Occlusion Range is useful.",
+        .is_enabled = []() { return shader_injection.custom_sky_occlusion > 0.f; },
+        .on_change = []() { sky_occlusion::state.log_requested = true; },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
         .key = "AODebug",
         .binding = &shader_injection.custom_ao_debug,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,

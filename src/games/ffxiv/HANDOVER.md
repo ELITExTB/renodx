@@ -81,8 +81,8 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   reads the near map while inside it, else the far map, at the mip whose texel is about an eighth
   of its distance). Multiplied into the AO in the full res temporal pass (t23, half res, skipped
   when unbound).
-- Once per session the sky data is copied to a staging buffer and read 3 frames later: the log
-  lists each cascade's width and the distance of its near plane center from the camera, which
+- Button "Log Shadow Cascades" (Advanced): the sky data is copied to a staging buffer at the next
+  sky pass and read 3 frames later: the log lists each cascade's width and the distance of its near plane center from the camera, which
   shows the game's shadow distance (the useful limit of the range).
 - History: the first version replayed every cascade draw into the height map (natively, own
   targets and states). It worked, but cost 30-40 fps on a 7900 XTX (1500 extra DX11 draws plus

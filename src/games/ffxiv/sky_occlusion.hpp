@@ -19,8 +19,8 @@
  *   - sky_occlusion_downsample: max filtered mips (far samples, gaps of the coarse cascades),
  *   - sky_occlusion: per pixel horizon search at half resolution; the full res AO temporal pass
  *     multiplies it in.
- * Once per session the cascades' extent is logged (read back a few frames later, no stall): the
- * game's shadow distance is the useful limit of the range.
+ * On request (button in the menu) the cascades' extent is logged, read back a few frames later
+ * (no stall): the game's shadow distance is the useful limit of the range.
  * Needs the full res AO (GT-VBAO Full or CORTAO) and sun shadows (no effect where the game draws
  * no casters into the cascades: caves, dense forests).
  */
@@ -68,7 +68,7 @@ struct State {
   reshade::api::resource_view sky_data_srv = {0u};
   reshade::api::resource_view sky_data_uav = {0u};
 
-  reshade::api::resource sky_data_readback = {0u};  // cascade extents, logged once
+  reshade::api::resource sky_data_readback = {0u};  // cascade extents, logged on request
 
   ao_full::Pyramid near_map;  // r32_uint, EncodeSkyHeight
   ao_full::Pyramid far_map;
@@ -85,7 +85,7 @@ struct State {
   uint32_t captured_cascades = 0u;  // bit mask
   bool camera_logged = false;
   uint32_t readback_frames = 0u;    // frames since the sky data was copied for the log, 0: none
-  bool extents_logged = false;
+  bool log_requested = false;       // set by the menu button, done at the next sky pass
 };
 
 inline State state;
@@ -334,9 +334,10 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0, {state.sky_data_uav});
   ao_full::Dispatch(cmd_list, state.build, kMaxCascades, 1u, 8u);
   ao_full::PushUavs(cmd_list, 0, {{0u}});
-  if (!state.extents_logged && state.readback_frames == 0u && state.sky_data_readback.handle != 0u) {
+  if (state.log_requested && state.readback_frames == 0u && state.sky_data_readback.handle != 0u) {
     cmd_list->copy_buffer_region(state.sky_data, 0u, state.sky_data_readback, 0u, UINT64_MAX);
     state.readback_frames = 1u;
+    state.log_requested = false;
   }
 
   // Height maps: the cascades scattered into mip 0, then the max mips.
@@ -377,7 +378,6 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
   // width; its center is clip (0, 0).
   if (state.readback_frames != 0u && ++state.readback_frames > kReadbackFrames) {
     state.readback_frames = 0u;
-    state.extents_logged = true;
     auto* device = queue->get_device();
     void* mapped = nullptr;
     if (device->map_buffer_region(state.sky_data_readback, 0u, UINT64_MAX, reshade::api::map_access::read_only, &mapped)
