@@ -15,6 +15,9 @@ Rename `## Unreleased` to the version before tagging.
   appear in Advanced. Hidden sliders keep their values.
 
 ### Fixed
+- EON / Proxima / Hammon on point lights: ghostly shapes in the light where the sun runs through a
+  variant the mod doesn't replace (e.g. forests at night). The lights read stale G-buffer views
+  from an earlier scene; every sun variant now captures them, and they are dropped each frame.
 - Point lights: 828 more light variants are covered (diffuse BRDF, contact shadows). 3Dmigoto
   could not decompile them, they are now translated from their disassembly
   (scripts/asm_to_hlsl.py). Before, contact shadows popped in when the camera moved into a light's

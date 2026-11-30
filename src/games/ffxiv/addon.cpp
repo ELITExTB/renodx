@@ -74,17 +74,21 @@ void PushAoDebugView(reshade::api::command_list* cmd_list, reshade::api::resourc
 }
 
 // Material G-buffers for the light pre-pass lights (not all of them bind them): captured at the
-// sun draw (0x9DC59665: t4 = G-buffer 1, t5 = G-buffer 2) and pushed to t20/t21.
+// sun draw, which comes first in the light pre-pass, and pushed to t20/t21. Every sun variant
+// captures, also the ones the mod doesn't replace yet; kGBuffer1Slot is its G-buffer 1 register
+// (G-buffer 2 follows). Dropped at present: stale views would show whatever the game reuses those
+// textures for.
 struct LightGBuffers {
   reshade::api::resource_view gbuffer1 = {0u};
   reshade::api::resource_view gbuffer2 = {0u};
 } light_gbuffers;
 
+template <uint32_t kGBuffer1Slot>
 bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
   light_gbuffers.gbuffer1 = renodx::utils::state::GetBoundResourceView(
-      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, 4u);
+      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, kGBuffer1Slot);
   light_gbuffers.gbuffer2 = renodx::utils::state::GetBoundResourceView(
-      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, 5u);
+      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, kGBuffer1Slot + 1u);
   return true;
 }
 
@@ -228,7 +232,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
-#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw}}
+#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw<4u>}}
     SUN_LIGHT_ENTRY(0x9DC59665),  // opaque, 3 fake specular lights (main)
     SUN_LIGHT_ENTRY(0xEEB01C17),  // opaque, 2 fake specular lights
     SUN_LIGHT_ENTRY(0xEFF706B6),  // opaque, 1 fake specular light
@@ -238,6 +242,21 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     SUN_LIGHT_ENTRY(0x71EEC21F),  // underwater, 2 fake specular lights
     SUN_LIGHT_ENTRY(0x6A2EEAD2),  // underwater, 3 fake specular lights
 #undef SUN_LIGHT_ENTRY
+// Sun variants without the directional shadow map (not replaced yet): G-buffer capture only.
+#define SUN_CAPTURE_ENTRY(crc, slot) {crc, {.crc32 = crc, .on_draw = &OnSunLightDraw<slot>}}
+    SUN_CAPTURE_ENTRY(0x1FE113EC, 5u),
+    SUN_CAPTURE_ENTRY(0x4691F92C, 5u),
+    SUN_CAPTURE_ENTRY(0xEEADEF49, 5u),
+    SUN_CAPTURE_ENTRY(0x055EAD9F, 5u),  // underwater
+    SUN_CAPTURE_ENTRY(0x44859E24, 5u),  // underwater
+    SUN_CAPTURE_ENTRY(0x6788FAA1, 5u),  // underwater
+    SUN_CAPTURE_ENTRY(0x5A3230E2, 3u),
+    SUN_CAPTURE_ENTRY(0xCCE32A46, 3u),
+    SUN_CAPTURE_ENTRY(0xE1C25359, 3u),
+    SUN_CAPTURE_ENTRY(0x33525463, 3u),  // underwater
+    SUN_CAPTURE_ENTRY(0x9D4CD4D1, 3u),  // underwater
+    SUN_CAPTURE_ENTRY(0xE6307B92, 3u),  // underwater
+#undef SUN_CAPTURE_ENTRY
 };
 
 const float TONE_MAP_TYPE_PSYCHOV = 2.f;
@@ -1014,6 +1033,7 @@ void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain
   // Captured again each frame by the AO temporal pass (before the tone map). Without it (game AO
   // off, some cutscenes) the old views would stay, the game may reuse those textures.
   motion_blur_inputs = {};
+  light_gbuffers = {};
 
   // Smoothed frame time for the motion blur shutter.
   static auto last = std::chrono::steady_clock::now();
