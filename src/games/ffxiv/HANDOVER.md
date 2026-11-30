@@ -105,6 +105,10 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   zone; the range max stays at 1024 m (beyond that a hill sits a few degrees above the horizon
   and barely occludes, and the far map texel would grow past 1 m). The cascades are fitted to
   the view frustum, so they cover little behind the camera.
+- Works with the Dalamud plugin BetterShadows at a higher shadow resolution than the game menu
+  allows (tested in game). Nothing assumes 2048: detection, scatter and blocks follow the atlas
+  size; the scatter cost grows with the atlas texel count. Changed cascade splits are untested,
+  but everything is read from the cascade cameras.
 - AO Debug View: drawn in the tone map pass (t10) and again in the grading pass when that runs;
   the game skips grading in some zones, the debug view used to be missing there.
 
