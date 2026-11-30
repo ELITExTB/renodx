@@ -821,4 +821,8 @@ void main(
   float contact = ScreenSpaceShadowLight(v0.xy, pos, n, g_LightParam.m_Position.xyz - pos, false);
   o0.xyz *= contact;
   o1 *= contact;
+  if (CUSTOM_SSS_POINT_LIGHTS == 2.f) {  // debug: the contact shadow mask (white = lit)
+    o0.xyz = contact.xxx;
+    o1 = 0.f;
+  }
 }

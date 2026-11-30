@@ -732,12 +732,14 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "SSSPointLights",
         .binding = &shader_injection.custom_sss_point_lights,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 1.f,
         .label = "Contact Shadows: Point Lights",
         .section = "Lighting (Experimental)",
         .tooltip = "Also trace contact shadows for lamps, torches, spot and area lights (interiors, night).\n"
-                   "Costs more where many lights overlap.",
+                   "Costs more where many lights overlap.\n"
+                   "Debug: shows the contact shadow mask of the replaced lights (white = lit).",
+        .labels = {"Off", "On", "Debug"},
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
         .is_visible = &IsAdvancedMode,
     },
