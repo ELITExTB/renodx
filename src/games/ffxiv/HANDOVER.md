@@ -177,17 +177,15 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   `8 + 42 * (1 - N.V)^2` steps divided by (mip + 1), one linear refinement, only below mip 3.5,
   faded from mip 0.5). Improvable (steps, binary refinement, distance, strength) only with a
   generator over all variants; not worth the addon size and the risk.
-  Experiment instead: `dxp/recipes/sm5/ps/ffxiv_parallax.recipe.yml` for the separate
-  DirectXShaderPatcher addon (github.com/Izueh/DirectXShaderPatcher, runtime DXBC patching, MIT).
-  It only swaps constants: `mad r, r, l(42), l(8)` (steps), `lt r, mip, l(3.5)` (cutoff) and
-  `add r, mip, l(1, -0.5)` (step divisor; three component layouts: zw, yz, xy), `mul r, r,
-  l(1/3)` and `mad r, -r, l(2/3), l(3)` (fade range). All 1104 asm variants have exactly one of
-  each per POM layer. The fade is an unclamped smoothstep of t = (mip - 0.5) / 3 with mip >= 0:
-  moving the start (first try, -1.5) made t = -0.5 at mip 0, s = 1, and POM vanished; only the
-  range may change. Loads and patches all 1632 variants in game. Our addon is not touched.
-  DXP 0.11.1 bug: float env variables in `immediates_f32` are emitted as 64-bit integers (4.5 ->
-  `00000004 00000000`, instruction one dword longer), which killed POM even with vanilla values
-  (found by diffing the dumped original/patched cso). The recipe uses literals instead.
+  Tried and dropped (Dec 2026): a recipe for the separate DirectXShaderPatcher addon
+  (github.com/Izueh/DirectXShaderPatcher, runtime DXBC patching, MIT), removed again in git history
+  (commit 40c9a08f has the working version). It swapped constants only: `mad r, r, l(42), l(8)`
+  (steps), `lt r, mip, l(3.5)` (cutoff), `add r, mip, l(1, -0.5)` (step divisor; layouts zw, yz, xy),
+  `mul r, r, l(1/3)` and `mad r, -r, l(2/3), l(3)` (fade range); exactly one of each per POM layer
+  in all 1104 asm variants. Pitfalls: the fade is an unclamped smoothstep of t = (mip - 0.5) / 3, so
+  only its range may change, not its start; DXP 0.11.1 emits float env variables in
+  `immediates_f32` as 64-bit integers, so values must be literals. Result with 16/64 steps and cutoff
+  4.5: works, but the gain is minimal; the POM quality is limited by the height data itself.
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
