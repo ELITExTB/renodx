@@ -200,7 +200,9 @@ Design reviewed by Gemini (one round), all points checked against the code befor
   depth (packed mip 0), no halos at silhouettes. Strength and the far map edge fade blend the
   scalar result (`lerp(occlusion, combined, strength * fade)`), the bits stay binary.
 - Bent normal: not output by the mod; if ever needed, resolve it from `rayBits | skyBits`.
-- Not verified yet (no fxc here, built by Tom).
+- Verified in game (Dec 2026, 7900 XTX, 3440x1440, range 1024 m): builds with fxc, looks right
+  (gullies and the mountain flanks get the sky occlusion, flat sand stays open, no halos at the
+  characters), clean log. Cost about the same as the multiplied version, maybe 2-5 fps less.
 
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
