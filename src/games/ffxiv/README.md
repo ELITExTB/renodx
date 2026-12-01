@@ -1,0 +1,150 @@
+# RenoDX for Final Fantasy XIV
+
+An HDR mod for Final Fantasy XIV (DirectX 11) built on [RenoDX](https://github.com/clshortfuse/renodx).
+It replaces the game's SDR output with real HDR and adds modern rendering features: better ambient
+occlusion (including large scale sky occlusion), physically based diffuse lighting, contact shadows,
+a new bloom, motion blur and more. Everything is set in the ReShade overlay, on the RenoDX tab.
+
+Downloads: [Releases](https://github.com/ELITExTB/renodx/releases) (tags `ffxiv-v*`).
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
+## Installation
+
+1. Install [ReShade](https://reshade.me) **with full add-on support** for `ffxiv_dx11.exe`.
+2. Put `renodx-ffxiv.addon64` into the game folder next to `ffxiv_dx11.exe` (replace any older
+   `renodx-ffxiv.addon64`).
+3. Turn on HDR in Windows. On an SDR display (Windows HDR off) the mod detects it and runs at fixed
+   80 nits.
+4. In the game's graphics settings, turn on **ambient occlusion** (any setting): the mod's AO and
+   the motion blur take their inputs from the game's AO passes.
+5. Open the ReShade overlay (Home key) and go to the RenoDX tab.
+
+**Settings Mode** at the top switches between *Simple* (the main settings) and *Advanced* (all
+fine tuning sliders, marked *Advanced* below). Hidden sliders keep their values. **Reset All** under
+Options restores the defaults.
+
+Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gpose.
+
+## Features and settings
+
+### Tone mapping
+
+| Setting | Default | What it does |
+|---|---|---|
+| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping) or *PsychoV* (ShortFuse's HDR tone mapper). |
+| Peak Brightness | 1000 nits | Brightest white your display can show. Set it to your display's peak. |
+| Game Brightness | 203 nits | Brightness of 100% white in the game image. |
+| UI Brightness | 203 nits | Brightness of the UI and HUD (also Dalamud windows with scRGB output). |
+| White Point *(Advanced)* | US Modern (D65) | D65, or JPN Modern (D93) for the cooler Japanese TV look. Affects game and UI. |
+
+On an SDR display (Windows HDR off, also when toggled while the game runs) peak, game and UI
+brightness are fixed at 80 nits and the output matches vanilla SDR.
+
+### Color grading
+
+| Setting | Default | What it does |
+|---|---|---|
+| Exposure | 1.00 | Overall exposure. |
+| Highlights / Shadows | 50 | Brightens or darkens highlights and shadows (50 = neutral). |
+| Contrast | 50 | PsychoV cone response contrast (50 = vanilla). |
+| Saturation | 50 | 50 = neutral. |
+| LUT Strength *(Advanced)* | 100 | Strength of the game's color grading LUT and color filters. |
+| Black Floor Offset *(Advanced)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
+| Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright saturated lights shift hue (purple neon turns pink). 100 keeps that vanilla look, 0 keeps the light's own color. Brightness stays HDR either way. |
+
+### Effects
+
+| Setting | Default | What it does |
+|---|---|---|
+| Bloom | 100 | Strength of the game's bloom (0 = off). |
+| Bloom Type | Vanilla | *Vanilla*: the game's two blur levels. *Pyramid*: six levels, a wider and smoother glow (after Jimenez, Call of Duty: Advanced Warfare). |
+| Bloom Saturation *(Advanced)* | 50 | Color push of the bloom (50 = vanilla). |
+| Bloom Threshold Lift *(Advanced)* | 0.00 | Raises the bloom threshold so mid-bright surfaces stop glowing. |
+| Bloom Knee *(Advanced)* | 0.00 | Soft transition around the threshold. |
+| Bloom Radius *(Advanced)* | 100 | How far the glow spreads (up to 200). |
+| Vignette | 100 | Strength of the game's vignette, if it is on in the game options. |
+| Film Grain | 0 | RenoDX perceptual film grain, on the game image only (UI stays clean). |
+| Remove Cutscene Letterbox | Off | Removes the black bars at the sides of cutscenes on displays wider than 16:9, without Dalamud (works right after game patches). The shots are framed for 16:9, so the sides can show unfinished scenery. |
+| ReShade Before UI | Off | Runs your ReShade effects on the game image before the UI is drawn (after DLSS, works with the game's vignette on or off). Loading screens fall back to the end of the frame. |
+
+### Motion blur
+
+Per pixel motion blur (camera and objects) from the game's motion vectors, applied in HDR before
+the UI. Needs the game's ambient occlusion turned on.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Motion Blur | Off | On / off. |
+| Shutter Speed *(Advanced)* | 1/60 s | Exposure time; lower = longer streaks. Independent of the frame rate. |
+| Quality *(Advanced)* | Medium | Samples per pixel: Low 8, Medium 12, High 16, Ultra 24. |
+
+### Ambient occlusion
+
+Needs the game's ambient occlusion turned on.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Ambient Occlusion | CORTAO | *Vanilla*: the game's XeGTAO. *GT-VBAO*: visibility bitmask AO, objects have a thickness so light passes behind thin ones (no dark halos). *CORTAO*: screen space ray traced AO against circular occluders (Daniel Isheden), always full resolution. |
+| Resolution *(Advanced)* | Full | *Half*: inside the game's passes, like vanilla. *Full*: the mod's own full resolution passes (main, denoise, temporal). Falls back to Half if the game's inputs aren't found. |
+| Quality *(Advanced)* | Ultra | GT-VBAO: directions x steps (Low 4x4 … Ultra 9x12). CORTAO: occluder samples per pixel (Low 8 … Ultra 24). |
+| Strength | 100 | AO strength, 0–200 (with CORTAO, 100 is the physically based result). |
+| Radius *(Advanced)* | 80 | Scales the game's AO radius. |
+| Thickness *(Advanced)* | 20 | GT-VBAO: assumed object thickness. Lower = more light behind thin objects. |
+| Backface Boost *(Advanced)* | 0 | CORTAO: enlarges occluders seen from behind (characters, under benches) for more contact shadow and less light leaking. Too high darkens stairs. |
+| Slope Compensation *(Advanced)* | 1.0 | CORTAO: enlarges surfaces seen at a steep angle. Higher is more view independent but makes foliage and walls below ledges much too dark. 1 = off. |
+| Sky Occlusion | 0 (off) | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO or GT-VBAO Full) and sun shadows: no effect in caves and some areas without open sky. |
+| Sky Occlusion Range *(Advanced)* | 256 m | How far around each pixel it looks for cover (8–1024 m). Limited by the game's shadow distance. |
+| Sky Occlusion Quality *(Advanced)* | Quality | *Performance* searches less per frame (a bit more noise right after fast camera moves). |
+| Log Shadow Cascades *(Advanced)* | – | Writes the extent of the game's sun shadow cascades to `reshade.log`; the last cascade shows how far Sky Occlusion Range is useful. |
+| Debug View *(Advanced)* | Off | Shows the ambient occlusion instead of the image. |
+
+### Lighting (Experimental)
+
+The mod replaces the game's light shaders (sun and all point, spot and area lights of the deferred
+pass) to change their diffuse shading and add contact shadows.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Diffuse BRDF | Hammon | *Lambert*: vanilla. *EON*: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024), flatter rough surfaces, more back scattering. *Proxima*: the diffuse model of The Callisto Protocol (Jimenez et al. 2023), softer light-shadow transition. *Hammon*: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering. *Debug: Lights Off* removes the diffuse sun and point lights. |
+| Smooth Terminator *(Advanced)* | 100 | Proxima: softens the hard edge where light turns into self shadow. |
+| Contact Shadows | On | Short screen space shadows of details the shadow maps miss (feet, furniture, stones, folds of clothing). |
+| Contact Shadow Length *(Advanced)* | 0.50 | Length in yalms. |
+| Contact Shadow Thickness *(Advanced)* | 0.20 | Assumed object thickness. Lower = thin objects (grass, fences) cast less false shadow. |
+| Contact Shadow Strength *(Advanced)* | 50 | Strength of the contact shadows. |
+| Contact Shadows: Point Lights *(Advanced)* | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. *Debug* shows the shadow mask. |
+
+### Display output
+
+| Setting | Default | What it does |
+|---|---|---|
+| Output | scRGB | *scRGB*: FP16 output converted at present, after Dalamud has drawn, so plugin windows get the UI brightness. *HDR10*: PQ / BT.2020 through a swap chain proxy; Dalamud windows look wrong. Needs a game restart. |
+
+## Known limitations
+
+- Contact shadows and screen space AO only see what is on screen.
+- Sky Occlusion needs the game's sun shadows; it has no effect where the game draws none.
+- Forward lit objects (some effects and transparent materials) don't get the new diffuse BRDF or
+  contact shadows.
+- HDR10 output: Dalamud plugin windows look wrong, use scRGB with Dalamud.
+- After a game patch the light shaders may need to be regenerated; until then the affected lights
+  fall back to vanilla.
+
+## Credits
+
+RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo, modernized by ELITExTB.
+Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm.
+CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr.
+Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
+inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),
+inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty:
+Advanced Warfare, SIGGRAPH 2014). PsychoV by ShortFuse.
+
+Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).
+
+## For developers
+
+Build the `renodx-ffxiv` addon target (Windows, fxc, Shader Model 5.0); pushing a tag `ffxiv-vX.Y.Z`
+builds and attaches it to the release (`.github/workflows/release-ffxiv.yml`). Technical notes, render
+pipeline facts and the open list are in [HANDOVER.md](HANDOVER.md). Verify in game: the AO Debug View
+(each AO mode), *Diffuse BRDF: Debug: Lights Off* (the replaced light shaders run), and the toggles
+above on and off.
