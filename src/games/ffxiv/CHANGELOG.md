@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.5.3
 
 ### Fixed
 - **Sky Occlusion** no longer darkens lamps: the game's point, spot and area lights also read the
