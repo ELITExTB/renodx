@@ -13,7 +13,8 @@ Before a release, `## Unreleased` is renamed to the version.
   relative to UI white) instead of the swap chain's (scRGB, or PQ with HDR10 output), so HDR aware
   effects saw wrong brightness (HDR analysis showed about a quarter of the real peak, lifted
   blacks) and presets looked weaker than at the end of the frame. The image is now converted to the
-  swap chain's encoding for the effects and back afterwards.
+  swap chain's encoding for the effects and back afterwards, limited to the peak brightness like
+  the final output.
 
 ## 1.5.0
 

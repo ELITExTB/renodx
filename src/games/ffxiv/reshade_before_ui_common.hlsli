@@ -10,7 +10,10 @@
 Texture2D<float4> g_SourceT : register(t0);
 
 float3 IntermediateToSwapChain(float3 color) {
-  const float3 nits = renodx::color::gamma::DecodeSafe(color, 2.2f) * RENODX_GRAPHICS_WHITE_NITS;
+  float3 nits = renodx::color::gamma::DecodeSafe(color, 2.2f) * RENODX_GRAPHICS_WHITE_NITS;
+  // Same peak limit as the final pass (SwapChainPass scales the brightest channel down to the
+  // peak), so the effects see what the display gets.
+  nits *= RENODX_PEAK_WHITE_NITS / max(max(max(nits.r, nits.g), nits.b), RENODX_PEAK_WHITE_NITS);
   [branch]
   if (RENODX_SWAP_CHAIN_OUTPUT_PRESET == renodx::draw::SWAP_CHAIN_OUTPUT_PRESET_HDR10) {
     return renodx::draw::EncodeColor(renodx::color::bt2020::from::BT709(nits), renodx::draw::ENCODING_PQ);
