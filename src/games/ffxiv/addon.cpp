@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <shared_mutex>
+#include <vector>
 
 #include <deps/imgui/imgui.h>
 #include <include/reshade.hpp>
@@ -190,18 +192,26 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 float render_reshade_before_ui = 0.f;
 
 void OnVignetteCompositeDrawn(reshade::api::command_list* cmd_list) {
-  if (render_reshade_before_ui == 0.f) return;
+  if (render_reshade_before_ui == 0.f || !renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list)) return;
   auto* cmd_list_data = renodx::utils::data::Get<renodx::utils::swapchain::CommandListData>(cmd_list);
   if (cmd_list_data == nullptr || cmd_list_data->current_render_targets.empty()) return;
   auto rtv = cmd_list_data->current_render_targets[0];
   if (rtv.handle == 0u) return;
   // The back buffer is cloned to the upgraded format; the effects belong on the clone.
-  auto* info = renodx::utils::resource::GetResourceViewInfo(rtv);
-  if (info != nullptr && info->clone.handle != 0u) rtv = info->clone;
+  renodx::utils::resource::GetResourceViewInfo(rtv, [&rtv](const auto& info) {
+    if (info.clone.handle != 0u) {
+      rtv = info.clone;
+    }
+  });
   auto* data = renodx::utils::data::Get<renodx::utils::swapchain::DeviceData>(cmd_list->get_device());
   if (data == nullptr) return;
-  const std::shared_lock lock(data->mutex);
-  for (auto* runtime : data->effect_runtimes) {
+  // Not under the lock: render_effects runs ReShade's effect events.
+  std::vector<reshade::api::effect_runtime*> runtimes;
+  {
+    const std::shared_lock lock(data->mutex);
+    runtimes.assign(data->effect_runtimes.begin(), data->effect_runtimes.end());
+  }
+  for (auto* runtime : runtimes) {
     runtime->render_effects(cmd_list, rtv, rtv);
   }
 }
@@ -728,7 +738,7 @@ renodx::utils::settings::Settings settings = {
         .min = 8.f,
         .max = 1024.f,
         .format = "%.0f m",
-        .is_enabled = []() { return shader_injection.custom_sky_occlusion > 0.f; },
+        .is_enabled = &sky_occlusion::Enabled,
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
@@ -737,7 +747,7 @@ renodx::utils::settings::Settings settings = {
         .section = "Ambient Occlusion",
         .tooltip = "Writes the extent of the game's sun shadow cascades to reshade.log (with Sky Occlusion on, at the\n"
                    "next frame with sun shadows). The last cascade shows how far Sky Occlusion Range is useful.",
-        .is_enabled = []() { return shader_injection.custom_sky_occlusion > 0.f; },
+        .is_enabled = &sky_occlusion::Enabled,
         .on_change = []() { sky_occlusion::state.log_requested = true; },
         .is_visible = &IsAdvancedMode,
     },
@@ -1026,6 +1036,30 @@ void OnDestroyDevice(reshade::api::device* device) {
   device->destroy_private_data<DeviceData>();
 }
 
+void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
+  auto* device = swapchain->get_device();
+  auto* data = device->get_private_data<DeviceData>();
+  if (data == nullptr) return;
+
+  for (const auto& rtv : data->swapchain_rtvs) {
+    device->destroy_resource_view(rtv);
+  }
+  data->swapchain_rtvs.clear();
+
+  if (data->final_texture_sampler.handle != 0u) {
+    device->destroy_sampler(data->final_texture_sampler);
+  }
+  if (data->final_texture_view.handle != 0u) {
+    device->destroy_resource_view(data->final_texture_view);
+  }
+  if (data->final_texture.handle != 0u) {
+    device->destroy_resource(data->final_texture);
+  }
+  data->final_texture_sampler = {0u};
+  data->final_texture_view = {0u};
+  data->final_texture = {0u};
+}
+
 void OnInitSwapchain(reshade::api::swapchain* swapchain, bool resize) {
   auto* device = swapchain->get_device();
   auto* data = device->get_private_data<DeviceData>();
@@ -1058,25 +1092,10 @@ void OnInitSwapchain(reshade::api::swapchain* swapchain, bool resize) {
   if (!ok) {
     // OnPresent skips the final pass without render targets.
     reshade::log::message(reshade::log::level::error, "ffxiv: failed to create the final pass resources");
-    for (auto rtv : data->swapchain_rtvs) device->destroy_resource_view(rtv);
-    data->swapchain_rtvs.clear();
+    OnDestroySwapchain(swapchain, resize);
   }
 }
 
-void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
-  auto* device = swapchain->get_device();
-  auto* data = device->get_private_data<DeviceData>();
-  if (data == nullptr) return;
-
-  for (const auto& rtv : data->swapchain_rtvs) {
-    device->destroy_resource_view(rtv);
-  }
-  data->swapchain_rtvs.clear();
-
-  device->destroy_sampler(data->final_texture_sampler);
-  device->destroy_resource_view(data->final_texture_view);
-  device->destroy_resource(data->final_texture);
-}
 
 // Windows HDR on/off can change at any time (Win+Alt+B): checked about every 2 seconds.
 // With HDR off, SDR white is scRGB 1.0 = 80 nits, so all three brightness values are 80.

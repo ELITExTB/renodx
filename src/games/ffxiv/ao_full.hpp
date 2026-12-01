@@ -89,6 +89,9 @@ struct State {
   reshade::api::resource_view sky_occlusion = {0u};
   bool spatial_ready = false;
   bool result_ready = false;
+  // result[current ^ 1] holds the previous frame's result: false after (re)creation and after any
+  // frame without the temporal pass (AO off, loading), so stale or undefined history isn't blended in.
+  bool history_valid = false;
   // The game's AO temporal pass ran: the next 0x18A005E9 belongs to the scene with the AO. The
   // character preview (character window) draws 0x18A005E9 too, without the AO chain and earlier
   // in the frame: capturing that one put the preview's depth under the world's AO.
@@ -212,6 +215,7 @@ inline void DestroyTextures(reshade::api::device* device) {
   state.height = 0u;
   state.spatial_ready = false;
   state.result_ready = false;
+  state.history_valid = false;
 }
 
 inline bool EnsureTextures(reshade::api::device* device, uint32_t width, uint32_t height) {
@@ -475,7 +479,8 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
 
   const auto saved_uavs = SaveUavs(cmd_list);
   const uint32_t history = state.current ^ 1u;
-  PushSrvs(cmd_list, 22, {state.ao_a.srv, state.sky_occlusion, state.result[history].srv});
+  PushSrvs(cmd_list, 22, {state.ao_a.srv, state.sky_occlusion,
+                          state.history_valid ? state.result[history].srv : reshade::api::resource_view{0u}});
   PushUavs(cmd_list, 0, {state.result[state.current].uav});
   Dispatch(cmd_list, state.temporal);
   PushSrvs(cmd_list, 22, {{0u}, {0u}, {0u}});
@@ -531,6 +536,7 @@ inline void OnPushDescriptors(reshade::api::command_list* cmd_list, reshade::api
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
   if (state.result_ready) state.current ^= 1u;
+  state.history_valid = state.result_ready;
   state.result_ready = false;
   state.spatial_ready = false;
   state.capture_armed = false;

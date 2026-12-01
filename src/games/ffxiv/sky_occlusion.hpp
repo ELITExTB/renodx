@@ -53,6 +53,10 @@ inline constexpr uint32_t kMaxCascades = 8u;       // SKY_MAX_CASCADES
 inline constexpr uint32_t kSkyDataSize = 8u + (4u * kMaxCascades);  // float4, see sky_occlusion_common.hlsli
 inline constexpr uint32_t kCascadeCameraBytes = 1024u;  // 64 registers per cascade in the copy
 inline constexpr uint32_t kCameraCopyBytes = 944u;      // g_CameraParameter (shader reflection)
+// m_MainViewToProjectionMatrix rows c22-c24 (MAIN_VIEW_TO_PROJECTION in sky_occlusion_build): zeroed
+// for cascades not captured this frame, so the build pass writes no matrix for them.
+inline constexpr uint32_t kCameraProjectionOffset = 22u * 16u;
+inline constexpr uint32_t kCameraProjectionBytes = 3u * 16u;
 inline constexpr std::string_view kCameraParameterName = "g_CameraParameter";
 
 struct State {
@@ -69,7 +73,10 @@ struct State {
   reshade::api::resource_view sky_data_uav = {0u};
 
   reshade::api::resource sky_data_readback = {0u};  // cascade extents, logged on request
+  reshade::api::resource zero_rows = {0u};          // kCameraProjectionBytes of zeros
 
+
+  // Created while the sky occlusion is enabled (OnPresent), about 43 MB together.
   ao_full::Pyramid near_map;  // r32_uint, EncodeSkyHeight
   ao_full::Pyramid far_map;
   ao_full::Texture result;    // half resolution
@@ -103,7 +110,9 @@ inline bool Enabled() {
 // Resources
 
 inline void ForgetAtlas(reshade::api::device* device) {
-  if (state.atlas_srv.handle != 0u) device->destroy_resource_view(state.atlas_srv);
+  if (state.atlas_srv.handle != 0u) {
+    device->destroy_resource_view(state.atlas_srv);
+  }
   state.atlas_srv = {0u};
   state.atlas = {0u};
 }
@@ -138,24 +147,38 @@ inline void OnInitDevice(reshade::api::device* device) {
       reshade::api::resource_desc(kSkyDataSize * 16u, reshade::api::memory_heap::gpu_to_cpu,
                                   reshade::api::resource_usage::copy_dest),
       nullptr, reshade::api::resource_usage::copy_dest, &state.sky_data_readback);
-  ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.near_map);
-  ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.far_map);
+  uint8_t zeros[kCameraProjectionBytes] = {};
+  const reshade::api::subresource_data zero_data = {.data = zeros};
+  device->create_resource(
+      reshade::api::resource_desc(kCameraProjectionBytes, reshade::api::memory_heap::gpu_only,
+                                  reshade::api::resource_usage::copy_source),
+      &zero_data, reshade::api::resource_usage::copy_source, &state.zero_rows);
+}
+
+inline void DestroyHeightMaps(reshade::api::device* device) {
+  ao_full::DestroyPyramid(device, state.near_map);
+  ao_full::DestroyPyramid(device, state.far_map);
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (device->get_api() != reshade::api::device_api::d3d11) return;
   ForgetAtlas(device);
-  ao_full::DestroyPyramid(device, state.near_map);
-  ao_full::DestroyPyramid(device, state.far_map);
+  DestroyHeightMaps(device);
   ao_full::DestroyTexture(device, state.result);
   for (auto view : {state.cascade_cameras_srv, state.sky_data_srv, state.sky_data_uav}) {
-    if (view.handle != 0u) device->destroy_resource_view(view);
+    if (view.handle != 0u) {
+      device->destroy_resource_view(view);
+    }
   }
-  for (auto resource : {state.cascade_cameras, state.sky_data, state.sky_data_readback}) {
-    if (resource.handle != 0u) device->destroy_resource(resource);
+  for (auto resource : {state.cascade_cameras, state.sky_data, state.sky_data_readback, state.zero_rows}) {
+    if (resource.handle != 0u) {
+      device->destroy_resource(resource);
+    }
   }
   for (auto pipeline : {state.build, state.scatter, state.downsample, state.sky}) {
-    if (pipeline.handle != 0u) device->destroy_pipeline(pipeline);
+    if (pipeline.handle != 0u) {
+      device->destroy_pipeline(pipeline);
+    }
   }
   state = {};
 }
@@ -163,7 +186,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 inline bool ResourcesReady() {
   return state.build.handle != 0u && state.scatter.handle != 0u && state.downsample.handle != 0u
          && state.sky.handle != 0u && state.cascade_cameras_srv.handle != 0u
-         && state.sky_data_srv.handle != 0u && state.sky_data_uav.handle != 0u
+         && state.sky_data_srv.handle != 0u && state.sky_data_uav.handle != 0u && state.zero_rows.handle != 0u
          && state.near_map.resource.handle != 0u && state.far_map.resource.handle != 0u
          && ao_full::state.constants_layout.handle != 0u;
 }
@@ -179,7 +202,9 @@ inline void OnInitPipeline(reshade::api::device* device, reshade::api::pipeline_
     const size_t size = desc->code_size;
     auto read = [&](size_t offset) {
       uint32_t value = 0u;
-      if (offset + sizeof(value) <= size) std::memcpy(&value, code + offset, sizeof(value));
+      if (offset + sizeof(value) <= size) {
+        std::memcpy(&value, code + offset, sizeof(value));
+      }
       return value;
     };
     // Container: "DXBC", 16 byte checksum, version, total size, chunk count, chunk offsets.
@@ -217,11 +242,13 @@ inline void OnDestroyPipeline(reshade::api::device*, reshade::api::pipeline pipe
 // Shadow pass: cascade cameras
 
 // The cascade atlas is the depth target that is a vertical strip of square cascades.
-inline void OnBindRenderTargets(reshade::api::command_list* cmd_list, uint32_t, const reshade::api::resource_view*,
+inline void OnBindRenderTargets(reshade::api::command_list* cmd_list, uint32_t count, const reshade::api::resource_view* rtvs,
                                 reshade::api::resource_view dsv) {
   state.bound_atlas = {0u};
   state.cascade = kMaxCascades;
   if (!Enabled() || dsv.handle == 0u) return;
+  // The sun shadow pass is depth only.
+  if (std::any_of(rtvs, rtvs + count, [](const reshade::api::resource_view& rtv) { return rtv.handle != 0u; })) return;
   auto* device = cmd_list->get_device();
   auto resource = device->get_resource_from_view(dsv);
   if (resource.handle == 0u) return;
@@ -240,7 +267,8 @@ inline void OnBindViewports(reshade::api::command_list*, uint32_t first, uint32_
   if (state.bound_atlas.handle == 0u || first != 0u || count == 0u) return;
   const auto& viewport = viewports[0];
   const auto width = static_cast<float>(state.atlas_width);
-  if (viewport.width != width || viewport.height != width) return;
+  if (viewport.width != width || viewport.height != width || viewport.y < 0.f) return;
+  // The game's viewports carry a half pixel offset (y = 0.5, 2048.5, ...).
   state.cascade = std::min(static_cast<uint32_t>(viewport.y / width), kMaxCascades);
 }
 
@@ -253,9 +281,13 @@ inline void OnCascadeDraw(reshade::api::command_list* cmd_list) {
   ID3D11VertexShader* vertex_shader = nullptr;
   context->VSGetShader(&vertex_shader, nullptr, nullptr);
   uint32_t camera_slot = D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT;
-  camera_slots.if_contains(reinterpret_cast<uintptr_t>(vertex_shader),
-                           [&](const auto& entry) { camera_slot = entry.second; });
-  if (vertex_shader != nullptr) vertex_shader->Release();
+  camera_slots.if_contains(reinterpret_cast<uintptr_t>(vertex_shader), [&](const auto& entry) {
+    const auto& [shader, slot] = entry;
+    camera_slot = slot;
+  });
+  if (vertex_shader != nullptr) {
+    vertex_shader->Release();
+  }
   if (camera_slot >= D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT) return;
 
   ID3D11Buffer* camera_buffer = nullptr;
@@ -269,7 +301,9 @@ inline void OnCascadeDraw(reshade::api::command_list* cmd_list) {
                                 + ", " + std::to_string(camera_desc.ByteWidth) + " bytes";
     reshade::log::message(reshade::log::level::info, message.c_str());
   }
-  if (camera_desc.ByteWidth >= kCameraCopyBytes) {
+  // One atlas per frame: cascades of another vertical strip target don't mix with the sun's.
+  const bool other_atlas = state.captured_cascades != 0u && state.atlas.handle != state.bound_atlas.handle;
+  if (camera_desc.ByteWidth >= kCameraCopyBytes && !other_atlas) {
     cmd_list->copy_buffer_region(reshade::api::resource{reinterpret_cast<uintptr_t>(camera_buffer)}, 0u,
                                  state.cascade_cameras, state.cascade * kCascadeCameraBytes, kCameraCopyBytes);
     state.captured_cascades |= 1u << state.cascade;
@@ -303,7 +337,8 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   auto* device = cmd_list->get_device();
 
   if (state.atlas_srv.handle == 0u) {
-    // The atlas' depth format, typeless, read as its depth channel.
+    // The atlas' depth format, typeless, read as its depth channel. The default typed format of
+    // r16_typeless is r16_float; r24_g8 and r32_g8 already map to their depth channel.
     const auto atlas_format = device->get_resource_desc(state.atlas).texture.format;
     const auto view_format = (atlas_format == reshade::api::format::r16_typeless
                                   ? reshade::api::format::r16_unorm
@@ -319,7 +354,9 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   const uint32_t height = (ao_full::state.height + 1u) / 2u;
   if (state.result.resource.handle != 0u) {
     auto desc = device->get_resource_desc(state.result.resource);
-    if (desc.texture.width != width || desc.texture.height != height) ao_full::DestroyTexture(device, state.result);
+    if (desc.texture.width != width || desc.texture.height != height) {
+      ao_full::DestroyTexture(device, state.result);
+    }
   }
   if (state.result.resource.handle == 0u
       && !ao_full::CreateTexture(device, width, height, reshade::api::format::r8_unorm, state.result)) {
@@ -329,7 +366,14 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 
   const auto saved_uavs = ao_full::SaveUavs(cmd_list);
 
-  // Matrices (main camera at b0, cascade cameras at t21).
+  // Matrices (main camera at b0, cascade cameras at t21); cascades not captured this frame get
+  // zero rows (stale cameras of earlier frames would scatter misplaced casters).
+  for (uint32_t cascade = 0; cascade < kMaxCascades; ++cascade) {
+    if ((state.captured_cascades & (1u << cascade)) == 0u) {
+      cmd_list->copy_buffer_region(state.zero_rows, 0u, state.cascade_cameras,
+                                   (cascade * kCascadeCameraBytes) + kCameraProjectionOffset, kCameraProjectionBytes);
+    }
+  }
   ao_full::PushSrvs(cmd_list, 21, {state.cascade_cameras_srv});
   ao_full::PushUavs(cmd_list, 0, {state.sky_data_uav});
   ao_full::Dispatch(cmd_list, state.build, kMaxCascades, 1u, 8u);
@@ -374,11 +418,23 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 
 inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
+  auto* device = queue->get_device();
+  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  // The height maps exist only while the feature is on.
+  if (Enabled() && state.near_map.resource.handle == 0u) {
+    if (!ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.near_map)
+        || !ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.far_map)) {
+      DestroyHeightMaps(device);
+    }
+  } else if (!Enabled() && state.near_map.resource.handle != 0u) {
+    DestroyHeightMaps(device);
+    ao_full::DestroyTexture(device, state.result);
+  }
+
   // Cascade extents in sky space (meters around the camera): a clip unit is half the cascade's
   // width; its center is clip (0, 0).
   if (state.readback_frames != 0u && ++state.readback_frames > kReadbackFrames) {
     state.readback_frames = 0u;
-    auto* device = queue->get_device();
     void* mapped = nullptr;
     if (device->map_buffer_region(state.sky_data_readback, 0u, UINT64_MAX, reshade::api::map_access::read_only, &mapped)
         && mapped != nullptr) {
@@ -403,8 +459,13 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
 
 inline void OnDestroyResource(reshade::api::device* device, reshade::api::resource resource) {
   if (resource.handle == 0u) return;
-  if (resource.handle == state.atlas.handle) ForgetAtlas(device);
-  if (resource.handle == state.bound_atlas.handle) state.bound_atlas = {0u};
+  if (resource.handle == state.atlas.handle) {
+    ForgetAtlas(device);
+  }
+  if (resource.handle == state.bound_atlas.handle) {
+    state.bound_atlas = {0u};
+    state.cascade = kMaxCascades;
+  }
 }
 
 inline void Use(DWORD fdw_reason, ShaderInjectData* data) {

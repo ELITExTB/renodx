@@ -36,12 +36,15 @@ HEADER = GAME_DIR / "point_lights.hpp"
 
 SUN_MARKERS = re.compile(r"g_CloudShadowSampler|g_DirectionalShadowParameter|g_UnderWaterParam|g_FakeSpecularParam")
 DIRECTIONAL = re.compile(r"saturate\(dot\([^)]*-g_LightParam\.m_Direction")
+# The sun's N.L: +m_Direction (local directional lights use -m_Direction, point/spot lights m_Position).
+SUN_DIRECTION = re.compile(r"saturate\(dot\([^)]*[^-]g_LightParam\.m_Direction")
 
 
 def IsShadowlessSun(src: str) -> bool:
-  """Sun variants without the directional shadow map (fake specular or underwater, no cloud/directional
-  shadow)."""
-  return ("g_LightParam" in src and ("g_FakeSpecularParam" in src or "g_UnderWaterParam" in src)
+  """Sun variants without the directional shadow map (no cloud/directional shadow): with fake specular
+  lights, underwater, or plain (the sun's +m_Direction N.L and no light position)."""
+  plain = SUN_DIRECTION.search(src) is not None and "g_LightParam.m_Position" not in src
+  return ("g_LightParam" in src and ("g_FakeSpecularParam" in src or "g_UnderWaterParam" in src or plain)
           and "SV_TARGET1" in src
           and "g_CloudShadowSampler" not in src and "g_DirectionalShadowParameter" not in src
           and re.search(r"\bg_SamplerGBuffer1[._]T\b", src) is not None)
@@ -196,6 +199,8 @@ def main() -> int:
       continue
     if sun:
       slot = re.search(r"g_SamplerGBuffer1_T\s*:\s*register\(t(\d+)\)", FixDecompile(src)).group(1)
+      if slot not in ("3", "5"):  # addon.cpp instantiates OnSunLightDraw<3u> / <5u> only
+        raise SystemExit(f"{crc}: G-buffer 1 at t{slot}, add OnSunLightDraw<{slot}u> to addon.cpp")
       # Without m_DiffuseColor the variant only draws the fake specular lights (no sun light, o0 = 0):
       # nothing to wrap, only its G-buffers are captured for the point lights.
       wrapped = "m_DiffuseColor.xyz" in src.split("void main")[1]
@@ -207,9 +212,11 @@ def main() -> int:
       hashes.append(crc)
 
   removed = 0
-  current = set(hashes) | {crc for crc, _, wrapped in suns if wrapped}
+  # By file name: a variant that moved between Light_ and Sun_ leaves its old file behind otherwise.
+  current = ({f"Light_{crc}.ps_5_0.hlsl" for crc in hashes}
+             | {f"Sun_{crc}.ps_5_0.hlsl" for crc, _, wrapped in suns if wrapped})
   for old in OUT_DIR.glob("*_0x*.ps_5_0.hlsl"):
-    if old.name.split("_")[1].split(".")[0] not in current:
+    if old.name not in current:
       old.unlink()
       removed += 1
 

@@ -55,7 +55,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float3 pixel = mul(LoadSkyMatrix(g_SkyData, SKY_DATA_MAIN_VIEW), main_view).xyz;
   const float4 near_map = g_SkyData[SKY_DATA_NEAR_MAP];
   const float4 far_map = g_SkyData[SKY_DATA_FAR_MAP];
-  if (!InsideSkyMap(SkyMapUv(pixel.xy, far_map)) || pixel.z >= 1.f) {
+  const float2 pixel_far_uv = SkyMapUv(pixel.xy, far_map);
+  if (!InsideSkyMap(pixel_far_uv) || pixel.z >= 1.f) {
     u_sky[vThreadID.xy] = 1.f;
     return;
   }
@@ -97,5 +98,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   }
   visibility /= SKY_DIRECTIONS;
 
-  u_sky[vThreadID.xy] = lerp(1.f, visibility, saturate(CUSTOM_SKY_OCCLUSION));
+  // Fades out over the outer 15% of the far map: no hard square edge in the distance (the search
+  // there also runs out of the map).
+  const float2 edge = abs(pixel_far_uv * 2.f - 1.f);
+  const float fade = saturate((1.f - max(edge.x, edge.y)) / 0.15f);
+  u_sky[vThreadID.xy] = lerp(1.f, visibility, saturate(CUSTOM_SKY_OCCLUSION) * fade);
 }

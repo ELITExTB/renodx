@@ -25,6 +25,22 @@ Rename `## Unreleased` to the version before tagging.
 - Underwater sun light without shadow map and without fake specular lights (`0x7236DD8D`) wasn't
   replaced: no diffuse BRDF and no contact shadows there. The point light generator only looked for
   shadowless suns with fake specular lights.
+- A plain sun without shadow map (`0x7C37C5A0`, no fake specular lights, not underwater) was wrapped
+  as a point light: BRDF and contact shadows used a light position it doesn't have, and the point
+  lights after it didn't get the G-buffers for their BRDF. It is a sun variant now.
+- Sky occlusion: a cascade without casters in a frame reused an older frame's camera (misplaced
+  casters in the height maps, bogus lines in "Log Shadow Cascades"). Only the sun's depth-only
+  atlas is read, one per frame.
+- Sky occlusion: below 120 m range, distant pixels lost their sky occlusion; at the edge of the far
+  height map it ended in a hard square, now it fades out.
+- Sky occlusion: its height maps (about 43 MB of VRAM) are only allocated while it is enabled.
+- Full res AO: after switching it on, a resize or a loading screen the temporal pass could blend in
+  stale or undefined history for a few frames.
+- ReShade Before UI: only runs on the back buffer, and no longer holds RenoDX's lock while ReShade
+  renders.
+- Final pass resources: a failed (re)creation could leave destroyed handles behind.
+- Sky Occlusion Range and Log Shadow Cascades are greyed out while the AO mode can't run sky
+  occlusion.
 
 ## 1.3.0
 

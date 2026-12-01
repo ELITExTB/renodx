@@ -161,6 +161,33 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
 3. `python generate_point_lights.py <decompiled folder> <translated folder>`
 4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
 
+### Code review by Gemini (Dec 2026), verified against the code
+Fixed: the sun `0x7C37C5A0` (no fake specular, not underwater, +m_Direction, never reads
+m_Position) was a point light; the generator now classifies plain shadowless suns by that and
+removes stale files by name. Stale cascade cameras (rows c22-c24 zeroed for uncaptured cascades),
+depth-only atlas, one atlas per frame, negative viewport y; far map at least the near map plus an
+edge fade; height maps allocated in OnPresent while enabled; AO history_valid (unbound t24 when
+not valid); edge pack NaN at center_z 0; ReShade-before-UI back buffer check, runtime list copied
+out of the lock, callback GetResourceViewInfo; swapchain cleanup guarded and reused on failure;
+sincos register aliasing in asm_to_hlsl.py; generator stops on an unknown G-buffer 1 slot.
+Rejected, with reason:
+- "r24g8/r32g8 atlases map to depth-stencil formats": `format_to_default_typed` already maps
+  r24_g8 -> r24_unorm_x8_uint and r32_g8 -> r32_float_x8_uint; only r16 needs the special case.
+- "require viewport.x == 0 and y a multiple of the width": the game's viewports carry a half pixel
+  offset (0.5, 2048.5, ...), that would disable the feature.
+- "row 3 of the cascade matrix must be (0,0,0,1)": unverified in game, risk of losing the feature.
+- Scatter lane utilization: doubling the shadow resolution cost no fps, the horizon search dominates.
+- Sky occlusion loaded 9x in the temporal neighborhood: needed for the variance clamp, cached.
+- Parenthesizing negations in asm_to_hlsl.py: the generator's direction regexes rely on
+  `-g_LightParam.m_Direction`; the change turned 108 point lights into suns.
+Open, not changed:
+- destroy_resource on loader threads racing the render thread (ao_full game_outputs, sky atlas):
+  not observed; a lock in OnPushDescriptors (about 60k calls per frame) costs more than it saves.
+- Wrapped suns with fake specular scale o1 (incl. the rim lights) by the sun contact shadows.
+- Ideas: normal-aware sky occlusion, depth-aware upsample of the half res result, fewer jittered
+  directions per frame (temporal accumulation).
+- Question: is the vignette composite `0x712EB335` still drawn with the game's vignette option off?
+
 ## Open list
 
 - **Render ReShade before UI** (tester request, replaces Gaolbreak/REST for that purpose): in and

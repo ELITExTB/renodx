@@ -22,7 +22,7 @@ Texture2D<float4> g_SamplerDepthT : register(t3);
 Texture2D<float4> g_PrvDepthBufferT : register(t4);
 Texture2D<float> g_CurrentAOT : register(t22);       // mod: full res denoised AO
 Texture2D<float> g_SkyOcclusionT : register(t23);    // mod: half res sky occlusion, or unbound (sky_occlusion.hpp)
-Texture2D<float4> g_HistoryT : register(t24);        // mod: previous full res result
+Texture2D<float4> g_HistoryT : register(t24);        // mod: previous full res result (unbound: none)
 RWTexture2D<float4> u_result : register(u0);         // mod: full res result (x = AO, w = 0)
 
 static uint2 g_size;
@@ -59,7 +59,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   float result;
   float history_weight;
-  if (valid * inside * motion_weight > 0.f) {
+  uint2 history_size;
+  g_HistoryT.GetDimensions(history_size.x, history_size.y);  // 0 when unbound
+  if (history_size.x != 0u && valid * inside * motion_weight > 0.f) {
     // Own full res history, exactly the texture size (no uv scale).
     float2 history = g_HistoryT.SampleLevel(g_HistoryS_s, prev_uv, 0).xz;
 

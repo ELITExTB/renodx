@@ -420,8 +420,7 @@ class Translator:
     accessors = [part[1] for part in parts]
     if len(paths) == 1 and None not in paths and len(bases) == 1 and all(accessors):
       (path,), (base,) = paths, bases
-      joined = "".join(accessors) if accessors[0].startswith("_") else "".join(accessors)
-      return self.Convert(f"{path}.{joined}", {"float": "f", "int": "i", "uint": "u"}[base], kind)
+      return self.Convert(f"{path}.{''.join(accessors)}", {"float": "f", "int": "i", "uint": "u"}[base], kind)
     singles = []
     for path, accessor, base in parts:
       if path is None:
@@ -628,8 +627,10 @@ class Translator:
     elif base_name == "itof":
       self.Write(dest, f"({VectorType('float', count)})({Src(1, 'i')})", "f")
     elif base_name == "sincos":
-      # sincos dst_sin, dst_cos, src
-      for which, function in ((operands[0], "sin"), (operands[1], "cos")):
+      # sincos dst_sin, dst_cos, src. An output that overwrites the source register goes last.
+      outputs = [(operands[0], "sin"), (operands[1], "cos")]
+      outputs.sort(key=lambda output: (output[0].kind, output[0].number) == (operands[2].kind, operands[2].number))
+      for which, function in outputs:
         if which.kind == "null":
           continue
         source = self.Read(operands[2], self.Components(operands[2], which.swizzle), "f")

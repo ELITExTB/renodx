@@ -75,7 +75,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     float2 slopes = 0.5f * float2(edges.y - edges.x, edges.w - edges.z);
     float4 adjusted = edges + float4(slopes.x, -slopes.x, slopes.y, -slopes.y);
     edges = min(abs(edges), abs(adjusted));
-    u_edges[pixel] = PackEdges(saturate(1.25f - edges / (center_z * 0.011f)));
+    u_edges[pixel] = center_z > 0.f ? PackEdges(saturate(1.25f - edges / (center_z * 0.011f))) : 1.f;
   }
 
   if (center_z <= 0.f) {

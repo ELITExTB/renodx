@@ -25,9 +25,10 @@ static const uint SKY_DATA_FAR_MAP = 5u;
 static const uint SKY_DATA_PARAMS = 6u;
 static const uint SKY_DATA_CASCADES = 8u;
 
-// The far map covers the search range plus a margin around the camera.
+// The far map covers the search range plus a margin around the camera, and at least the near map
+// (it decides which pixels get sky occlusion at all).
 float SkyFarHalfExtent() {
-  return CUSTOM_SKY_OCCLUSION_RANGE + 8.f;
+  return max(SKY_NEAR_HALF_EXTENT, CUSTOM_SKY_OCCLUSION_RANGE + 8.f);
 }
 
 // Height covered above and below the camera, in meters: at least 100, and as much as the search
