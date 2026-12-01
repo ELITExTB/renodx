@@ -271,10 +271,14 @@ Open, not changed:
   between `reshade_before_ui_decode` and `_encode` (fullscreen RenderPass with state restore,
   reading a scratch copy of the back buffer clone; scRGB or PQ BT.2020 by
   RENODX_SWAP_CHAIN_OUTPUT_PRESET). If the decode pass fails, ReShade renders at present.
-  The effects render on a texture in the swap chain back buffer's format (`effects_target`), not on
-  the FP16 clone: for any other target format ReShade compiles an effect permutation with that
-  format's color space, and effects whose uniforms/techniques depend on BUFFER_COLOR_SPACE (Lilium)
-  fail ("effect permutation defines different uniform variables"). Seen with HDR10 output.
+  The effects must render on the swap chain's current back buffer: ReShade's `render_effects` uses
+  the default permutation only for that resource (runtime.cpp: any other target, even in the same
+  format, gets a permutation with color space `unknown`), and effects whose uniforms/techniques
+  depend on BUFFER_COLOR_SPACE (Lilium) fail there ("effect permutation defines different uniform
+  variables"). scRGB: the game draws into the back buffer itself; HDR10: into an FP16 clone, the
+  real back buffer (r10g10b10a2) is only written by the proxy at present. So: game image -> scratch
+  -> decode into the back buffer -> effects -> back buffer -> effects_copy -> encode into the game
+  image (scratch doubles as effects_copy when the formats match).
 - **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the

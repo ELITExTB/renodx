@@ -8,8 +8,8 @@ Before a release, `## Unreleased` is renamed to the version.
 ### Fixed
 - **ReShade Before UI** with HDR10 output: effects whose settings depend on the color space (e.g.
   Lilium's HDR shaders) failed to compile ("effect permutation defines different uniform
-  variables"), and the others got the image in the wrong encoding. The effects now render on a
-  texture in the swap chain's own format, the same as at the end of the frame.
+  variables"), and the others got the image in the wrong encoding. The effects now render on the
+  swap chain's back buffer, the same as at the end of the frame.
 
 ## 1.5.1
 
