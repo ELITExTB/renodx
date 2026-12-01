@@ -13,6 +13,8 @@ Rename `## Unreleased
   both share one result (nothing counted twice), low horizons count down to the horizontal, and the
   AO's denoisers smooth the sky occlusion too. Only the sky above the horizontal is occluded (below
   it the game's ambient is ground bounce). GT-VBAO keeps the previous sky occlusion.
+- **Slope Compensation** (CORTAO) defaults to 1.0 (off) instead of 3.0: at 3.0 distant foliage turned
+  almost black and walls below ledges much too dark; 1.0 is close to GT-VBAO.
 
 ### Added
 - **Sky Occlusion Quality** (Advanced): Performance searches less per frame (GT-VBAO: 4 directions

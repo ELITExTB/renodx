@@ -203,6 +203,10 @@ Design reviewed by Gemini (one round), all points checked against the code befor
 - Verified in game (Dec 2026, 7900 XTX, 3440x1440, range 1024 m): builds with fxc, looks right
   (gullies and the mountain flanks get the sky occlusion, flat sand stays open, no halos at the
   characters), clean log. Cost about the same as the multiplied version, maybe 2-5 fps less.
+- Slope Compensation default 3.0 -> 1.0 (Tom's screenshots, sky occlusion ruled out): the enlarged
+  discs of surfaces seen at a grazing angle (alpha tested foliage with scattered normals, ledge tops
+  and ground in front of a wall) closed all 16 rays: distant bushes black, a wall below a coping
+  ledge black. 1.0 is close to GT-VBAO.
 
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer

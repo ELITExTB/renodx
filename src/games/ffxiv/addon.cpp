@@ -728,11 +728,12 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "AOSlopeCompensation",
         .binding = &shader_injection.custom_ao_slope_compensation,
-        .default_value = 3.f,
+        .default_value = 1.f,
         .label = "Slope Compensation",
         .section = "Ambient Occlusion",
         .tooltip = "CORTAO: how much surfaces seen at a steep angle are enlarged to keep their occlusion.\n"
-                   "Lower: fades out sooner on slopes (less popping and blotches). Higher: more view independent. 1 = off.",
+                   "Lower: fades out sooner on slopes (less popping and blotches). Higher: more view independent,\n"
+                   "but foliage and walls below ledges get much too dark. 1 = off.",
         .min = 1.f,
         .max = 8.f,
         .format = "%.1f",
