@@ -1598,6 +1598,7 @@ inline const SunShader kSuns[] = {
     {0x4691F92C, __0x4691F92C, 5u},
     {0x5A3230E2, {}, 3u},
     {0x6788FAA1, __0x6788FAA1, 5u},
+    {0x7236DD8D, __0x7236DD8D, 5u},
     {0x9D4CD4D1, {}, 3u},
     {0xCCE32A46, {}, 3u},
     {0xE1C25359, {}, 3u},

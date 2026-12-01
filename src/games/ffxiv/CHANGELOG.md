@@ -19,6 +19,9 @@ Rename `## Unreleased` to the version before tagging.
 ### Fixed
 - AO Debug View showed nothing in areas where the game skips its color grading pass (housing, gpose,
   some open world zones). It is now drawn in the tone map pass, which always runs.
+- Underwater sun light without shadow map and without fake specular lights (`0x7236DD8D`) wasn't
+  replaced: no diffuse BRDF and no contact shadows there. The point light generator only looked for
+  shadowless suns with fake specular lights.
 
 ## 1.3.0
 

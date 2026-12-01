@@ -39,8 +39,10 @@ DIRECTIONAL = re.compile(r"saturate\(dot\([^)]*-g_LightParam\.m_Direction")
 
 
 def IsShadowlessSun(src: str) -> bool:
-  """Sun variants without the directional shadow map (fake specular, no cloud/directional shadow)."""
-  return ("g_LightParam" in src and "g_FakeSpecularParam" in src and "SV_TARGET1" in src
+  """Sun variants without the directional shadow map (fake specular or underwater, no cloud/directional
+  shadow)."""
+  return ("g_LightParam" in src and ("g_FakeSpecularParam" in src or "g_UnderWaterParam" in src)
+          and "SV_TARGET1" in src
           and "g_CloudShadowSampler" not in src and "g_DirectionalShadowParameter" not in src
           and re.search(r"\bg_SamplerGBuffer1[._]T\b", src) is not None)
 

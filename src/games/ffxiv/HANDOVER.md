@@ -138,9 +138,16 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
     `LightMain()`, `main()` scales by `PointLightBrdfScale` and the contact shadows. Replaced only
     while a BRDF other than Lambert or point light contact shadows are on (`OnPointLightReplace`).
     Material G-buffers are captured at the sun draw and pushed to t20/t21.
-  - `Sun_*.hlsl`: 6 sun variants without the directional shadow map, always replaced.
+  - `Sun_*.hlsl`: 7 sun variants without the directional shadow map (fake specular or underwater),
+    always replaced.
   - 6 more "sun" variants only draw the fake specular lights (no `m_DiffuseColor`); not replaced,
     they only capture the G-buffers (`kSuns` entries with empty code).
+- Coverage check (Nov 2026 dump, 1710 pixel shaders with `g_LightParam`): every light shader is
+  replaced. The 116 others aren't lights: 104 local light shadow masks (`g_OmniShadowParam`, write
+  o0.x only), 8 sun shadow masks (`g_DirectionalShadowParameter`, `g_SamplerShadow`, o0.x only), 4
+  occlusion volume masks (box/plane clip, `g_SamplerOcclusion` or constant 1). Forward lit shaders
+  (`g_PS_ModelLightParameters`: ambient + 1 directional + 4 point lights in a CB, 264 shaders) light
+  in the material pass without G-buffers; not covered, a different approach.
 - **asm translation** (`scripts/asm_to_hlsl.py`): 3Dmigoto fails on about half of the light
   shaders. This script turns the DevKit's fxc disassembly into HLSL with 3Dmigoto style names
   (raw float4 registers, asint/asuint for integer ops, cbuffer structs from the reflection header).
