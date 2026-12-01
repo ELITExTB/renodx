@@ -3,7 +3,7 @@
 Technical state of the `ffxiv-modernize` branch (fork `ELITExTB/renodx`) for whoever picks the work
 up next, human or AI. Read this, `CHANGELOG.md` and the repo's `AGENTS.md` files first.
 
-State: release 1.4.0 (tag `ffxiv-v1.4.0`, created by hand).
+State: release 1.5.0 (tag `ffxiv-v1.5.0`, created by hand).
 
 ## Workflow
 
@@ -17,6 +17,8 @@ State: release 1.4.0 (tag `ffxiv-v1.4.0`, created by hand).
   order questions. Trace options: "Trace Descriptor Tables" on, the rest off is usually enough.
   The trace shows the game's calls only, not the mod's own compute passes or pushes.
 - **Commits:** `[mod:ffxiv] Summary` titles; the CHANGELOG gets an entry under `## Unreleased`.
+  (Add a `## Unreleased` heading above the last release first if there is none; the heading must
+  be on its own line, the release workflow matches `^## <version>`.)
 - **Releases:** rename `## Unreleased` to the version, push; the release (tag `ffxiv-vX.Y.Z`,
   target `ffxiv-modernize`) is created on GitHub by hand with that section as notes. Tag pushes
   from automation are blocked. The new tag starts `.github/workflows/release-ffxiv.yml`, which

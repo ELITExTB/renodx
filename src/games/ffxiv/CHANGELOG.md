@@ -1,13 +1,14 @@
 # Changelog – RenoDX Final Fantasy XIV (modernize)
 
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
-Rename `## Unreleased
+Before a release, `## Unreleased` is renamed to the version.
+
+## 1.5.0
 
 ### Changed
 - **Sky Occlusion** follows the surface normal: walls, cliffs and pillars are no longer darkened by
   their own building or rock (only the sky in front of a surface counts), and occluders within the
   screen space AO's radius are left to CORTAO / GT-VBAO, so close cover isn't darkened twice.
-
 - **Sky Occlusion with CORTAO** is now part of CORTAO itself instead of a second layer on top: each of
   CORTAO's rays the screen space leaves open is tested against the horizons of the height maps, so
   both share one result (nothing counted twice), low horizons count down to the horizontal, and the
