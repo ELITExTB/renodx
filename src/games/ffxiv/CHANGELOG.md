@@ -6,6 +6,8 @@ Rename `## Unreleased` to the version before tagging.
 ## Unreleased
 
 ### Added
+- **Remove Cutscene Letterbox** (Effects, default off): no black bars at the sides of cutscenes on
+  displays wider than 16:9, without Dalamud (so it also works right after a game patch).
 - **ReShade Before UI** (Effects, default off): renders the ReShade effects onto the game image
   before the UI is drawn, behind the game's upscaling (DLSS) and vignette. Where no game image is
   drawn (loading screens) they run at the end of the frame as before.

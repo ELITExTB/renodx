@@ -22,6 +22,7 @@
 #include "../../utils/platform.hpp"
 #include "../../utils/random.hpp"
 #include "../../utils/settings.hpp"
+#include "../../utils/state.hpp"
 #include "../../utils/swapchain.hpp"
 #include "./shared.h"
 
@@ -221,6 +222,18 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
   for (auto* runtime : runtimes) {
     runtime->render_effects(cmd_list, rtv, rtv);
   }
+}
+
+// Cutscene letterbox on displays wider than 16:9: the game renders the full width, then draws both
+// bars as one indexed draw (2 quads, 12 indices) of its generic sprite shader 0xF902BB07 into the
+// back buffer, right after the scene copy. The shader is used elsewhere too (offscreen, 3 vertices).
+float remove_cutscene_letterbox = 0.f;
+
+bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index_count, uint32_t, uint32_t,
+                            int32_t, uint32_t) {
+  if (remove_cutscene_letterbox == 0.f || index_count != 12u) return false;
+  return renodx::utils::state::GetCurrentShaderHash(cmd_list, reshade::api::pipeline_stage::pixel_shader) == 0xF902BB07u
+         && renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list);
 }
 
 void OnDestroyResource(reshade::api::device* device, reshade::api::resource resource) {
@@ -567,6 +580,16 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.02f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "RemoveCutsceneLetterbox",
+        .binding = &remove_cutscene_letterbox,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Remove Cutscene Letterbox",
+        .section = "Effects",
+        .tooltip = "Removes the black bars at the sides of cutscenes on displays wider than 16:9.\n"
+                   "The shots are framed for 16:9: the sides can show unfinished scenery.",
     },
     new renodx::utils::settings::Setting{
         .key = "RenderReShadeBeforeUI",
@@ -1308,9 +1331,11 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     reshade::register_event<reshade::addon_event::destroy_resource>(OnDestroyResource);
     reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDeviceAoDebug);
+    reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
   } else if (fdw_reason == DLL_PROCESS_DETACH) {
     reshade::unregister_event<reshade::addon_event::destroy_resource>(OnDestroyResource);
     reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDeviceAoDebug);
+    reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
   }
 
   return TRUE;

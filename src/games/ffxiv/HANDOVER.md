@@ -161,6 +161,14 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
 3. `python generate_point_lights.py <decompiled folder> <translated folder>`
 4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
 
+### Cutscene letterbox
+Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
+at full width (`0x6CFFD968`), then both bars are one `draw_indexed(12)` (2 quads) of the generic
+sprite shader `0xF902BB07` (vs `0xFF7197B3`) into the back buffer, before the UI. The same shader
+draws elsewhere offscreen (576x960, `draw(3)`). `OnDrawIndexedLetterbox` skips exactly that draw
+(12 indices, back buffer, pixel shader hash). Not yet verified in game whether the shots look right
+at full width.
+
 ### Code review by Gemini (Dec 2026), verified against the code
 Fixed: the sun `0x7C37C5A0` (no fake specular, not underwater, +m_Direction, never reads
 m_Position) was a point light; the generator now classifies plain shadowless suns by that and
