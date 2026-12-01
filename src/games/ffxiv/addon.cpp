@@ -184,6 +184,28 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   sky_occlusion::OnAoMainPassDrawn(cmd_list);
 }
 
+// ReShade before UI: the effects run behind the last scene draw into the back buffer, the vignette
+// composite (the scene copy before it differs with and without DLSS). In frames without it
+// (loading screens) ReShade renders them at present as usual.
+float render_reshade_before_ui = 0.f;
+
+void OnVignetteCompositeDrawn(reshade::api::command_list* cmd_list) {
+  if (render_reshade_before_ui == 0.f) return;
+  auto* cmd_list_data = renodx::utils::data::Get<renodx::utils::swapchain::CommandListData>(cmd_list);
+  if (cmd_list_data == nullptr || cmd_list_data->current_render_targets.empty()) return;
+  auto rtv = cmd_list_data->current_render_targets[0];
+  if (rtv.handle == 0u) return;
+  // The back buffer is cloned to the upgraded format; the effects belong on the clone.
+  auto* info = renodx::utils::resource::GetResourceViewInfo(rtv);
+  if (info != nullptr && info->clone.handle != 0u) rtv = info->clone;
+  auto* data = renodx::utils::data::Get<renodx::utils::swapchain::DeviceData>(cmd_list->get_device());
+  if (data == nullptr) return;
+  const std::shared_lock lock(data->mutex);
+  for (auto* runtime : data->effect_runtimes) {
+    runtime->render_effects(cmd_list, rtv, rtv);
+  }
+}
+
 void OnDestroyResource(reshade::api::device* device, reshade::api::resource resource) {
   if (resource.handle != 0u && resource.handle == ao_debug.resource.handle) ReleaseAoDebugView(device);
 }
@@ -242,6 +264,8 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
+    // Vignette composite into the back buffer, the last scene draw before the UI
+    {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &OnVignetteCompositeDrawn}},
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
@@ -524,6 +548,16 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.02f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "RenderReShadeBeforeUI",
+        .binding = &render_reshade_before_ui,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "ReShade Before UI",
+        .section = "Effects",
+        .tooltip = "Renders the ReShade effects onto the game image before the UI is drawn.\n"
+                   "Where the game draws no scene (loading screens), they run at the end of the frame as usual.",
     },
     new renodx::utils::settings::Setting{
         .key = "MotionBlur",

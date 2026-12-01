@@ -6,6 +6,9 @@ Rename `## Unreleased` to the version before tagging.
 ## Unreleased
 
 ### Added
+- **ReShade Before UI** (Effects, default off): renders the ReShade effects onto the game image
+  before the UI is drawn, behind the game's upscaling (DLSS) and vignette. Where no game image is
+  drawn (loading screens) they run at the end of the frame as before.
 - **Sky Occlusion** (Ambient Occlusion, default 0 = off): large scale AO. Darkens the
   ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where
   screen space AO can't see the cover (off screen, far away). The game's sun shadow maps are turned

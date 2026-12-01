@@ -163,9 +163,15 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
 
 ## Open list
 
-- **Render ReShade before UI** (tester request, replaces Gaolbreak/REST for that purpose): call
-  the ReShade effects after the last post pass before the first UI draw. Precedent: the Oblivion
-  Remastered and Endfield RenoDX mods. Needs the hook point from a trace.
+- **Render ReShade before UI** (tester request, replaces Gaolbreak/REST for that purpose): in, not
+  yet tested in game. Setting "ReShade Before UI" (Effects), `OnVignetteCompositeDrawn` on
+  `0x712EB335` calls `render_effects` on the back buffer clone (same as the Endfield mod; ReShade
+  then skips its own pass at present). Traces (main menu, character select, outside and housing
+  with DLSS via OptiScaler, both again with DLSS off and TAA): the back buffer always gets exactly
+  this order: scene copy (`0x6CFFD968` with DLSS, `0xB0CE42B9` without; both shaders are also used
+  elsewhere in the frame), then the vignette composite `0x712EB335` (once per frame, after the
+  vignette mask `0xCDC56365`), then the UI (`0xE66DAE4E` and others). DLSS/OptiScaler runs before
+  that (copies to its own resources, cs `0xCFE32FFF`), so the effects see the final full res image.
 - **Fog and cubemap** (ideas from the Endfield mod, MIT): hue preserving fog (find the fog shader),
   specular occlusion for cubemap reflections from the mod's AO (find the composite shader).
 - **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
