@@ -459,6 +459,152 @@ float active_output_mode = 0.f;
 float settings_mode = 0.f;
 bool IsAdvancedMode() { return settings_mode != 0.f; }
 
+// AO sliders each mode keeps for itself (GT-VBAO, CORTAO): one setting per mode on the same slider,
+// shown only while its mode is active. ApplyAoModeSettings copies the active mode's values into the
+// shader data. CORTAO keeps the keys from when the sliders were shared (users' values stay with it),
+// GT-VBAO's keys end in "GTVBAO". Vanilla uses CORTAO's (only the debug view applies there).
+struct AoModeValues {
+  float quality = 0.f;
+  float strength = 0.f;
+  float radius = 0.f;
+  float sky_occlusion = 0.f;
+  float sky_occlusion_range = 0.f;
+  float sky_occlusion_quality = 0.f;
+};
+AoModeValues ao_gtvbao_values;
+AoModeValues ao_cortao_values;
+
+AoModeValues& AoValues(float mode) {
+  if (mode == ao_full::kModeGtvbao) return ao_gtvbao_values;
+  return ao_cortao_values;
+}
+
+void ApplyAoModeSettings() {
+  const auto& values = AoValues(shader_injection.custom_ao_mode);
+  shader_injection.custom_ao_quality = values.quality;
+  shader_injection.custom_ao_strength = values.strength;
+  shader_injection.custom_ao_radius = values.radius;
+  shader_injection.custom_sky_occlusion = values.sky_occlusion;
+  shader_injection.custom_sky_occlusion_range = values.sky_occlusion_range;
+  shader_injection.custom_sky_occlusion_quality = values.sky_occlusion_quality;
+}
+
+renodx::utils::settings::Setting* AoModeSetting(float mode, renodx::utils::settings::Setting setting) {
+  if (mode == ao_full::kModeGtvbao) {
+    setting.key += "GTVBAO";
+  }
+  setting.is_visible = [mode, visible = setting.is_visible]() {
+    return shader_injection.custom_ao_mode == mode && visible();
+  };
+  setting.on_change = &ApplyAoModeSettings;
+  return new renodx::utils::settings::Setting(std::move(setting));
+}
+
+bool IsAoModeAdvanced(float mode) { return shader_injection.custom_ao_mode == mode && IsAdvancedMode(); }
+
+renodx::utils::settings::Setting* AoQualitySetting(float mode) {
+  const bool gtvbao = mode == ao_full::kModeGtvbao;
+  return AoModeSetting(mode, {
+      .key = "AOQuality",
+      .binding = &AoValues(mode).quality,
+      .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+      .default_value = gtvbao ? 1.f : 3.f,
+      .label = "Quality",
+      .section = "Ambient Occlusion",
+      .tooltip = gtvbao ? "Directions x steps per pixel. Low 4x4, Medium 6x6, High 8x8, Ultra 9x12 (vanilla 6x3).\n"
+                          "Ultra costs a lot more than Medium."
+                        : "Occluder samples per pixel (16 rays). Low 8, Medium 12, High 16, Ultra 24.",
+      .labels = {"Low", "Medium", "High", "Ultra"},
+  });
+}
+
+renodx::utils::settings::Setting* AoStrengthSetting(float mode) {
+  return AoModeSetting(mode, {
+      .key = "AOStrength",
+      .binding = &AoValues(mode).strength,
+      .default_value = 100.f,
+      .label = "Strength",
+      .section = "Ambient Occlusion",
+      .max = 200.f,
+      .parse = [](float value) { return value * 0.01f; },
+  });
+}
+
+renodx::utils::settings::Setting* AoRadiusSetting(float mode) {
+  return AoModeSetting(mode, {
+      .key = "AORadius",
+      .binding = &AoValues(mode).radius,
+      .default_value = 80.f,
+      .label = "Radius",
+      .section = "Ambient Occlusion",
+      .tooltip = "Scales the game's AO radius.",
+      .min = 25.f,
+      .max = 300.f,
+      .parse = [](float value) { return value * 0.01f; },
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+renodx::utils::settings::Setting* SkyOcclusionSetting(float mode) {
+  return AoModeSetting(mode, {
+      .key = "AOSkyOcclusion",
+      .binding = &AoValues(mode).sky_occlusion,
+      .default_value = 0.f,
+      .label = "Sky Occlusion",
+      .section = "Ambient Occlusion",
+      .tooltip = "Large scale AO: darkens the ambient light under roofs, trees and overhangs, between buildings and\n"
+                 "below cliffs, also where screen space AO can't see the cover. Built from a top down height map of\n"
+                 "everything that casts sun shadows. 0 = off.\n"
+                 "Only works where the game draws sun shadows: no effect in caves and some areas without open sky\n"
+                 "(e.g. dense forests).\n"
+                 "Needs full resolution AO (CORTAO or GT-VBAO Full).",
+      .max = 100.f,
+      .is_enabled = []() {
+        return shader_injection.custom_ao_mode == ao_full::kModeCortao || shader_injection.custom_ao_resolution != 0.f;
+      },
+      .parse = [](float value) { return value * 0.01f; },
+  });
+}
+
+renodx::utils::settings::Setting* SkyOcclusionRangeSetting(float mode) {
+  return AoModeSetting(mode, {
+      .key = "AOSkyOcclusionRange",
+      .binding = &AoValues(mode).sky_occlusion_range,
+      .default_value = 256.f,
+      .label = "Sky Occlusion Range",
+      .section = "Ambient Occlusion",
+      .tooltip = "How far around each pixel the sky occlusion looks for cover, in meters.\n"
+                 "Large values let mountains and big buildings give cover far away. Limited by the game's\n"
+                 "shadow distance: beyond it the game draws no shadow casters (the log lists the cascades' extent).",
+      .min = 8.f,
+      .max = 1024.f,
+      .format = "%.0f m",
+      .is_enabled = &sky_occlusion::Enabled,
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+renodx::utils::settings::Setting* SkyOcclusionQualitySetting(float mode) {
+  return AoModeSetting(mode, {
+      .key = "AOSkyOcclusionQuality",
+      .binding = &AoValues(mode).sky_occlusion_quality,
+      .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+      .default_value = 1.f,
+      .label = "Sky Occlusion Quality",
+      .section = "Ambient Occlusion",
+      .tooltip = mode == ao_full::kModeGtvbao
+                     ? "Directions searched per frame: Performance 4, Quality 8.\n"
+                       "The search rotates every frame and the AO's temporal pass averages it; Performance can\n"
+                       "show a little more noise right after fast camera moves."
+                     : "Steps per direction: Performance 4, Quality 6.\n"
+                       "The search rotates every frame and the AO's temporal pass averages it; Performance can\n"
+                       "show a little more noise right after fast camera moves.",
+      .labels = {"Performance", "Quality"},
+      .is_enabled = &sky_occlusion::Enabled,
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
 renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "SettingsMode",
@@ -781,6 +927,7 @@ renodx::utils::settings::Settings settings = {
                    "CORTAO: screen space ray traced against circular occluders (Daniel Isheden), always full resolution.\n"
                    "Needs the game's ambient occlusion enabled.",
         .labels = {"Vanilla", "GT-VBAO", "CORTAO"},
+        .on_change = &ApplyAoModeSettings,
     },
     new renodx::utils::settings::Setting{
         .key = "AOResolution",
@@ -793,44 +940,14 @@ renodx::utils::settings::Settings settings = {
                    "Full: the mod's own passes at full resolution (main, denoise, temporal), replaces the game's result.\n"
                    "Falls back to half automatically if the game's full res inputs are not found.",
         .labels = {"Half", "Full"},
-        .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
-        .is_visible = &IsAdvancedMode,
+        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeGtvbao); },
     },
-    new renodx::utils::settings::Setting{
-        .key = "AOQuality",
-        .binding = &shader_injection.custom_ao_quality,
-        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
-        .default_value = 3.f,
-        .label = "Quality",
-        .section = "Ambient Occlusion",
-        .tooltip = "GT-VBAO: directions x steps per pixel. Low 4x4, Medium 6x6, High 8x8, Ultra 9x12 (vanilla 6x3).\n"
-                   "CORTAO: occluder samples per pixel (16 rays). Low 8, Medium 12, High 16, Ultra 24.",
-        .labels = {"Low", "Medium", "High", "Ultra"},
-        .is_enabled = []() { return shader_injection.custom_ao_mode != 0.f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "AOStrength",
-        .binding = &shader_injection.custom_ao_strength,
-        .default_value = 100.f,
-        .label = "Strength",
-        .section = "Ambient Occlusion",
-        .max = 200.f,
-        .is_enabled = []() { return shader_injection.custom_ao_mode != 0.f; },
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "AORadius",
-        .binding = &shader_injection.custom_ao_radius,
-        .default_value = 80.f,
-        .label = "Radius",
-        .section = "Ambient Occlusion",
-        .tooltip = "Scales the game's AO radius.",
-        .min = 25.f,
-        .max = 300.f,
-        .is_enabled = []() { return shader_injection.custom_ao_mode != 0.f; },
-        .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
-    },
+    AoQualitySetting(ao_full::kModeGtvbao),
+    AoQualitySetting(ao_full::kModeCortao),
+    AoStrengthSetting(ao_full::kModeGtvbao),
+    AoStrengthSetting(ao_full::kModeCortao),
+    AoRadiusSetting(ao_full::kModeGtvbao),
+    AoRadiusSetting(ao_full::kModeCortao),
     new renodx::utils::settings::Setting{
         .key = "AOThickness",
         .binding = &shader_injection.custom_ao_thickness,
@@ -840,9 +957,8 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "GT-VBAO: assumed thickness of objects, relative to the radius. Lower: more light behind thin objects.",
         .min = 5.f,
         .max = 200.f,
-        .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
+        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeGtvbao); },
     },
     new renodx::utils::settings::Setting{
         .key = "AOBackfaceBoost",
@@ -853,9 +969,8 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "CORTAO: enlarges occluders seen from behind (thin objects, characters, under benches).\n"
                    "More contact shadow and less light leaking, flat ground is not affected. Too high: overshadowing on stairs.",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.custom_ao_mode == 2.f; },
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
+        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeCortao); },
     },
     new renodx::utils::settings::Setting{
         .key = "AOSlopeCompensation",
@@ -869,57 +984,14 @@ renodx::utils::settings::Settings settings = {
         .min = 1.f,
         .max = 8.f,
         .format = "%.1f",
-        .is_enabled = []() { return shader_injection.custom_ao_mode == 2.f; },
-        .is_visible = &IsAdvancedMode,
+        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeCortao); },
     },
-    new renodx::utils::settings::Setting{
-        .key = "AOSkyOcclusion",
-        .binding = &shader_injection.custom_sky_occlusion,
-        .default_value = 0.f,
-        .label = "Sky Occlusion",
-        .section = "Ambient Occlusion",
-        .tooltip = "Large scale AO: darkens the ambient light under roofs, trees and overhangs, between buildings and\n"
-                   "below cliffs, also where screen space AO can't see the cover. Built from a top down height map of\n"
-                   "everything that casts sun shadows. 0 = off.\n"
-                   "Only works where the game draws sun shadows: no effect in caves and some areas without open sky\n"
-                   "(e.g. dense forests).\n"
-                   "Needs full resolution AO (CORTAO or GT-VBAO Full).",
-        .max = 100.f,
-        .is_enabled = []() {
-          return shader_injection.custom_ao_mode == 2.f
-                 || (shader_injection.custom_ao_mode == 1.f && shader_injection.custom_ao_resolution != 0.f);
-        },
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "AOSkyOcclusionRange",
-        .binding = &shader_injection.custom_sky_occlusion_range,
-        .default_value = 256.f,
-        .label = "Sky Occlusion Range",
-        .section = "Ambient Occlusion",
-        .tooltip = "How far around each pixel the sky occlusion looks for cover, in meters.\n"
-                   "Large values let mountains and big buildings give cover far away. Limited by the game's\n"
-                   "shadow distance: beyond it the game draws no shadow casters (the log lists the cascades' extent).",
-        .min = 8.f,
-        .max = 1024.f,
-        .format = "%.0f m",
-        .is_enabled = &sky_occlusion::Enabled,
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "AOSkyOcclusionQuality",
-        .binding = &shader_injection.custom_sky_occlusion_quality,
-        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
-        .default_value = 1.f,
-        .label = "Sky Occlusion Quality",
-        .section = "Ambient Occlusion",
-        .tooltip = "Search effort per frame. GT-VBAO: 4 or 8 directions; CORTAO: 4 or 6 steps per direction.\n"
-                   "The search rotates every frame and the AO's temporal pass averages it; Performance can\n"
-                   "show a little more noise right after fast camera moves.",
-        .labels = {"Performance", "Quality"},
-        .is_enabled = &sky_occlusion::Enabled,
-        .is_visible = &IsAdvancedMode,
-    },
+    SkyOcclusionSetting(ao_full::kModeGtvbao),
+    SkyOcclusionSetting(ao_full::kModeCortao),
+    SkyOcclusionRangeSetting(ao_full::kModeGtvbao),
+    SkyOcclusionRangeSetting(ao_full::kModeCortao),
+    SkyOcclusionQualitySetting(ao_full::kModeGtvbao),
+    SkyOcclusionQualitySetting(ao_full::kModeCortao),
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "Log Shadow Cascades",
@@ -928,7 +1000,7 @@ renodx::utils::settings::Settings settings = {
                    "next frame with sun shadows). The last cascade shows how far Sky Occlusion Range is useful.",
         .is_enabled = &sky_occlusion::Enabled,
         .on_change = []() { sky_occlusion::state.log_requested = true; },
-        .is_visible = &IsAdvancedMode,
+        .is_visible = []() { return shader_injection.custom_ao_mode != 0.f && IsAdvancedMode(); },
     },
     new renodx::utils::settings::Setting{
         .key = "AODebug",
@@ -963,9 +1035,8 @@ renodx::utils::settings::Settings settings = {
         .section = "Lighting (Experimental)",
         .tooltip = "Proxima: softens the hard edge where light turns into self shadow (low poly faceting).",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.custom_brdf_diffuse == 2.f; },
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
+        .is_visible = []() { return shader_injection.custom_brdf_diffuse == 2.f && IsAdvancedMode(); },
     },
     new renodx::utils::settings::Setting{
         .key = "SSSEnable",
@@ -1133,6 +1204,7 @@ void OnPresetOff() {
       {"AOResolution", 0.f},
       {"AODebug", 0.f},
       {"AOSkyOcclusion", 0.f},
+      {"AOSkyOcclusionGTVBAO", 0.f},
   });
 }
 
@@ -1305,6 +1377,7 @@ void UpdateDisplayMode(reshade::api::swapchain* swapchain) {
 // Runs in both output modes (the final pass below only with scRGB).
 void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
   UpdateDisplayMode(swapchain);
+  ApplyAoModeSettings();
   static uint32_t frame = 0u;
   shader_injection.custom_frame_index = static_cast<float>(++frame % 64u);
   // Captured again each frame by the AO temporal pass (before the tone map). Without it (game AO

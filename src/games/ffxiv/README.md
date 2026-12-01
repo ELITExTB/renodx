@@ -80,13 +80,14 @@ the UI. Needs the game's ambient occlusion turned on.
 
 ### Ambient occlusion
 
-Needs the game's ambient occlusion turned on.
+Needs the game's ambient occlusion turned on. The menu shows only the settings of the selected mode;
+GT-VBAO and CORTAO keep their own values for Quality, Strength, Radius and the Sky Occlusion settings.
 
 | Setting | Default | What it does |
 |---|---|---|
 | Ambient Occlusion | CORTAO | *Vanilla*: the game's XeGTAO. *GT-VBAO*: visibility bitmask AO, objects have a thickness so light passes behind thin ones (no dark halos). *CORTAO*: screen space ray traced AO against circular occluders (Daniel Isheden), always full resolution. |
 | Resolution *(Advanced)* | Full | *Half*: inside the game's passes, like vanilla. *Full*: the mod's own full resolution passes (main, denoise, temporal). Falls back to Half if the game's inputs aren't found. |
-| Quality *(Advanced)* | Ultra | GT-VBAO: directions x steps (Low 4x4 … Ultra 9x12). CORTAO: occluder samples per pixel (Low 8 … Ultra 24). |
+| Quality | GT-VBAO Medium, CORTAO Ultra | GT-VBAO: directions x steps (Low 4x4 … Ultra 9x12). CORTAO: occluder samples per pixel (Low 8 … Ultra 24). |
 | Strength | 100 | AO strength, 0–200 (with CORTAO, 100 is the physically based result). |
 | Radius *(Advanced)* | 80 | Scales the game's AO radius. |
 | Thickness *(Advanced)* | 20 | GT-VBAO: assumed object thickness. Lower = more light behind thin objects. |

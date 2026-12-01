@@ -226,6 +226,14 @@ Design reviewed by Gemini (one round), all points checked against the code befor
 - Verified in game (Dec 2026): builds, ceilings under cover slightly darker (no longer glowing),
   lamps in caves keep their light.
 
+### AO settings per mode (Dec 2026)
+Mode specific AO sliders are hidden (not greyed) for the other modes. Quality, Strength, Radius,
+Sky Occlusion (+ Range, Quality) exist once per mode (`AoModeSetting` in addon.cpp, values in
+`ao_gtvbao_values` / `ao_cortao_values`); `ApplyAoModeSettings` copies the active mode's values into
+shader_injection on every change and once per frame (OnPresentAlways). CORTAO keeps the old keys,
+GT-VBAO's end in "GTVBAO" (default Quality Medium). Toggle dependent sliders (motion blur, contact
+shadows) stay greyed out, so their options remain discoverable.
+
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
 at full width (`0x6CFFD968`), then both bars are one `draw_indexed(12)` (2 quads) of the generic

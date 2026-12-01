@@ -3,6 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Changed
+- **Ambient Occlusion menu**: only the settings of the selected mode are shown (Vanilla, GT-VBAO or
+  CORTAO) instead of greyed out ones; Smooth Terminator only shows with Proxima.
+- **GT-VBAO and CORTAO keep their own values** for Quality, Strength, Radius and the Sky Occlusion
+  settings: switching modes brings back each mode's own settings. Your current values stay with
+  CORTAO; GT-VBAO starts with the defaults, its Quality now defaults to Medium (Ultra costs a lot more).
+
 ## 1.5.3
 
 ### Fixed
