@@ -627,14 +627,24 @@ class Translator:
     elif base_name == "itof":
       self.Write(dest, f"({VectorType('float', count)})({Src(1, 'i')})", "f")
     elif base_name == "sincos":
-      # sincos dst_sin, dst_cos, src. An output that overwrites the source register goes last.
-      outputs = [(operands[0], "sin"), (operands[1], "cos")]
-      outputs.sort(key=lambda output: (output[0].kind, output[0].number) == (operands[2].kind, operands[2].number))
+      # sincos dst_sin, dst_cos, src. Both results are computed before either is written: an output
+      # may overwrite the source register the other one still reads (e.g. sincos r0.x, r0.y, r0.yx).
+      outputs = [(which, function) for which, function in ((operands[0], "sin"), (operands[1], "cos"))
+                 if which.kind != "null"]
+      aliased = len(outputs) == 2 and any(
+          (which.kind, which.number) == (operands[2].kind, operands[2].number) for which, _ in outputs)
+      if aliased:
+        self.Emit("{")
       for which, function in outputs:
-        if which.kind == "null":
-          continue
         source = self.Read(operands[2], self.Components(operands[2], which.swizzle), "f")
-        self.Write(which, f"{function}({source})", "f", saturate)
+        if aliased:
+          self.Emit(f"{VectorType('float', len(which.swizzle))} _{function} = {function}({source});")
+        else:
+          self.Write(which, f"{function}({source})", "f", saturate)
+      if aliased:
+        for which, function in outputs:
+          self.Write(which, f"_{function}", "f", saturate)
+        self.Emit("}")
     elif base_name.startswith("sample"):
       self.Sample(base_name, opcode, operands, mask, saturate)
     elif base_name == "ld_structured":

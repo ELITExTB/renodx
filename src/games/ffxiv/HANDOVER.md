@@ -178,6 +178,10 @@ edge fade; height maps allocated in OnPresent while enabled; AO history_valid (u
 not valid); edge pack NaN at center_z 0; ReShade-before-UI back buffer check, runtime list copied
 out of the lock, callback GetResourceViewInfo; swapchain cleanup guarded and reused on failure;
 sincos register aliasing in asm_to_hlsl.py; generator stops on an unknown G-buffer 1 slot.
+Follow-up review of the fixes: no runtime bugs; two script fixes accepted: sincos computes both
+results into scoped temporaries when an output aliases the source register (the sort fix failed
+when both outputs share it; 2 non-light shaders in the dump have aliased sincos), and SUN_DIRECTION
+uses a lookbehind so m_Direction as the first dot() argument matches too. Output unchanged.
 Rejected, with reason:
 - "r24g8/r32g8 atlases map to depth-stencil formats": `format_to_default_typed` already maps
   r24_g8 -> r24_unorm_x8_uint and r32_g8 -> r32_float_x8_uint; only r16 needs the special case.

@@ -37,7 +37,7 @@ HEADER = GAME_DIR / "point_lights.hpp"
 SUN_MARKERS = re.compile(r"g_CloudShadowSampler|g_DirectionalShadowParameter|g_UnderWaterParam|g_FakeSpecularParam")
 DIRECTIONAL = re.compile(r"saturate\(dot\([^)]*-g_LightParam\.m_Direction")
 # The sun's N.L: +m_Direction (local directional lights use -m_Direction, point/spot lights m_Position).
-SUN_DIRECTION = re.compile(r"saturate\(dot\([^)]*[^-]g_LightParam\.m_Direction")
+SUN_DIRECTION = re.compile(r"saturate\(dot\([^)]*(?<!-)g_LightParam\.m_Direction")
 
 
 def IsShadowlessSun(src: str) -> bool:
