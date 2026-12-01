@@ -25,7 +25,8 @@ State: release 1.5.0 (tag `ffxiv-v1.5.0`, created by hand).
   builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
   notes from the CHANGELOG section), no manual build needed. If the branch already has newer
   commits, the tag must point at the release commit: the release form's target list only shows
-  the default branch, so push a helper branch at that commit and pick it (deleted afterwards).
+  the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
+  deleting remote branches from the agent session is blocked like tag pushes).
 - **Licenses:** everything must stay MIT compatible. Ideas from other projects are reimplemented
   and credited (credits in `addon.cpp`). No code from GPL/AGPL (Skyrim Community Shaders,
   Gaolbreak) or non-commercial (ReBlur) projects; reading their docs for concepts is fine.
