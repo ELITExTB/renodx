@@ -185,6 +185,9 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   each per POM layer. The fade is an unclamped smoothstep of t = (mip - 0.5) / 3 with mip >= 0:
   moving the start (first try, -1.5) made t = -0.5 at mip 0, s = 1, and POM vanished; only the
   range may change. Loads and patches all 1632 variants in game. Our addon is not touched.
+  DXP 0.11.1 bug: float env variables in `immediates_f32` are emitted as 64-bit integers (4.5 ->
+  `00000004 00000000`, instruction one dword longer), which killed POM even with vanilla values
+  (found by diffing the dumped original/patched cso). The recipe uses literals instead.
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
