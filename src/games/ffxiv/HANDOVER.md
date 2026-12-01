@@ -262,8 +262,19 @@ Open, not changed:
   elsewhere in the frame), then the vignette composite `0x712EB335` (once per frame, after the
   vignette mask `0xCDC56365`), then the UI (`0xE66DAE4E` and others). DLSS/OptiScaler runs before
   that (copies to its own resources, cs `0xCFE32FFF`), so the effects see the final full res image.
-- **Fog and cubemap** (ideas from the Endfield mod, MIT): hue preserving fog (find the fog shader),
-  specular occlusion for cubemap reflections from the mod's AO (find the composite shader).
+- **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
+- **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
+  together with regenerating the light shaders)**: only do both together. No texture changes: the
+  bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view
+  space), passed on in the spare channels of the AO result (r8g8b8a8, the game reads only .x). The
+  consumers are the material shaders: ambient is an L1 SH per object (`g_AmbientParam.param.sh`,
+  `saturate(dot(float4(normal, 1), sh.param[i]))`) plus cubemap reflections
+  (`g_SamplerReflectionArray`, `envLocationIndex`); 999 pixel shaders read both `g_AmbientParam` and
+  the AO (`g_SamplerOcclusion`, e.g. 0x00CC1862 in the Nov 2026 dump). Per object SH means no
+  post-hoc correction in the AO pass: the shaders must be generated (like the light shaders,
+  `asm_to_hlsl.py`): bent normal in the SH dot, specular occlusion from the bent normal and the
+  open cone (bit count) against the reflection vector. Cost: ~1000 more shaders in the addon,
+  regenerated after patches.
 - **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
@@ -284,4 +295,4 @@ Open, not changed:
   4.5: works, but the gain is minimal; the POM quality is limited by the height data itself.
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
-- Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
+- Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
