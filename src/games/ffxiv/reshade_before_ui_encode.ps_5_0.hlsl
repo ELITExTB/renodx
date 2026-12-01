@@ -1,4 +1,4 @@
-// ReShade Before UI: back buffer copy -> the game's encoding again, after the effects.
+// ReShade Before UI: the effects texture -> the back buffer in the game's encoding again.
 #include "./reshade_before_ui_common.hlsli"
 
 float4 main(float4 vpos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {

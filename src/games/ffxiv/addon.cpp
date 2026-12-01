@@ -11,7 +11,6 @@
 #include <chrono>
 #include <shared_mutex>
 #include <span>
-#include <utility>
 #include <vector>
 
 #include <deps/imgui/imgui.h>
@@ -197,15 +196,22 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 // screens) ReShade renders at present as usual.
 //
 // Until the final pass the back buffer holds the game's image 2.2 encoded with 1 = UI white, the
-// effects expect the swap chain's encoding (scRGB, or PQ with HDR10 output): they run between a
-// decode and an encode pass (reshade_before_ui_*.ps_5_0.hlsl), each reading a copy of the back
-// buffer (scratch). If the passes can't be set up, ReShade renders at present as before.
+// effects expect the swap chain's encoding (scRGB, or PQ with HDR10 output). The back buffer is
+// copied (scratch) and decoded (reshade_before_ui_*.ps_5_0.hlsl) into a texture in the swap chain
+// back buffer's own format, the effects run on it and the encode pass writes it back. The same
+// format matters: for any other render target format ReShade compiles the effects again as a
+// permutation for that format's color space, which fails for effects whose uniforms or techniques
+// depend on it (Lilium's HDR shaders with HDR10 output). If the passes can't be set up, ReShade
+// renders at present as before.
 float render_reshade_before_ui = 0.f;
 bool reshade_rendered_before_ui = false;
 
 struct ReShadeBeforeUiPasses {
-  reshade::api::resource scratch = {0u};  // copy of the back buffer clone, read by both passes
+  reshade::api::resource scratch = {0u};  // copy of the back buffer clone, read by the decode pass
   reshade::api::resource_view scratch_srv = {0u};
+  reshade::api::resource effects_target = {0u};  // swap chain format, the effects render on it
+  reshade::api::resource_view effects_target_rtv = {0u};
+  reshade::api::resource_view effects_target_srv = {0u};
   reshade::api::resource_view target = {0u};  // the back buffer clone's view the passes were set up for
   renodx::utils::render::RenderPass decode;
   renodx::utils::render::RenderPass encode;
@@ -216,11 +222,15 @@ void DestroyReShadeBeforeUiPasses(reshade::api::device* device) {
   auto& passes = reshade_before_ui_passes;
   passes.decode.DestroyAll(device);
   passes.encode.DestroyAll(device);
-  if (passes.scratch_srv.handle != 0u) {
-    device->destroy_resource_view(passes.scratch_srv);
+  for (auto view : {passes.scratch_srv, passes.effects_target_rtv, passes.effects_target_srv}) {
+    if (view.handle != 0u) {
+      device->destroy_resource_view(view);
+    }
   }
-  if (passes.scratch.handle != 0u) {
-    device->destroy_resource(passes.scratch);
+  for (auto resource : {passes.scratch, passes.effects_target}) {
+    if (resource.handle != 0u) {
+      device->destroy_resource(resource);
+    }
   }
   passes = {};
 }
@@ -234,7 +244,7 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
   if (cmd_list_data == nullptr || cmd_list_data->current_render_targets.empty()) return;
   auto rtv = cmd_list_data->current_render_targets[0];
   if (rtv.handle == 0u) return;
-  // The back buffer is cloned to the upgraded format; the effects belong on the clone.
+  // The back buffer is cloned to the upgraded format; the passes work on the clone.
   renodx::utils::resource::GetResourceViewInfo(rtv, [&rtv](const auto& info) {
     if (info.clone.handle != 0u) {
       rtv = info.clone;
@@ -243,40 +253,77 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
   auto* device = cmd_list->get_device();
   auto* data = renodx::utils::data::Get<renodx::utils::swapchain::DeviceData>(device);
   if (data == nullptr) return;
+  // Not under the lock while rendering: render_effects runs ReShade's effect events.
+  std::vector<reshade::api::effect_runtime*> runtimes;
+  {
+    const std::shared_lock lock(data->mutex);
+    runtimes.assign(data->effect_runtimes.begin(), data->effect_runtimes.end());
+  }
+  if (runtimes.empty()) return;
 
   auto& passes = reshade_before_ui_passes;
   const auto target_resource = device->get_resource_from_view(rtv);
   const auto target_desc = device->get_resource_desc(target_resource);
+  const auto effects_format = reshade::api::format_to_default_typed(
+      device->get_resource_desc(runtimes.front()->get_current_back_buffer()).texture.format);
   if (passes.scratch.handle != 0u) {
     const auto scratch_desc = device->get_resource_desc(passes.scratch);
+    const auto effects_target_desc = device->get_resource_desc(passes.effects_target);
     if (passes.target.handle != rtv.handle || scratch_desc.texture.width != target_desc.texture.width
         || scratch_desc.texture.height != target_desc.texture.height
-        || scratch_desc.texture.format != target_desc.texture.format) {
+        || scratch_desc.texture.format != target_desc.texture.format
+        || effects_target_desc.texture.format != effects_format) {
       DestroyReShadeBeforeUiPasses(device);
     }
   }
   if (passes.scratch.handle == 0u) {
-    if (!device->create_resource(
+    const auto shader_resource = reshade::api::resource_usage::shader_resource;
+    const bool created =
+        device->create_resource(
             reshade::api::resource_desc(target_desc.texture.width, target_desc.texture.height, 1, 1,
                                         target_desc.texture.format, 1, reshade::api::memory_heap::gpu_only,
-                                        reshade::api::resource_usage::shader_resource | reshade::api::resource_usage::copy_dest),
-            nullptr, reshade::api::resource_usage::shader_resource, &passes.scratch)
-        || !device->create_resource_view(
-            passes.scratch, reshade::api::resource_usage::shader_resource,
+                                        shader_resource | reshade::api::resource_usage::copy_dest),
+            nullptr, shader_resource, &passes.scratch)
+        && device->create_resource_view(
+            passes.scratch, shader_resource,
             reshade::api::resource_view_desc(reshade::api::format_to_default_typed(target_desc.texture.format)),
-            &passes.scratch_srv)) {
+            &passes.scratch_srv)
+        && device->create_resource(
+            reshade::api::resource_desc(target_desc.texture.width, target_desc.texture.height, 1, 1,
+                                        effects_format, 1, reshade::api::memory_heap::gpu_only,
+                                        shader_resource | reshade::api::resource_usage::render_target),
+            nullptr, shader_resource, &passes.effects_target)
+        && device->create_resource_view(passes.effects_target, reshade::api::resource_usage::render_target,
+                                        reshade::api::resource_view_desc(effects_format), &passes.effects_target_rtv)
+        && device->create_resource_view(passes.effects_target, shader_resource,
+                                        reshade::api::resource_view_desc(effects_format), &passes.effects_target_srv);
+    if (!created) {
       DestroyReShadeBeforeUiPasses(device);
       return;
     }
     passes.target = rtv;
     const std::span<const float> injection(reinterpret_cast<const float*>(&shader_injection),
                                            sizeof(shader_injection) / sizeof(float));
-    for (auto [pass, pixel_shader] : {std::pair{&passes.decode, std::span<const uint8_t>(__reshade_before_ui_decode)},
-                                      std::pair{&passes.encode, std::span<const uint8_t>(__reshade_before_ui_encode)}}) {
-      pass->render_target_slots.views = {rtv};
-      pass->shader_resource_slots.views = {passes.scratch_srv};
+    passes.decode.render_target_slots.views = {passes.effects_target_rtv};
+    passes.decode.shader_resource_slots.views = {passes.scratch_srv};
+    passes.decode.pipeline_subobjects.pixel_shader = __reshade_before_ui_decode;
+    passes.decode.pipeline_subobjects.render_target_formats = {effects_format};
+    passes.encode.render_target_slots.views = {rtv};
+    passes.encode.shader_resource_slots.views = {passes.effects_target_srv};
+    passes.encode.pipeline_subobjects.pixel_shader = __reshade_before_ui_encode;
+    passes.encode.pipeline_subobjects.render_target_formats = {reshade::api::format_to_default_typed(target_desc.texture.format)};
+    for (auto* pass : {&passes.decode, &passes.encode}) {
       pass->pipeline_subobjects.vertex_shader = __final_vertex_shader;
-      pass->pipeline_subobjects.pixel_shader = pixel_shader;
+      pass->auto_generate_render_target_formats = false;
+      pass->auto_generate_viewport = false;
+      pass->viewports = {{
+          .x = 0.f,
+          .y = 0.f,
+          .width = static_cast<float>(target_desc.texture.width),
+          .height = static_cast<float>(target_desc.texture.height),
+          .min_depth = 0.f,
+          .max_depth = 1.f,
+      }};
       pass->push_constants = {{{.slot = 13, .space = 0}, injection}};
     }
   }
@@ -284,16 +331,9 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
   cmd_list->copy_resource(target_resource, passes.scratch);
   if (!passes.decode.Render(cmd_list)) return;
   reshade_rendered_before_ui = true;
-  // Not under the lock: render_effects runs ReShade's effect events.
-  std::vector<reshade::api::effect_runtime*> runtimes;
-  {
-    const std::shared_lock lock(data->mutex);
-    runtimes.assign(data->effect_runtimes.begin(), data->effect_runtimes.end());
-  }
   for (auto* runtime : runtimes) {
-    runtime->render_effects(cmd_list, rtv, rtv);
+    runtime->render_effects(cmd_list, passes.effects_target_rtv, passes.effects_target_rtv);
   }
-  cmd_list->copy_resource(target_resource, passes.scratch);
   passes.encode.Render(cmd_list);
 }
 

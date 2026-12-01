@@ -271,6 +271,10 @@ Open, not changed:
   between `reshade_before_ui_decode` and `_encode` (fullscreen RenderPass with state restore,
   reading a scratch copy of the back buffer clone; scRGB or PQ BT.2020 by
   RENODX_SWAP_CHAIN_OUTPUT_PRESET). If the decode pass fails, ReShade renders at present.
+  The effects render on a texture in the swap chain back buffer's format (`effects_target`), not on
+  the FP16 clone: for any other target format ReShade compiles an effect permutation with that
+  format's color space, and effects whose uniforms/techniques depend on BUFFER_COLOR_SPACE (Lilium)
+  fail ("effect permutation defines different uniform variables"). Seen with HDR10 output.
 - **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the

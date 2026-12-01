@@ -2,9 +2,9 @@
 #define SRC_GAMES_FFXIV_RESHADE_BEFORE_UI_COMMON_HLSLI_
 // ReShade Before UI: until the final pass the back buffer holds the game's image 2.2 encoded,
 // 1 = UI white (RENODX_INTERMEDIATE_ENCODING). ReShade effects expect the swap chain's encoding:
-// scRGB (linear BT.709, 1 = 80 nits), or PQ BT.2020 with HDR10 output. The effects run between a
-// decode pass (intermediate -> swap chain encoding) and an encode pass back, both full screen over
-// a copy of the back buffer (t0).
+// scRGB (linear BT.709, 1 = 80 nits), or PQ BT.2020 with HDR10 output. The decode pass reads a copy
+// of the back buffer (t0) into a texture in the swap chain's format, the effects run on that, the
+// encode pass reads it (t0) and writes the back buffer.
 #include "./shared.h"
 
 Texture2D<float4> g_SourceT : register(t0);
