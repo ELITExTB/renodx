@@ -3,6 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Fixed
+- **ReShade Before UI**: the effects got the game's image in its internal encoding (gamma 2.2,
+  relative to UI white) instead of the swap chain's (scRGB, or PQ with HDR10 output), so HDR aware
+  effects saw wrong brightness (HDR analysis showed about a quarter of the real peak, lifted
+  blacks) and presets looked weaker than at the end of the frame. The image is now converted to the
+  swap chain's encoding for the effects and back afterwards.
+
 ## 1.5.0
 
 ### Changed

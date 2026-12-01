@@ -265,6 +265,12 @@ Open, not changed:
   elsewhere in the frame), then the vignette composite `0x712EB335` (once per frame, after the
   vignette mask `0xCDC56365`), then the UI (`0xE66DAE4E` and others). DLSS/OptiScaler runs before
   that (copies to its own resources, cs `0xCFE32FFF`), so the effects see the final full res image.
+  Encoding (Dec 2026, B01scout's HDR analysis: 116 instead of 459 nits peak, 0.06 instead of 0 black):
+  until the final pass the back buffer holds the game's image 2.2 encoded, 1 = UI white
+  (RENODX_INTERMEDIATE_ENCODING); effects expect the swap chain's encoding. The effects now run
+  between `reshade_before_ui_decode` and `_encode` (fullscreen RenderPass with state restore,
+  reading a scratch copy of the back buffer clone; scRGB or PQ BT.2020 by
+  RENODX_SWAP_CHAIN_OUTPUT_PRESET). If the decode pass fails, ReShade renders at present.
 - **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the

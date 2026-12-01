@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <chrono>
 #include <shared_mutex>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include <deps/imgui/imgui.h>
@@ -21,6 +23,7 @@
 #include "../../mods/swapchain.hpp"
 #include "../../utils/platform.hpp"
 #include "../../utils/random.hpp"
+#include "../../utils/render.hpp"
 #include "../../utils/settings.hpp"
 #include "../../utils/state.hpp"
 #include "../../utils/swapchain.hpp"
@@ -192,8 +195,35 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 // the frame too, the back buffer check picks the copy), else the vignette composite 0x712EB335 on
 // top of it (the game skips it with its vignette option off). In frames without them (loading
 // screens) ReShade renders at present as usual.
+//
+// Until the final pass the back buffer holds the game's image 2.2 encoded with 1 = UI white, the
+// effects expect the swap chain's encoding (scRGB, or PQ with HDR10 output): they run between a
+// decode and an encode pass (reshade_before_ui_*.ps_5_0.hlsl), each reading a copy of the back
+// buffer (scratch). If the passes can't be set up, ReShade renders at present as before.
 float render_reshade_before_ui = 0.f;
 bool reshade_rendered_before_ui = false;
+
+struct ReShadeBeforeUiPasses {
+  reshade::api::resource scratch = {0u};  // copy of the back buffer clone, read by both passes
+  reshade::api::resource_view scratch_srv = {0u};
+  reshade::api::resource_view target = {0u};  // the back buffer clone's view the passes were set up for
+  renodx::utils::render::RenderPass decode;
+  renodx::utils::render::RenderPass encode;
+};
+ReShadeBeforeUiPasses reshade_before_ui_passes;
+
+void DestroyReShadeBeforeUiPasses(reshade::api::device* device) {
+  auto& passes = reshade_before_ui_passes;
+  passes.decode.DestroyAll(device);
+  passes.encode.DestroyAll(device);
+  if (passes.scratch_srv.handle != 0u) {
+    device->destroy_resource_view(passes.scratch_srv);
+  }
+  if (passes.scratch.handle != 0u) {
+    device->destroy_resource(passes.scratch);
+  }
+  passes = {};
+}
 
 void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
   if (render_reshade_before_ui == 0.f || reshade_rendered_before_ui
@@ -210,8 +240,49 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
       rtv = info.clone;
     }
   });
-  auto* data = renodx::utils::data::Get<renodx::utils::swapchain::DeviceData>(cmd_list->get_device());
+  auto* device = cmd_list->get_device();
+  auto* data = renodx::utils::data::Get<renodx::utils::swapchain::DeviceData>(device);
   if (data == nullptr) return;
+
+  auto& passes = reshade_before_ui_passes;
+  const auto target_resource = device->get_resource_from_view(rtv);
+  const auto target_desc = device->get_resource_desc(target_resource);
+  if (passes.scratch.handle != 0u) {
+    const auto scratch_desc = device->get_resource_desc(passes.scratch);
+    if (passes.target.handle != rtv.handle || scratch_desc.texture.width != target_desc.texture.width
+        || scratch_desc.texture.height != target_desc.texture.height
+        || scratch_desc.texture.format != target_desc.texture.format) {
+      DestroyReShadeBeforeUiPasses(device);
+    }
+  }
+  if (passes.scratch.handle == 0u) {
+    if (!device->create_resource(
+            reshade::api::resource_desc(target_desc.texture.width, target_desc.texture.height, 1, 1,
+                                        target_desc.texture.format, 1, reshade::api::memory_heap::gpu_only,
+                                        reshade::api::resource_usage::shader_resource | reshade::api::resource_usage::copy_dest),
+            nullptr, reshade::api::resource_usage::shader_resource, &passes.scratch)
+        || !device->create_resource_view(
+            passes.scratch, reshade::api::resource_usage::shader_resource,
+            reshade::api::resource_view_desc(reshade::api::format_to_default_typed(target_desc.texture.format)),
+            &passes.scratch_srv)) {
+      DestroyReShadeBeforeUiPasses(device);
+      return;
+    }
+    passes.target = rtv;
+    const std::span<const float> injection(reinterpret_cast<const float*>(&shader_injection),
+                                           sizeof(shader_injection) / sizeof(float));
+    for (auto [pass, pixel_shader] : {std::pair{&passes.decode, std::span<const uint8_t>(__reshade_before_ui_decode)},
+                                      std::pair{&passes.encode, std::span<const uint8_t>(__reshade_before_ui_encode)}}) {
+      pass->render_target_slots.views = {rtv};
+      pass->shader_resource_slots.views = {passes.scratch_srv};
+      pass->pipeline_subobjects.vertex_shader = __final_vertex_shader;
+      pass->pipeline_subobjects.pixel_shader = pixel_shader;
+      pass->push_constants = {{{.slot = 13, .space = 0}, injection}};
+    }
+  }
+
+  cmd_list->copy_resource(target_resource, passes.scratch);
+  if (!passes.decode.Render(cmd_list)) return;
   reshade_rendered_before_ui = true;
   // Not under the lock: render_effects runs ReShade's effect events.
   std::vector<reshade::api::effect_runtime*> runtimes;
@@ -222,6 +293,8 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
   for (auto* runtime : runtimes) {
     runtime->render_effects(cmd_list, rtv, rtv);
   }
+  cmd_list->copy_resource(target_resource, passes.scratch);
+  passes.encode.Render(cmd_list);
 }
 
 // Cutscene letterbox on displays wider than 16:9: the game renders the full width, then draws both
@@ -1076,6 +1149,7 @@ void OnInitDevice(reshade::api::device* device) {
 }
 
 void OnDestroyDevice(reshade::api::device* device) {
+  DestroyReShadeBeforeUiPasses(device);
   auto* data = device->get_private_data<DeviceData>();
   if (data == nullptr) return;
   device->destroy_pipeline(data->final_pipeline);
