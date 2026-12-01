@@ -23,7 +23,7 @@ State: release 1.5.0 (tag `ffxiv-v1.5.0`, created by hand).
   target `ffxiv-modernize`) is created on GitHub by hand with that section as notes. Tag pushes
   from automation are blocked. The new tag starts `.github/workflows/release-ffxiv.yml`, which
   builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
-  notes from the CHANGELOG section), no manual build needed. If the branch already has newer
+  notes from the CHANGELOG section plus a link to the README at that tag), no manual build needed. If the branch already has newer
   commits, the tag must point at the release commit: the release form's target list only shows
   the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
   deleting remote branches from the agent session is blocked like tag pushes).

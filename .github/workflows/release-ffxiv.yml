@@ -83,6 +83,9 @@ jobs:
             Write-Warning "No CHANGELOG.md section for $version"
             $notes = "No changelog entry for this version."
           }
+          # README of this version: installation and every setting.
+          $readme = "https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/src/games/ffxiv/README.md"
+          $notes += "`n`n---`nInstallation and all settings: [README]($readme)"
           $notes | Out-File -FilePath release-notes.md -Encoding utf8
           "VERSION=$version" >> $env:GITHUB_ENV
 
