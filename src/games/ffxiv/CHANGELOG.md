@@ -1,49 +1,36 @@
 # Changelog – RenoDX Final Fantasy XIV (modernize)
 
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
-Rename `## Unreleased` to the version before tagging.
-
-## Unreleased
+Rename `## 1.4.0
 
 ### Added
-- **Remove Cutscene Letterbox** (Effects, default off): no black bars at the sides of cutscenes on
-  displays wider than 16:9, without Dalamud (so it also works right after a game patch).
-- **ReShade Before UI** (Effects, default off): renders the ReShade effects onto the game image
-  before the UI is drawn, behind the game's upscaling (DLSS) and vignette. Where no game image is
-  drawn (loading screens) they run at the end of the frame as before.
 - **Sky Occlusion** (Ambient Occlusion, default 0 = off): large scale AO. Darkens the
   ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where
   screen space AO can't see the cover (off screen, far away). The game's sun shadow maps are turned
   into two top down height maps (fine near the camera, coarse for the whole range); each pixel looks
-  for the horizon around it, at half resolution. Sky Occlusion Range (Advanced, 8-1024 m, default
-  256 m) sets how far; the game's shadow distance is the useful limit ("Log Shadow Cascades" writes
-  it to reshade.log). Needs full resolution AO (CORTAO or GT-VBAO Full).
-  Only works where the game draws sun shadows: no effect in caves and some areas without open sky
-  (e.g. dense forests).
+  for the horizon around it, at half resolution, and it fades out towards the edge of the range.
+  Sky Occlusion Range (Advanced, 8-1024 m, default 256 m) sets how far; the game's shadow distance
+  is the useful limit ("Log Shadow Cascades" writes it to reshade.log). Needs full resolution AO
+  (CORTAO or GT-VBAO Full). Only works where the game draws sun shadows: no effect in caves and
+  some areas without open sky (e.g. dense forests). Its height maps (about 43 MB of VRAM) only
+  exist while it is on.
+- **ReShade Before UI** (Effects, default off): renders the ReShade effects onto the game image
+  before the UI is drawn, after the game's upscaling (DLSS) and before its vignette. Works with the
+  game's vignette option on or off. Where no game image is drawn (loading screens) they run at the
+  end of the frame as before.
+- **Remove Cutscene Letterbox** (Effects, default off): no black bars at the sides of cutscenes on
+  displays wider than 16:9, without Dalamud (so it also works right after a game patch).
 
 ### Fixed
 - AO Debug View showed nothing in areas where the game skips its color grading pass (housing, gpose,
   some open world zones). It is now drawn in the tone map pass, which always runs.
-- Underwater sun light without shadow map and without fake specular lights (`0x7236DD8D`) wasn't
-  replaced: no diffuse BRDF and no contact shadows there. The point light generator only looked for
-  shadowless suns with fake specular lights.
-- A plain sun without shadow map (`0x7C37C5A0`, no fake specular lights, not underwater) was wrapped
-  as a point light: BRDF and contact shadows used a light position it doesn't have, and the point
-  lights after it didn't get the G-buffers for their BRDF. It is a sun variant now.
-- Sky occlusion: a cascade without casters in a frame reused an older frame's camera (misplaced
-  casters in the height maps, bogus lines in "Log Shadow Cascades"). Only the sun's depth-only
-  atlas is read, one per frame.
-- Sky occlusion: below 120 m range, distant pixels lost their sky occlusion; at the edge of the far
-  height map it ended in a hard square, now it fades out.
-- Sky occlusion: its height maps (about 43 MB of VRAM) are only allocated while it is enabled.
+- Two sun variants without shadow map had no diffuse BRDF and no contact shadows: the underwater one
+  without fake specular lights (`0x7236DD8D`) wasn't replaced at all, and the plain one
+  (`0x7C37C5A0`) was treated as a point light, using a light position it doesn't have; the point
+  lights drawn after it also lost their BRDF input.
 - Full res AO: after switching it on, a resize or a loading screen the temporal pass could blend in
   stale or undefined history for a few frames.
-- ReShade Before UI: didn't work with the game's vignette option off (the game then skips the
-  draw it hooked). It now runs behind the scene copy into the back buffer, once per frame; only on
-  the back buffer, and no longer holds RenoDX's lock while ReShade renders.
 - Final pass resources: a failed (re)creation could leave destroyed handles behind.
-- Sky Occlusion Range and Log Shadow Cascades are greyed out while the AO mode can't run sky
-  occlusion.
 
 ## 1.3.0
 
