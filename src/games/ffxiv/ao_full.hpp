@@ -225,8 +225,8 @@ inline void DestroyTextures(reshade::api::device* device) {
 inline bool EnsureTextures(reshade::api::device* device, uint32_t width, uint32_t height) {
   if (width != state.width || height != state.height || state.ao_a.resource.handle == 0u) {
     DestroyTextures(device);
-    bool ok = CreateTexture(device, width, height, reshade::api::format::r16_unorm, state.ao_a)
-              && CreateTexture(device, width, height, reshade::api::format::r16_unorm, state.ao_b)
+    bool ok = CreateTexture(device, width, height, reshade::api::format::r16g16_unorm, state.ao_a)
+              && CreateTexture(device, width, height, reshade::api::format::r16g16_unorm, state.ao_b)
               && CreateTexture(device, width, height, reshade::api::format::r8_unorm, state.edges)
               && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.result[0])
               && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.result[1]);

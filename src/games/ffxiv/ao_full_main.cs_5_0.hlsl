@@ -18,7 +18,7 @@ cbuffer cConstant0 : register(b1) {
 Texture2D<float4> g_srcHilbertLUTT : register(t1);
 Texture2D<float2> g_PyramidT : register(t20);          // full res linear depth + thin compensation, 6 mips
 Texture2D<float4> g_FullNormalT : register(t21);       // full res G-buffer: xyz world normal + 0.5, w material
-RWTexture2D<float> u_ao : register(u0);
+RWTexture2D<float2> u_ao : register(u0);  // x, y: AO (y: without sky occlusion, the same here)
 RWTexture2D<float> u_edges : register(u1);
 
 static uint2 g_size;
@@ -79,7 +79,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   }
 
   if (center_z <= 0.f) {
-    u_ao[pixel] = 1.f;
+    u_ao[pixel] = 1.f.xx;
     return;
   }
 
@@ -182,5 +182,5 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   visibility /= float(slice_count);
   visibility = pow(max(visibility, 1e-6f), cConstant0[4].y * CUSTOM_AO_STRENGTH);
-  u_ao[pixel] = saturate(max(0.03f, visibility));
+  u_ao[pixel] = saturate(max(0.03f, visibility)).xx;
 }

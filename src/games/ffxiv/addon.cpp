@@ -98,10 +98,12 @@ bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
+// Also replaced while the sky occlusion is on: the generated lights read the AO without it (.y).
 bool OnPointLightReplace(reshade::api::command_list*) {
   return shader_injection.custom_brdf_diffuse != 0.f
          || (shader_injection.custom_sss != 0.f && shader_injection.custom_sss_point_lights != 0.f
-             && shader_injection.custom_sss_strength > 0.f);
+             && shader_injection.custom_sss_strength > 0.f)
+         || sky_occlusion::Enabled();
 }
 
 bool OnPointLightDraw(reshade::api::command_list* cmd_list) {

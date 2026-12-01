@@ -5,6 +5,9 @@
 // Sky occlusion (sky_occlusion_horizons, t28/t29 bound while it is on): every ray the screen
 // space misses is tested against the horizons of the height maps, so both occlusions share one
 // bit mask (no double counting, the normal's hemisphere for free, and the denoisers smooth both).
+// Rays below the horizontal see the ground, which only reflects the sky it gets itself: they are
+// occluded as much as the horizons occlude flat ground here, so ceilings and undersides under
+// cover don't stay brighter than everything around them.
 #include "./ao_cortao_common.hlsli"
 #include "./sky_occlusion_common.hlsli"
 
@@ -17,7 +20,7 @@ Texture2D<float4> g_FullNormalT : register(t21);      // full res G-buffer norma
 Texture3D<float> g_OccluderLutT : register(t27);      // 24x24x16 R16_UNORM
 Texture2D<uint2> g_SkyHorizonsT : register(t28);      // half res, SkyHorizon (unbound: no sky occlusion)
 Buffer<float4> g_SkyData : register(t29);
-RWTexture2D<float> u_ao : register(u0);
+RWTexture2D<float2> u_ao : register(u0);  // x: AO with sky occlusion, y: without (light shaders)
 RWTexture2D<float> u_edges : register(u1);
 
 static uint2 g_size;
@@ -92,14 +95,26 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
   const float azimuth_offset = SkyAzimuthOffset(uint2(best));
   const float jitter = float(cortao_hash(cortao_seed(uint2(pixel)) ^ CortaoFrameSeed()) >> 8u) * (1.f / 16777216.f);
   uint sky_bits = 0u;
+  // Sky the ground around here gets: on flat ground each direction loses sin^2 of its horizon.
+  float ground_occlusion = 0.f;
+  [unroll]
+  for (uint k = 0u; k < SKY_HORIZON_DIRECTIONS; ++k) {
+    const float h = SkyHorizon(horizons, k);
+    ground_occlusion += h * h;
+  }
+  ground_occlusion *= 1.f / float(SKY_HORIZON_DIRECTIONS);
+
   for (uint ray = 0u; ray < CORTAO_RAY_COUNT; ++ray) {
     if ((ray_bits & (1u << ray)) != 0u) continue;
     const float angle = float(ray) * CORTAO_GOLDEN_ANGLE;
     const float r = sqrt((float(ray) + jitter) * (1.f / float(CORTAO_RAY_COUNT)));
     const float3 view = mul(float3(cos(angle) * r, sin(angle) * r, sqrt(max(0.f, 1.f - r * r))), tangent_space);
     const float3 world = mul(view, (float3x3)m_ViewMatrix);  // m_ViewMatrix is orthonormal
-    // Only the upper hemisphere: below the horizontal the game's ambient is ground bounce.
-    if (world.y <= 0.f) continue;
+    if (world.y <= 0.f) {
+      // Ground bounce: occluded with the ground's share, stratified over the rays like the jitter.
+      if (frac(jitter + float(ray) * 0.618034f) < ground_occlusion) sky_bits |= 1u << ray;
+      continue;
+    }
     float bin = atan2(-world.z, world.x) * (4.f / AO_PI) - azimuth_offset;
     bin -= 8.f * floor(bin * 0.125f);
     const uint k = min((uint)bin, SKY_HORIZON_DIRECTIONS - 1u);
@@ -112,7 +127,7 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
 
 void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
                         cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
-  const float result = SkyOcclusion(pixelCoords, occlusion, (float3x3)tangentSpaceTransform, rayBits);
+  const float2 result = float2(SkyOcclusion(pixelCoords, occlusion, (float3x3)tangentSpaceTransform, rayBits), occlusion);
   u_ao[pixelCoords] = saturate(max(0.03f, pow(max(result, 1e-6f), g_power)));
 }
 
@@ -148,7 +163,7 @@ void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
     u_edges[pixel] = center_z > 0.f ? PackEdges(saturate(1.25f - edges / (center_z * 0.011f))) : 1.f;
   }
 
-  u_ao[pixel] = 1.f;  // sky, overwritten by cortao_writeResult otherwise
+  u_ao[pixel] = 1.f.xx;  // sky, overwritten by cortao_writeResult otherwise
   if (center_z <= 0.f) return;
 
   // Parameters (CORTAOParameters.h populateMainPassParameters) from the game's XeGTAO constants:

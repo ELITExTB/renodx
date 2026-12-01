@@ -239,7 +239,7 @@ void LightMain(
   r5.xz = r6.xy * r5.xz;
   r5.xz = max(g_LightParam.m_Attenuation.ww, r5.xz);
   r5.xz = min(float2(1,1), r5.xz);
-  r0.x = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).x;
+  r0.x = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).y;
   r0.y = (uint)r0.w >> 5;
   r0.y = cmp((int)r0.y == 1);
   r0.y = r0.y ? 1.000000 : 0;

@@ -246,7 +246,7 @@ void LightMain(
   r2.y = g_SamplerGBuffer3_T.SampleLevel(g_SamplerGBuffer3_S_s, r0.xy, 0).w;
   r2.x = r2.x ? 0 : 1;
   r2.x = r2.y * r2.x;
-  r2.y = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).x;
+  r2.y = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).y;
   r2.x = min(1, r2.x);
   r2.y = -1 + r2.y;
   r2.x = r2.x * r2.y + 1;

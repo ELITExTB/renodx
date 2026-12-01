@@ -211,6 +211,19 @@ Design reviewed by Gemini (one round), all points checked against the code befor
   and ground in front of a wall) closed all 16 rays: distant bushes black, a wall below a coping
   ledge black. 1.0 is close to GT-VBAO.
 
+### Sky occlusion vs. lights, and downward normals (Dec 2026, B01scout's feedback)
+- Trace: the game's AO output (temporal pass u7, layout `(ao, ao, history weight, 0)` per
+  0x595895C7's `store_uav_typed u7.xyzw, r2.xxyz`) is read at t1 (`g_SamplerOcclusion`, `.x`) by
+  932 of the light pre-pass shaders (they lerp the light by it) and by the material shaders
+  (`g_AmbientParam`, ambient). With the sky occlusion multiplied in, lamps got darkened too.
+- Now: ao_a/ao_b are r16g16 (x with CORTAO's sky bits, y screen space only), the denoiser and the
+  temporal pass carry both, the result is `(AO with sky, AO without sky, weight, 0)`. The generated
+  light shaders read `.y` (generate_point_lights.py FixDecompile); without the mod's AO `.y` is the
+  game's `.x`. Lights are replaced while the sky occlusion is on (OnPointLightReplace).
+- Downward normals: rays below the horizontal get the flat ground's sky occlusion here
+  (mean sin^2 of the 8 horizons): CORTAO sets their bits stochastically (stratified), GT-VBAO lerps
+  sky/ground visibility by the cosine weighted upper share (1 + n.z) / 2.
+
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
 at full width (`0x6CFFD968`), then both bars are one `draw_indexed(12)` (2 quads) of the generic

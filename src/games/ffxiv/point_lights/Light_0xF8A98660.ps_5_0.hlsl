@@ -105,7 +105,7 @@ void LightMain(
   r0.w = g_SamplerGBuffer3_T.SampleLevel(g_SamplerGBuffer3_S_s, r0.xy, 0).w;
   r0.z = r0.w * r0.z;
   r0.z = min(1, r0.z);
-  r0.w = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).x;
+  r0.w = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).y;
   r0.x = g_SamplerDepth_T.Sample(g_SamplerDepth_S_s, r0.xy).x;
   r2.z = max(9.99999997e-007, r0.x);
   r0.x = -1 + r0.w;

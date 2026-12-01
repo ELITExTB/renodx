@@ -65,6 +65,9 @@ def FixDecompile(src: str) -> str:
     src = src.replace(f"{base}.{suffix}", f"{base}_{suffix}")
   # Struct cbuffers come out as "g_X.g_X.member".
   src = re.sub(r"\b(g_\w+)\.\1\.", r"\1.", src)
+  # The AO (g_SamplerOcclusion) holds the game's layout x = y = AO; with the mod's full res AO y is the
+  # AO without sky occlusion (ao_full_temporal), which must not darken lamps: lights read y.
+  src = re.sub(r"(g_SamplerOcclusion_T\.Sample\(g_SamplerOcclusion_S_s, r\d+\.[xyzw]{2}\))\.x\b", r"\1.y", src)
   # g_OmniShadowParam is an array of structs { float4x4 m_ViewProjectionMatrix[4]; float4 m_Resolution;
   # float4 m_ShadowTexCoordMinMax[4]; }. 3Dmigoto turns the dynamic register indexing into an index
   # of the outer array; the game indexes the members of element 0.

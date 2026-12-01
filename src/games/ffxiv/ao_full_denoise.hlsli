@@ -1,19 +1,20 @@
 // Full resolution spatial denoise (XeGTAO DenoisePass, as the game's 0x7E61645C / 0xD80B1E5E,
 // one pixel per thread). Dispatched by the addon behind the game's AO main pass, so the XeGTAO
-// constants are still bound at b1.
+// constants are still bound at b1. Two channels: x the AO with CORTAO's sky occlusion, y without
+// (read by the light shaders, see ao_full_temporal).
 #include "./ao_full_common.hlsli"
 
 cbuffer cConstant0 : register(b1) {
   float4 cConstant0[6] : packoffset(c0);
 }
 
-Texture2D<float> g_SourceAOT : register(t22);
+Texture2D<float2> g_SourceAOT : register(t22);
 Texture2D<float> g_SourceEdgesT : register(t23);
-RWTexture2D<float> u_ao : register(u0);
+RWTexture2D<float2> u_ao : register(u0);
 
 static uint2 g_size;
 
-float LoadAO(int2 p) {
+float2 LoadAO(int2 p) {
   return g_SourceAOT.Load(int3(clamp(p, int2(0, 0), int2(g_size) - 1), 0));
 }
 
@@ -50,7 +51,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float weight_bl = diagonal * (edges_c.w * edges_b.x + edges_c.x * edges_l.w);
   float weight_br = diagonal * (edges_c.y * edges_r.w + edges_c.w * edges_b.y);
 
-  float sum = blur_beta * LoadAO(p)
+  float2 sum = blur_beta * LoadAO(p)
               + edges_c.x * LoadAO(p + int2(-1, 0)) + edges_c.y * LoadAO(p + int2(1, 0))
               + edges_c.z * LoadAO(p + int2(0, -1)) + edges_c.w * LoadAO(p + int2(0, 1))
               + weight_tl * LoadAO(p + int2(-1, -1)) + weight_tr * LoadAO(p + int2(1, -1))

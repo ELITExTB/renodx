@@ -3,6 +3,17 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Fixed
+- **Sky Occlusion** no longer darkens lamps: the game's point, spot and area lights also read the
+  AO, so the sky occlusion (meant for the ambient light only) dimmed them too, very visibly with
+  GT-VBAO at high strength. The lights now get the AO without the sky occlusion. While Sky Occlusion
+  is on, the mod's light shaders are always used (with Lambert they look like vanilla).
+- **Sky Occlusion**: surfaces facing down (ceilings, undersides of arches) under cover no longer stay
+  brighter than everything around them. The light they get from below comes from the ground, which
+  only reflects the sky it gets itself, so it is now reduced like the sky over flat ground there.
+
 ## 1.5.2
 
 ### Fixed

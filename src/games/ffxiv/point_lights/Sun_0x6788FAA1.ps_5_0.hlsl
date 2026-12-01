@@ -262,7 +262,7 @@ void LightMain(
   r2.w = r2.w * r6.x + 1.0;
   r2.w = r2.w * r4.y;
   r5.xz = r2.ww * r5.xz;
-  r0.x = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).x;
+  r0.x = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).y;
   r0.y = asfloat(asuint(r0.w) >> (5u & 31u));
   r0.y = asfloat(-(int)(asint(r0.y) == 1));
   r0.y = asfloat(asuint(r0.y) & 0x3f800000u);

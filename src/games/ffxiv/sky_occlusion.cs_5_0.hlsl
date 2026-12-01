@@ -6,7 +6,9 @@
 // every frame. Each slice integrates the cosine weighted sky above both horizons around the
 // surface normal (GTAO slice integral, the zenith as the slice's axis), relative to the same slice
 // without occluders, so a wall facing open ground stays at 1 and the directions into its own
-// building don't count.
+// building don't count. The part of the normal's hemisphere below the horizontal sees the ground,
+// which reflects only the sky it gets itself: it keeps the visibility of flat ground here
+// (1 - mean sin^2 of the horizons), so ceilings under cover don't stay at 1.
 #include "./sky_occlusion_search.hlsli"
 
 Texture2D<float4> g_FullNormalT : register(t21); // full res G-buffer: xyz world normal + 0.5 (unbound: up)
@@ -51,12 +53,14 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const uint slices = CUSTOM_SKY_OCCLUSION_QUALITY >= 1.f ? 4u : 2u;
   float sky = 0.f;
   float open_sky = 0.f;
+  float ground_occlusion = 0.f;
   for (uint slice = 0u; slice < slices; ++slice) {
     const float angle = (slice + noise) * (AO_PI / slices);
     const float2 direction = float2(cos(angle), sin(angle));
     // Highest horizon on each side (sine of its elevation).
     const float2 max_sin = float2(SkyHorizonSine(search, direction, noise, SKY_STEPS),
                                   SkyHorizonSine(search, -direction, noise, SKY_STEPS));
+    ground_occlusion += dot(max_sin, max_sin);
 
     // The normal projected into the slice (zenith and direction): its angle from the zenith,
     // towards +direction, and its length as the slice's weight.
@@ -73,7 +77,10 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     sky += weight * (SliceArc(h2, gamma) - SliceArc(h1, gamma));
     open_sky += weight * (SliceArc(open2, gamma) - SliceArc(open1, gamma));
   }
-  // Surfaces that face away from the sky (ceilings) get none to lose.
-  const float visibility = open_sky > 1e-4f ? saturate(sky / open_sky) : 1.f;
+  // Cosine weighted share of the normal's hemisphere above the horizontal: (1 + n.z) / 2.
+  const float upper = 0.5f + 0.5f * normal.z;
+  const float sky_visibility = open_sky > 1e-4f ? saturate(sky / open_sky) : 1.f;
+  const float ground_visibility = 1.f - ground_occlusion / (2.f * slices);
+  const float visibility = lerp(ground_visibility, sky_visibility, upper);
   u_sky[vThreadID.xy] = lerp(1.f, visibility, saturate(CUSTOM_SKY_OCCLUSION) * SkyEdgeFade(search.far_uv));
 }
