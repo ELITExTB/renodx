@@ -166,8 +166,8 @@ Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into
 at full width (`0x6CFFD968`), then both bars are one `draw_indexed(12)` (2 quads) of the generic
 sprite shader `0xF902BB07` (vs `0xFF7197B3`) into the back buffer, before the UI. The same shader
 draws elsewhere offscreen (576x960, `draw(3)`). `OnDrawIndexedLetterbox` skips exactly that draw
-(12 indices, back buffer, pixel shader hash). Not yet verified in game whether the shots look right
-at full width.
+(12 indices, back buffer, pixel shader hash). Verified in game (several cutscenes, menus, with and
+without DLSS).
 
 ### Code review by Gemini (Dec 2026), verified against the code
 Fixed: the sun `0x7C37C5A0` (no fake specular, not underwater, +m_Direction, never reads
@@ -198,7 +198,7 @@ Open, not changed:
   fell back to after the UI). Now hooked on the scene copies `0x6CFFD968` / `0xB0CE42B9` (each
   draws into the back buffer exactly once per frame in all six traces) and `0x712EB335`, first one
   into the back buffer per frame wins (`reshade_rendered_before_ui`, reset at present). Effects now
-  run before the vignette.
+  run before the vignette. Verified in game: DLSS on/off x vignette on/off.
 
 ## Open list
 
