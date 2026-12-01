@@ -186,7 +186,11 @@ Open, not changed:
 - Wrapped suns with fake specular scale o1 (incl. the rim lights) by the sun contact shadows.
 - Ideas: normal-aware sky occlusion, depth-aware upsample of the half res result, fewer jittered
   directions per frame (temporal accumulation).
-- Question: is the vignette composite `0x712EB335` still drawn with the game's vignette option off?
+- Answered in game: with the game's vignette option off `0x712EB335` is skipped (ReShade Before UI
+  fell back to after the UI). Now hooked on the scene copies `0x6CFFD968` / `0xB0CE42B9` (each
+  draws into the back buffer exactly once per frame in all six traces) and `0x712EB335`, first one
+  into the back buffer per frame wins (`reshade_rendered_before_ui`, reset at present). Effects now
+  run before the vignette.
 
 ## Open list
 

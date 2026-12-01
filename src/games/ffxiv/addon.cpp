@@ -186,13 +186,19 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   sky_occlusion::OnAoMainPassDrawn(cmd_list);
 }
 
-// ReShade before UI: the effects run behind the last scene draw into the back buffer, the vignette
-// composite (the scene copy before it differs with and without DLSS). In frames without it
-// (loading screens) ReShade renders them at present as usual.
+// ReShade before UI: the effects run once per frame, behind the first scene draw into the back
+// buffer: the scene copy (0x6CFFD968 behind DLSS, 0xB0CE42B9 without; both are used elsewhere in
+// the frame too, the back buffer check picks the copy), else the vignette composite 0x712EB335 on
+// top of it (the game skips it with its vignette option off). In frames without them (loading
+// screens) ReShade renders at present as usual.
 float render_reshade_before_ui = 0.f;
+bool reshade_rendered_before_ui = false;
 
-void OnVignetteCompositeDrawn(reshade::api::command_list* cmd_list) {
-  if (render_reshade_before_ui == 0.f || !renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list)) return;
+void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
+  if (render_reshade_before_ui == 0.f || reshade_rendered_before_ui
+      || !renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list)) {
+    return;
+  }
   auto* cmd_list_data = renodx::utils::data::Get<renodx::utils::swapchain::CommandListData>(cmd_list);
   if (cmd_list_data == nullptr || cmd_list_data->current_render_targets.empty()) return;
   auto rtv = cmd_list_data->current_render_targets[0];
@@ -205,6 +211,7 @@ void OnVignetteCompositeDrawn(reshade::api::command_list* cmd_list) {
   });
   auto* data = renodx::utils::data::Get<renodx::utils::swapchain::DeviceData>(cmd_list->get_device());
   if (data == nullptr) return;
+  reshade_rendered_before_ui = true;
   // Not under the lock: render_effects runs ReShade's effect events.
   std::vector<reshade::api::effect_runtime*> runtimes;
   {
@@ -274,8 +281,10 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
-    // Vignette composite into the back buffer, the last scene draw before the UI
-    {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &OnVignetteCompositeDrawn}},
+    // Scene copy into the back buffer (behind DLSS / without), vignette composite: ReShade before UI
+    {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &OnSceneToBackBufferDrawn}},
+    {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &OnSceneToBackBufferDrawn}},
+    {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &OnSceneToBackBufferDrawn}},
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
@@ -1130,6 +1139,7 @@ void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain
   // Captured again each frame by the AO temporal pass (before the tone map). Without it (game AO
   // off, some cutscenes) the old views would stay, the game may reuse those textures.
   motion_blur_inputs = {};
+  reshade_rendered_before_ui = false;
   light_gbuffers = {};
 
   // Smoothed frame time for the motion blur shutter.

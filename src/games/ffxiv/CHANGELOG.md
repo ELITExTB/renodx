@@ -36,8 +36,9 @@ Rename `## Unreleased` to the version before tagging.
 - Sky occlusion: its height maps (about 43 MB of VRAM) are only allocated while it is enabled.
 - Full res AO: after switching it on, a resize or a loading screen the temporal pass could blend in
   stale or undefined history for a few frames.
-- ReShade Before UI: only runs on the back buffer, and no longer holds RenoDX's lock while ReShade
-  renders.
+- ReShade Before UI: didn't work with the game's vignette option off (the game then skips the
+  draw it hooked). It now runs behind the scene copy into the back buffer, once per frame; only on
+  the back buffer, and no longer holds RenoDX's lock while ReShade renders.
 - Final pass resources: a failed (re)creation could leave destroyed handles behind.
 - Sky Occlusion Range and Log Shadow Cascades are greyed out while the AO mode can't run sky
   occlusion.
