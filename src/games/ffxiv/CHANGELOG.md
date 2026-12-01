@@ -5,6 +5,9 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Changed
+- **Film Grain** goes up to 200 (twice the previous maximum strength).
+
 ### Fixed
 - **ReShade Before UI**: the effects got the game's image in its internal encoding (gamma 2.2,
   relative to UI white) instead of the swap chain's (scRGB, or PQ with HDR10 output), so HDR aware
