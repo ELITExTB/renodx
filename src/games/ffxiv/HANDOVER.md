@@ -180,8 +180,11 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   Experiment instead: `dxp/recipes/sm5/ps/ffxiv_parallax.recipe.yml` for the separate
   DirectXShaderPatcher addon (github.com/Izueh/DirectXShaderPatcher, runtime DXBC patching, MIT).
   It only swaps constants: `mad r, r, l(42), l(8)` (steps), `lt r, mip, l(3.5)` (cutoff) and
-  `add r, mip, l(1, -0.5)` (step divisor, fade start; three component layouts: zw, yz, xy). All
-  1104 asm variants have exactly one of each per POM layer. Our addon is not touched. Untested.
+  `add r, mip, l(1, -0.5)` (step divisor; three component layouts: zw, yz, xy), `mul r, r,
+  l(1/3)` and `mad r, -r, l(2/3), l(3)` (fade range). All 1104 asm variants have exactly one of
+  each per POM layer. The fade is an unclamped smoothstep of t = (mip - 0.5) / 3 with mip >= 0:
+  moving the start (first try, -1.5) made t = -0.5 at mip 0, s = 1, and POM vanished; only the
+  range may change. Loads and patches all 1632 variants in game. Our addon is not touched.
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).

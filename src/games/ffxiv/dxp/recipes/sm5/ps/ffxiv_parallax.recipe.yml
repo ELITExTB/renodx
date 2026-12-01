@@ -4,15 +4,19 @@
 # The game's POM (about 1630 bg material variants, one or two layers each):
 #   steps   = (8 + 42 * (1 - N.V)^2) / (mip + 1), linear march over NormalMap .z, one linear refinement
 #   only below mip 3.5, the offset fades out from mip 0.5 to mip 3.5 (smoothstep over 3 mips)
+#   (the fade is an unclamped smoothstep of t = (mip - 0.5) / 3; mip >= 0, so the start must stay at
+#   0.5, otherwise t goes below -0.5 near the camera and the offset cancels out or flips)
 # This recipe only swaps those constants. Shaders without the pattern stay untouched.
 #
 # Env variables (DXP overlay, "Apply env changes immediately" re-patches):
 #   pom_steps_base      vanilla 8:  steps when looking straight at the surface
 #   pom_steps_grazing   vanilla 42: extra steps at grazing angles
 #   pom_mip_offset      vanilla 1:  steps are divided by (mip + this); higher = fewer steps far away
-#   pom_fade_start_neg  vanilla -0.5: minus the mip where the fade out starts
-#   pom_cutoff_mip      vanilla 3.5: mip where POM ends; keep it at 3 - pom_fade_start_neg
-#                       (fade start + 3), otherwise POM pops off before the fade ends
+#   pom_cutoff_mip      vanilla 3.5: mip where POM ends, fade range R = cutoff - 0.5
+#   pom_fade_inv_range  vanilla 0.333333: 1 / R
+#   pom_fade_inv_range2 vanilla 0.666667: 2 / R
+#   The three must fit together:  cutoff 3.5 -> 0.333333, 0.666667   cutoff 4.5 -> 0.25, 0.5
+#                                 cutoff 5.5 -> 0.2, 0.4             cutoff 6.5 -> 0.166667, 0.333333
 version: 1
 meta:
   name: FFXIV Parallax
@@ -21,8 +25,9 @@ env:
   pom_steps_base: 16.0
   pom_steps_grazing: 64.0
   pom_mip_offset: 1.0
-  pom_fade_start_neg: -1.5
   pom_cutoff_mip: 4.5
+  pom_fade_inv_range: 0.25
+  pom_fade_inv_range2: 0.5
 steps:
   # Step count: mad r, r, l(42), l(8). Required: shaders without it are not POM shaders and stay
   # unchanged (the recipe stops here).
@@ -65,7 +70,7 @@ steps:
             - { capture: src }
             - { type: immediate32, immediates_f32: [pom_cutoff_mip] }
 
-  # Step divisor and fade start: add r.??, mip, l(1, -0.5) in one of three component layouts.
+  # Step divisor: add r.??, mip, l(1, -0.5) in one of three component layouts (fade start stays -0.5).
   - kind: apply_rule
     name: pom_fade_zw
     required: false
@@ -83,7 +88,7 @@ steps:
           operands:
             - { capture: dst }
             - { capture: src }
-            - { type: immediate32, immediates_f32: [0.0, 0.0, pom_mip_offset, pom_fade_start_neg] }
+            - { type: immediate32, immediates_f32: [0.0, 0.0, pom_mip_offset, -0.5] }
 
   - kind: apply_rule
     name: pom_fade_yz
@@ -102,7 +107,7 @@ steps:
           operands:
             - { capture: dst }
             - { capture: src }
-            - { type: immediate32, immediates_f32: [0.0, pom_mip_offset, pom_fade_start_neg, 0.0] }
+            - { type: immediate32, immediates_f32: [0.0, pom_mip_offset, -0.5, 0.0] }
 
   - kind: apply_rule
     name: pom_fade_xy
@@ -121,4 +126,43 @@ steps:
           operands:
             - { capture: dst }
             - { capture: src }
-            - { type: immediate32, immediates_f32: [pom_mip_offset, pom_fade_start_neg, 0.0, 0.0] }
+            - { type: immediate32, immediates_f32: [pom_mip_offset, -0.5, 0.0, 0.0] }
+
+  # Fade range: t = (mip - 0.5) * 1/3, then 3 - 2/3 * (mip - 0.5). One of each per POM layer.
+  - kind: apply_rule
+    name: pom_fade_t
+    match_mode: match_all
+    rewrite_mode: replace
+    rule:
+      match:
+        - opcode: mul
+          operands:
+            - { type: temp, capture: dst }
+            - { type: temp, capture: src }
+            - { type: immediate32, immediates_f32: [0.3333333432674408] }
+      emit:
+        - opcode: mul
+          operands:
+            - { capture: dst }
+            - { capture: src }
+            - { type: immediate32, immediates_f32: [pom_fade_inv_range] }
+
+  - kind: apply_rule
+    name: pom_fade_smoothstep
+    match_mode: match_all
+    rewrite_mode: replace
+    rule:
+      match:
+        - opcode: mad
+          operands:
+            - { type: temp, capture: dst }
+            - { type: temp, modifier: neg, capture: src }
+            - { type: immediate32, immediates_f32: [0.6666666865348816] }
+            - { type: immediate32, immediates_f32: [3.0] }
+      emit:
+        - opcode: mad
+          operands:
+            - { capture: dst }
+            - { capture: src }
+            - { type: immediate32, immediates_f32: [pom_fade_inv_range2] }
+            - { type: immediate32, immediates_f32: [3.0] }
