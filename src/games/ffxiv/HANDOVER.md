@@ -223,6 +223,8 @@ Design reviewed by Gemini (one round), all points checked against the code befor
 - Downward normals: rays below the horizontal get the flat ground's sky occlusion here
   (mean sin^2 of the 8 horizons): CORTAO sets their bits stochastically (stratified), GT-VBAO lerps
   sky/ground visibility by the cosine weighted upper share (1 + n.z) / 2.
+- Verified in game (Dec 2026): builds, ceilings under cover slightly darker (no longer glowing),
+  lamps in caves keep their light.
 
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
