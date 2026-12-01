@@ -11,6 +11,8 @@ Before a release, `## Unreleased` is renamed to the version.
 - **GT-VBAO and CORTAO keep their own values** for Quality, Strength, Radius and the Sky Occlusion
   settings: switching modes brings back each mode's own settings. Your current values stay with
   CORTAO; GT-VBAO starts with the defaults, its Quality now defaults to Medium (Ultra costs a lot more).
+- **Menu**: Bloom has its own section; Contact Shadows: Point Lights is shown in Simple mode; the AO
+  Debug View comes before the Log Shadow Cascades button.
 
 ## 1.5.3
 

@@ -56,16 +56,21 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 
 | Setting | Default | What it does |
 |---|---|---|
+| Vignette | 100 | Strength of the game's vignette, if it is on in the game options. |
+| Film Grain | 0 | RenoDX perceptual film grain (0–200), on the game image only (UI stays clean). |
+| Remove Cutscene Letterbox | Off | Removes the black bars at the sides of cutscenes on displays wider than 16:9, without Dalamud (works right after game patches). The shots are framed for 16:9, so the sides can show unfinished scenery. |
+| ReShade Before UI | Off | Runs your ReShade effects on the game image before the UI is drawn (after DLSS, works with the game's vignette on or off). Loading screens fall back to the end of the frame. |
+
+### Bloom
+
+| Setting | Default | What it does |
+|---|---|---|
 | Bloom | 100 | Strength of the game's bloom (0 = off). |
 | Bloom Type | Vanilla | *Vanilla*: the game's two blur levels. *Pyramid*: six levels, a wider and smoother glow (after Jimenez, Call of Duty: Advanced Warfare). |
 | Bloom Saturation *(Advanced)* | 50 | Color push of the bloom (50 = vanilla). |
 | Bloom Threshold Lift *(Advanced)* | 0.00 | Raises the bloom threshold so mid-bright surfaces stop glowing. |
 | Bloom Knee *(Advanced)* | 0.00 | Soft transition around the threshold. |
 | Bloom Radius *(Advanced)* | 100 | How far the glow spreads (up to 200). |
-| Vignette | 100 | Strength of the game's vignette, if it is on in the game options. |
-| Film Grain | 0 | RenoDX perceptual film grain (0–200), on the game image only (UI stays clean). |
-| Remove Cutscene Letterbox | Off | Removes the black bars at the sides of cutscenes on displays wider than 16:9, without Dalamud (works right after game patches). The shots are framed for 16:9, so the sides can show unfinished scenery. |
-| ReShade Before UI | Off | Runs your ReShade effects on the game image before the UI is drawn (after DLSS, works with the game's vignette on or off). Loading screens fall back to the end of the frame. |
 
 ### Motion blur
 
@@ -96,8 +101,8 @@ GT-VBAO and CORTAO keep their own values for Quality, Strength, Radius and the S
 | Sky Occlusion | 0 (off) | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO or GT-VBAO Full) and sun shadows: no effect in caves and some areas without open sky. |
 | Sky Occlusion Range *(Advanced)* | 256 m | How far around each pixel it looks for cover (8–1024 m). Limited by the game's shadow distance. |
 | Sky Occlusion Quality *(Advanced)* | Quality | *Performance* searches less per frame (a bit more noise right after fast camera moves). |
-| Log Shadow Cascades *(Advanced)* | – | Writes the extent of the game's sun shadow cascades to `reshade.log`; the last cascade shows how far Sky Occlusion Range is useful. |
 | Debug View *(Advanced)* | Off | Shows the ambient occlusion instead of the image. |
+| Log Shadow Cascades *(Advanced)* | – | Writes the extent of the game's sun shadow cascades to `reshade.log`; the last cascade shows how far Sky Occlusion Range is useful. |
 
 ### Lighting (Experimental)
 
@@ -112,7 +117,7 @@ pass) to change their diffuse shading and add contact shadows.
 | Contact Shadow Length *(Advanced)* | 0.50 | Length in yalms. |
 | Contact Shadow Thickness *(Advanced)* | 0.20 | Assumed object thickness. Lower = thin objects (grass, fences) cast less false shadow. |
 | Contact Shadow Strength *(Advanced)* | 50 | Strength of the contact shadows. |
-| Contact Shadows: Point Lights *(Advanced)* | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. *Debug* shows the shadow mask. |
+| Contact Shadows: Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. *Debug* shows the shadow mask. |
 
 ### Display output
 
