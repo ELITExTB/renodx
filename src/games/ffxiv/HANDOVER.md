@@ -279,6 +279,8 @@ Open, not changed:
   real back buffer (r10g10b10a2) is only written by the proxy at present. So: game image -> scratch
   -> decode into the back buffer -> effects -> back buffer -> effects_copy -> encode into the game
   image (scratch doubles as effects_copy when the formats match).
+  Verified in game (Dec 2026): HDR10 and scRGB, Lilium's HDR analysis compiles and matches on/off
+  (HDR10: 939 vs 965 nits peak, 3.05 vs 3.08 avg), UI correct, resolution change works.
 - **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the
