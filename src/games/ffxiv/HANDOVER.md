@@ -163,8 +163,8 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
 
 ## Open list
 
-- **Render ReShade before UI** (tester request, replaces Gaolbreak/REST for that purpose): in, not
-  yet tested in game. Setting "ReShade Before UI" (Effects), `OnVignetteCompositeDrawn` on
+- **Render ReShade before UI** (tester request, replaces Gaolbreak/REST for that purpose): in and
+  verified in game (Dec 2026). Setting "ReShade Before UI" (Effects), `OnVignetteCompositeDrawn` on
   `0x712EB335` calls `render_effects` on the back buffer clone (same as the Endfield mod; ReShade
   then skips its own pass at present). Traces (main menu, character select, outside and housing
   with DLSS via OptiScaler, both again with DLSS off and TAA): the back buffer always gets exactly
