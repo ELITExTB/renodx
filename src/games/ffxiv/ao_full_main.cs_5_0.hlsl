@@ -99,8 +99,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float3 view_vec = normalize(-position);
   normal = normalize(normal + max(0.f, -dot(normal, view_vec)) * view_vec);
 
-  float radius_blend = saturate(0.5f * (pixel_z - 0.5f));
-  float effect_radius = cConstant0[0].x * lerp(0.25f, cConstant0[0].y, radius_blend) * CUSTOM_AO_RADIUS;
+  float effect_radius = AoEffectRadius(cConstant0[0], pixel_z);
   float falloff_range = cConstant0[0].z * effect_radius;
   float falloff_mul = -1.f / falloff_range;
   float falloff_add = (1.f - cConstant0[0].z) * effect_radius / falloff_range + 1.f;

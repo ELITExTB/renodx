@@ -774,6 +774,20 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "AOSkyOcclusionQuality",
+        .binding = &shader_injection.custom_sky_occlusion_quality,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Sky Occlusion Quality",
+        .section = "Ambient Occlusion",
+        .tooltip = "Directions searched per frame. Performance: 4 (about half the cost), Quality: 8.\n"
+                   "The directions rotate every frame and the AO's temporal pass averages them; Performance can\n"
+                   "show a little more noise right after fast camera moves.",
+        .labels = {"Performance", "Quality"},
+        .is_enabled = &sky_occlusion::Enabled,
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "Log Shadow Cascades",
         .section = "Ambient Occlusion",

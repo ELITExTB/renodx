@@ -56,7 +56,7 @@ struct ShaderInjectData {
   float custom_hue_shift;   // 0 = hue of the HDR signal, 1 = hue of the vanilla per channel clip
   float custom_sky_occlusion;        // 0..1, large scale AO from the height map (sky_occlusion.hpp)
   float custom_sky_occlusion_range;  // meters
-  float padding0;
+  float custom_sky_occlusion_quality;  // 0 = 4 directions per frame, 1 = 8
 };
 
 #ifdef __cplusplus
@@ -99,6 +99,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_BLOOM_SATURATION    shader_injection.custom_bloom_saturation
 #define CUSTOM_BLOOM_THRESHOLD     shader_injection.custom_bloom_threshold
 #define CUSTOM_BLOOM_KNEE          shader_injection.custom_bloom_knee
+#define CUSTOM_AO_MODE             shader_injection.custom_ao_mode
 #define CUSTOM_AO_QUALITY          shader_injection.custom_ao_quality
 #define CUSTOM_AO_STRENGTH         shader_injection.custom_ao_strength
 #define CUSTOM_AO_RADIUS           shader_injection.custom_ao_radius
@@ -125,6 +126,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 #define CUSTOM_SKY_OCCLUSION       shader_injection.custom_sky_occlusion
 #define CUSTOM_SKY_OCCLUSION_RANGE shader_injection.custom_sky_occlusion_range
+#define CUSTOM_SKY_OCCLUSION_QUALITY shader_injection.custom_sky_occlusion_quality
 
 #include "../../shaders/renodx.hlsl"
 #endif

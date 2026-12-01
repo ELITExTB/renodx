@@ -85,8 +85,7 @@ void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
   const float max_screenspace_radius_height_ratio = 0.2f;
   float max_apparent = abs(c3.y) * max_screenspace_radius_height_ratio;
 
-  float radius_blend = saturate(0.5f * (center_z - 0.5f));
-  float radius = cConstant0[0].x * lerp(0.25f, cConstant0[0].y, radius_blend) * CUSTOM_AO_RADIUS;
+  float radius = AoEffectRadius(cConstant0[0], center_z);
 
   CORTAOMainPassParameters params;
   params.packedResolution = g_size.x | (g_size.y << 16u);

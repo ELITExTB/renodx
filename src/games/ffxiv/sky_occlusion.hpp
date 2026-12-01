@@ -404,13 +404,13 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0, {{0u}});
 
   // Sky pass.
-  ao_full::PushSrvs(cmd_list, 20, {ao_full::state.depth_srv, {0u}});
+  ao_full::PushSrvs(cmd_list, 20, {ao_full::state.depth_srv, ao_full::state.normal_srv});
   ao_full::PushSrvs(cmd_list, 27, {state.sky_data_srv, state.near_map.srv, state.far_map.srv});
   ao_full::PushUavs(cmd_list, 0, {state.result.uav});
   ao_full::Dispatch(cmd_list, state.sky, width, height);
   ao_full::PushUavs(cmd_list, 0, {{0u}});
   ao_full::PushSrvs(cmd_list, 27, {{0u}, {0u}, {0u}});
-  ao_full::PushSrvs(cmd_list, 20, {{0u}});
+  ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});
   ao_full::RestoreUavs(cmd_list, saved_uavs);
 
   ao_full::state.sky_occlusion = state.result.srv;

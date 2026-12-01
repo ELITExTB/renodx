@@ -1,7 +1,18 @@
 # Changelog – RenoDX Final Fantasy XIV (modernize)
 
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
-Rename `## 1.4.0
+Rename `## Unreleased
+
+### Changed
+- **Sky Occlusion** follows the surface normal: walls, cliffs and pillars are no longer darkened by
+  their own building or rock (only the sky in front of a surface counts), and occluders within the
+  screen space AO's radius are left to CORTAO / GT-VBAO, so close cover isn't darkened twice.
+
+### Added
+- **Sky Occlusion Quality** (Advanced): Performance searches 4 directions per frame instead of 8,
+  about half the cost; the directions rotate every frame and the AO's temporal pass averages them.
+
+## 1.4.0
 
 ### Added
 - **Sky Occlusion** (Ambient Occlusion, default 0 = off): large scale AO. Darkens the

@@ -161,6 +161,17 @@ State: release 1.4.0 (tag `ffxiv-v1.4.0`, created by hand).
 3. `python generate_point_lights.py <decompiled folder> <translated folder>`
 4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
 
+### Sky occlusion: normals and AO radius (after 1.4.0)
+Idea from the review plus Tom's point that it shouldn't be layered over the AO. The horizon search
+runs in slices (4, Performance 2; opposite directions paired), each integrated around the G-buffer
+normal (t21, world xyz + 0.5; sky space x = x, y = -z, up = y) with the GTAO slice integral
+(`SliceArc`, zenith as the slice axis) and divided by the same slice without occluders: an up
+normal gives exactly the old 1 - sin^2 average; a wall facing open ground stays 1. Samples whose
+3D distance (horizontal distance, height difference) is inside the AO's effect radius are skipped:
+`AoEffectRadius` in ao_full_common.hlsli (shared with GT-VBAO and CORTAO), for CORTAO also its on
+screen limit. Not yet tested in game. Next step if wanted: merge the height map horizons into
+CORTAO's sector bitmask (one AO, two sources), a bigger change.
+
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
 at full width (`0x6CFFD968`), then both bars are one `draw_indexed(12)` (2 quads) of the generic

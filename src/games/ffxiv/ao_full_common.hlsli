@@ -13,6 +13,13 @@
 static const float AO_PI = 3.14159265f;
 static const float AO_PI_HALF = 1.57079633f;
 
+// The AO's effect radius (view space meters) at linear depth z, from the game's AO constants
+// (cConstant0[0] of the AO main pass) and the Radius setting. Shared by GT-VBAO, CORTAO and the
+// sky occlusion (which leaves the occluders inside it to them).
+float AoEffectRadius(float4 c0, float z) {
+  return c0.x * lerp(0.25f, c0.y, saturate(0.5f * (z - 0.5f))) * CUSTOM_AO_RADIUS;
+}
+
 // XeGTAO packed edges (2 bits per direction: L R T B).
 float4 UnpackEdges(float packed) {
   uint value = (uint)(packed * 255.5f);
