@@ -19,7 +19,11 @@ State: release 1.4.0 (tag `ffxiv-v1.4.0`, created by hand).
 - **Commits:** `[mod:ffxiv] Summary` titles; the CHANGELOG gets an entry under `## Unreleased`.
 - **Releases:** rename `## Unreleased` to the version, push; the release (tag `ffxiv-vX.Y.Z`,
   target `ffxiv-modernize`) is created on GitHub by hand with that section as notes. Tag pushes
-  from automation are blocked.
+  from automation are blocked. The new tag starts `.github/workflows/release-ffxiv.yml`, which
+  builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
+  notes from the CHANGELOG section), no manual build needed. If the branch already has newer
+  commits, the tag must point at the release commit: the release form's target list only shows
+  the default branch, so push a helper branch at that commit and pick it (deleted afterwards).
 - **Licenses:** everything must stay MIT compatible. Ideas from other projects are reimplemented
   and credited (credits in `addon.cpp`). No code from GPL/AGPL (Skyrim Community Shaders,
   Gaolbreak) or non-commercial (ReBlur) projects; reading their docs for concepts is fine.
