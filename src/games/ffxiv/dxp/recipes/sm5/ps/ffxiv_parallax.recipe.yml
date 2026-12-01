@@ -1,0 +1,124 @@
+# FFXIV parallax occlusion mapping (bg materials) - DirectXShaderPatcher recipe
+# https://github.com/Izueh/DirectXShaderPatcher (dxp.addon64, next to ReShade and the RenoDX addon)
+#
+# The game's POM (about 1630 bg material variants, one or two layers each):
+#   steps   = (8 + 42 * (1 - N.V)^2) / (mip + 1), linear march over NormalMap .z, one linear refinement
+#   only below mip 3.5, the offset fades out from mip 0.5 to mip 3.5 (smoothstep over 3 mips)
+# This recipe only swaps those constants. Shaders without the pattern stay untouched.
+#
+# Env variables (DXP overlay, "Apply env changes immediately" re-patches):
+#   pom_steps_base      vanilla 8:  steps when looking straight at the surface
+#   pom_steps_grazing   vanilla 42: extra steps at grazing angles
+#   pom_mip_offset      vanilla 1:  steps are divided by (mip + this); higher = fewer steps far away
+#   pom_fade_start_neg  vanilla -0.5: minus the mip where the fade out starts
+#   pom_cutoff_mip      vanilla 3.5: mip where POM ends; keep it at 3 - pom_fade_start_neg
+#                       (fade start + 3), otherwise POM pops off before the fade ends
+version: 1
+meta:
+  name: FFXIV Parallax
+  description: More steps and a longer range for the game's parallax occlusion mapping.
+env:
+  pom_steps_base: 16.0
+  pom_steps_grazing: 64.0
+  pom_mip_offset: 1.0
+  pom_fade_start_neg: -1.5
+  pom_cutoff_mip: 4.5
+steps:
+  # Step count: mad r, r, l(42), l(8). Required: shaders without it are not POM shaders and stay
+  # unchanged (the recipe stops here).
+  - kind: apply_rule
+    name: pom_steps
+    match_mode: match_all
+    rewrite_mode: replace
+    rule:
+      match:
+        - opcode: mad
+          operands:
+            - { type: temp, capture: dst }
+            - { type: temp, capture: src }
+            - { type: immediate32, immediates_f32: [42.0] }
+            - { type: immediate32, immediates_f32: [8.0] }
+      emit:
+        - opcode: mad
+          operands:
+            - { capture: dst }
+            - { capture: src }
+            - { type: immediate32, immediates_f32: [pom_steps_grazing] }
+            - { type: immediate32, immediates_f32: [pom_steps_base] }
+
+  # POM range: lt r, mip, l(3.5)
+  - kind: apply_rule
+    name: pom_cutoff
+    match_mode: match_all
+    rewrite_mode: replace
+    rule:
+      match:
+        - opcode: lt
+          operands:
+            - { type: temp, capture: dst }
+            - { type: temp, capture: src }
+            - { type: immediate32, immediates_f32: [3.5] }
+      emit:
+        - opcode: lt
+          operands:
+            - { capture: dst }
+            - { capture: src }
+            - { type: immediate32, immediates_f32: [pom_cutoff_mip] }
+
+  # Step divisor and fade start: add r.??, mip, l(1, -0.5) in one of three component layouts.
+  - kind: apply_rule
+    name: pom_fade_zw
+    required: false
+    match_mode: match_all
+    rewrite_mode: replace
+    rule:
+      match:
+        - opcode: add
+          operands:
+            - { type: temp, capture: dst }
+            - { type: temp, capture: src }
+            - { type: immediate32, immediates_f32: [0.0, 0.0, 1.0, -0.5] }
+      emit:
+        - opcode: add
+          operands:
+            - { capture: dst }
+            - { capture: src }
+            - { type: immediate32, immediates_f32: [0.0, 0.0, pom_mip_offset, pom_fade_start_neg] }
+
+  - kind: apply_rule
+    name: pom_fade_yz
+    required: false
+    match_mode: match_all
+    rewrite_mode: replace
+    rule:
+      match:
+        - opcode: add
+          operands:
+            - { type: temp, capture: dst }
+            - { type: temp, capture: src }
+            - { type: immediate32, immediates_f32: [0.0, 1.0, -0.5, 0.0] }
+      emit:
+        - opcode: add
+          operands:
+            - { capture: dst }
+            - { capture: src }
+            - { type: immediate32, immediates_f32: [0.0, pom_mip_offset, pom_fade_start_neg, 0.0] }
+
+  - kind: apply_rule
+    name: pom_fade_xy
+    required: false
+    match_mode: match_all
+    rewrite_mode: replace
+    rule:
+      match:
+        - opcode: add
+          operands:
+            - { type: temp, capture: dst }
+            - { type: temp, capture: src }
+            - { type: immediate32, immediates_f32: [1.0, -0.5, 0.0, 0.0] }
+      emit:
+        - opcode: add
+          operands:
+            - { capture: dst }
+            - { capture: src }
+            - { type: immediate32, immediates_f32: [pom_mip_offset, pom_fade_start_neg, 0.0, 0.0] }

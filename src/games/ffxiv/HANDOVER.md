@@ -177,6 +177,11 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   `8 + 42 * (1 - N.V)^2` steps divided by (mip + 1), one linear refinement, only below mip 3.5,
   faded from mip 0.5). Improvable (steps, binary refinement, distance, strength) only with a
   generator over all variants; not worth the addon size and the risk.
+  Experiment instead: `dxp/recipes/sm5/ps/ffxiv_parallax.recipe.yml` for the separate
+  DirectXShaderPatcher addon (github.com/Izueh/DirectXShaderPatcher, runtime DXBC patching, MIT).
+  It only swaps constants: `mad r, r, l(42), l(8)` (steps), `lt r, mip, l(3.5)` (cutoff) and
+  `add r, mip, l(1, -0.5)` (step divisor, fade start; three component layouts: zw, yz, xy). All
+  1104 asm variants have exactly one of each per POM layer. Our addon is not touched. Untested.
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).

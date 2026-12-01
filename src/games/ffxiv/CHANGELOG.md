@@ -15,6 +15,10 @@ Rename `## Unreleased` to the version before tagging.
   it to reshade.log). Needs full resolution AO (CORTAO or GT-VBAO Full).
   Only works where the game draws sun shadows: no effect in caves and some areas without open sky
   (e.g. dense forests).
+- **Parallax recipe (Experimental, optional)**: `dxp/recipes/sm5/ps/ffxiv_parallax.recipe.yml` for
+  the separate DirectXShaderPatcher addon (`dxp.addon64`). More steps and a longer range for the
+  game's parallax occlusion mapping on ground, rock and wall materials. Not part of the RenoDX
+  addon; copy the `dxp` folder next to the game exe together with `dxp.addon64`.
 
 ### Fixed
 - AO Debug View showed nothing in areas where the game skips its color grading pass (housing, gpose,
