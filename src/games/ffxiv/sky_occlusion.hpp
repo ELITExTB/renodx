@@ -10,15 +10,17 @@
  *
  * At the first draw of each cascade its camera constants are copied into the mod's buffer (one
  * small copy per cascade, nothing else happens during the shadow pass). Behind the game's AO main
- * pass, when the cascades are complete:
+ * pass, when the cascades are complete, before the full res AO's passes:
  *   - sky_occlusion_build: cascade clip -> camera relative sky space matrices, placement of the
  *     two height maps (2048x2048 each, near: +-128 m, far: the whole range),
  *   - sky_occlusion_scatter: every cascade texel is the first surface the sun hits; reprojected
  *     into the height maps they keep the highest per texel (InterlockedMax); blocks of the fine
  *     near cascades write only their highest point,
  *   - sky_occlusion_downsample: max filtered mips (far samples, gaps of the coarse cascades),
- *   - sky_occlusion: per pixel horizon search at half resolution; the full res AO temporal pass
- *     multiplies it in.
+ *   - per pixel horizon search at half resolution: for GT-VBAO a visibility (sky_occlusion) the
+ *     full res AO temporal pass multiplies in; for CORTAO the horizons in 8 directions
+ *     (sky_occlusion_horizons) its main pass tests its rays against (one bit mask for both).
+ * All of this runs before the full res AO's own passes.
  * On request (button in the menu) the cascades' extent is logged, read back a few frames later
  * (no stall): the game's shadow distance is the useful limit of the range.
  * Needs the full res AO (GT-VBAO Full or CORTAO) and sun shadows (no effect where the game draws
@@ -64,6 +66,7 @@ struct State {
   reshade::api::pipeline scatter = {0u};
   reshade::api::pipeline downsample = {0u};
   reshade::api::pipeline sky = {0u};
+  reshade::api::pipeline horizons = {0u};
 
   // Camera constants of each cascade (copied from the game's buffers) and the sky data.
   reshade::api::resource cascade_cameras = {0u};
@@ -79,7 +82,7 @@ struct State {
   // Created while the sky occlusion is enabled (OnPresent), about 43 MB together.
   ao_full::Pyramid near_map;  // r32_uint, EncodeSkyHeight
   ao_full::Pyramid far_map;
-  ao_full::Texture result;    // half resolution
+  ao_full::Texture result;    // half resolution: r8_unorm visibility (GT-VBAO), r32g32_uint horizons (CORTAO)
 
   // The game's cascade atlas and the mod's view of it.
   reshade::api::resource atlas = {0u};
@@ -123,6 +126,7 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.scatter = ao_full::CreateComputePipeline(device, __sky_occlusion_scatter);
   state.downsample = ao_full::CreateComputePipeline(device, __sky_occlusion_downsample);
   state.sky = ao_full::CreateComputePipeline(device, __sky_occlusion);
+  state.horizons = ao_full::CreateComputePipeline(device, __sky_occlusion_horizons);
 
   const auto float4_format = reshade::api::format::r32g32b32a32_float;
   if (device->create_resource(
@@ -175,7 +179,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
       device->destroy_resource(resource);
     }
   }
-  for (auto pipeline : {state.build, state.scatter, state.downsample, state.sky}) {
+  for (auto pipeline : {state.build, state.scatter, state.downsample, state.sky, state.horizons}) {
     if (pipeline.handle != 0u) {
       device->destroy_pipeline(pipeline);
     }
@@ -185,7 +189,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 
 inline bool ResourcesReady() {
   return state.build.handle != 0u && state.scatter.handle != 0u && state.downsample.handle != 0u
-         && state.sky.handle != 0u && state.cascade_cameras_srv.handle != 0u
+         && state.sky.handle != 0u && state.horizons.handle != 0u && state.cascade_cameras_srv.handle != 0u
          && state.sky_data_srv.handle != 0u && state.sky_data_uav.handle != 0u && state.zero_rows.handle != 0u
          && state.near_map.resource.handle != 0u && state.far_map.resource.handle != 0u
          && ao_full::state.constants_layout.handle != 0u;
@@ -328,13 +332,17 @@ inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32
 // ----------------------------------------------------------------------------------------------
 // Height map and sky pass
 
-// Behind the game's AO main pass, after the full res AO's own passes: the game's main camera
+// Behind the game's AO main pass, before the full res AO's own passes: the game's main camera
 // constants (b0) and AO constants (b1) are still bound, the cascades are complete. Hands the
-// result to the full res AO's temporal pass.
+// result to the full res AO (CORTAO's main pass or the temporal pass).
 inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   if (state.captured_cascades == 0u || state.atlas.handle == 0u || !Enabled() || !ResourcesReady()) return;
-  if (!ao_full::state.spatial_ready || ao_full::state.depth_srv.handle == 0u) return;
+  if (!ao_full::PipelinesReady() || ao_full::state.depth_srv.handle == 0u || ao_full::state.normal_srv.handle == 0u
+      || ao_full::state.normal_resource.handle == 0u) {
+    return;
+  }
   auto* device = cmd_list->get_device();
+  const bool cortao = ao_full::UseCortao();
 
   if (state.atlas_srv.handle == 0u) {
     // The atlas' depth format, typeless, read as its depth channel. The default typed format of
@@ -350,16 +358,19 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
     }
   }
 
-  const uint32_t width = (ao_full::state.width + 1u) / 2u;
-  const uint32_t height = (ao_full::state.height + 1u) / 2u;
+  // Sized like the full res AO's textures (the G-buffer normals).
+  const auto normal_desc = device->get_resource_desc(ao_full::state.normal_resource);
+  const uint32_t width = (normal_desc.texture.width + 1u) / 2u;
+  const uint32_t height = (normal_desc.texture.height + 1u) / 2u;
+  const auto result_format = cortao ? reshade::api::format::r32g32_uint : reshade::api::format::r8_unorm;
   if (state.result.resource.handle != 0u) {
     auto desc = device->get_resource_desc(state.result.resource);
-    if (desc.texture.width != width || desc.texture.height != height) {
+    if (desc.texture.width != width || desc.texture.height != height || desc.texture.format != result_format) {
       ao_full::DestroyTexture(device, state.result);
     }
   }
   if (state.result.resource.handle == 0u
-      && !ao_full::CreateTexture(device, width, height, reshade::api::format::r8_unorm, state.result)) {
+      && !ao_full::CreateTexture(device, width, height, result_format, state.result)) {
     ao_full::DestroyTexture(device, state.result);
     return;
   }
@@ -407,13 +418,18 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushSrvs(cmd_list, 20, {ao_full::state.depth_srv, ao_full::state.normal_srv});
   ao_full::PushSrvs(cmd_list, 27, {state.sky_data_srv, state.near_map.srv, state.far_map.srv});
   ao_full::PushUavs(cmd_list, 0, {state.result.uav});
-  ao_full::Dispatch(cmd_list, state.sky, width, height);
+  ao_full::Dispatch(cmd_list, cortao ? state.horizons : state.sky, width, height);
   ao_full::PushUavs(cmd_list, 0, {{0u}});
   ao_full::PushSrvs(cmd_list, 27, {{0u}, {0u}, {0u}});
   ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});
   ao_full::RestoreUavs(cmd_list, saved_uavs);
 
-  ao_full::state.sky_occlusion = state.result.srv;
+  if (cortao) {
+    ao_full::state.sky_horizons = state.result.srv;
+    ao_full::state.sky_data = state.sky_data_srv;
+  } else {
+    ao_full::state.sky_occlusion = state.result.srv;
+  }
 }
 
 inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,

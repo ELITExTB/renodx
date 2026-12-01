@@ -8,9 +8,16 @@ Rename `## Unreleased
   their own building or rock (only the sky in front of a surface counts), and occluders within the
   screen space AO's radius are left to CORTAO / GT-VBAO, so close cover isn't darkened twice.
 
+- **Sky Occlusion with CORTAO** is now part of CORTAO itself instead of a second layer on top: each of
+  CORTAO's rays the screen space leaves open is tested against the horizons of the height maps, so
+  both share one result (nothing counted twice), low horizons count down to the horizontal, and the
+  AO's denoisers smooth the sky occlusion too. Only the sky above the horizontal is occluded (below
+  it the game's ambient is ground bounce). GT-VBAO keeps the previous sky occlusion.
+
 ### Added
-- **Sky Occlusion Quality** (Advanced): Performance searches 4 directions per frame instead of 8,
-  about half the cost; the directions rotate every frame and the AO's temporal pass averages them.
+- **Sky Occlusion Quality** (Advanced): Performance searches less per frame (GT-VBAO: 4 directions
+  instead of 8; CORTAO: 4 steps per direction instead of 6); the search rotates every frame and the
+  AO's temporal pass averages it.
 
 ## 1.4.0
 

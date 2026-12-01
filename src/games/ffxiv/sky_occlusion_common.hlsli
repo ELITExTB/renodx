@@ -63,4 +63,26 @@ float DecodeSkyHeight(uint value) {
   return (float)(value - 1u) / SKY_HEIGHT_STEPS;
 }
 
+// Horizons for CORTAO (sky_occlusion_horizons): per half res texel the sine of the highest
+// occluder's elevation in 8 directions, 8 bits each (directions 0-3 in x, 4-7 in y). Direction k
+// points at sky space angle (k + SkyAzimuthOffset) * 45 degrees; the offset changes per texel and
+// frame, so pillars between two directions leave no fixed star pattern.
+static const uint SKY_HORIZON_DIRECTIONS = 8u;
+
+float SkyAzimuthOffset(uint2 half_pixel) {
+  return frac(52.9829189f * frac(dot(float2(half_pixel) + 5.588238f * CUSTOM_FRAME_INDEX,
+                                     float2(0.06711056f, 0.00583715f))));
+}
+
+float SkyHorizon(uint2 packed, uint direction) {
+  return float(((direction < 4u ? packed.x : packed.y) >> ((direction & 3u) * 8u)) & 255u) / 255.f;
+}
+
+// Fades the sky occlusion out over the outer 15% of the far map: no hard square edge in the
+// distance (the search there also runs out of the map).
+float SkyEdgeFade(float2 far_uv) {
+  const float2 edge = abs(far_uv * 2.f - 1.f);
+  return saturate((1.f - max(edge.x, edge.y)) / 0.15f);
+}
+
 #endif  // SRC_GAMES_FFXIV_SKY_OCCLUSION_COMMON_HLSLI_

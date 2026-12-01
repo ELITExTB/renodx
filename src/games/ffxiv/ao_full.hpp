@@ -10,9 +10,10 @@
  *     reads that frame's contents (the G-buffer is written before the AO),
  *   - behind the game's main pass, GT-VBAO: own full res depth pyramid (linear depth + material thin
  *     compensation, 6 mips) + full res GT-VBAO; or CORTAO: packed depth/normal (6 mips) +
- *     CORTAO main pass (Daniel Isheden, MIT); then 2 spatial denoise passes (own textures),
+ *     CORTAO main pass (Daniel Isheden, MIT, tests its rays against the sky horizons of
+ *     sky_occlusion.hpp too); then 2 spatial denoise passes (own textures),
  *   - behind the game's temporal pass (its bindings still bound): full res temporal filter into
- *     the mod's own ping-pong result, with the sky occlusion (sky_occlusion.hpp) multiplied in,
+ *     the mod's own ping-pong result, with GT-VBAO's sky occlusion (sky_occlusion.hpp) multiplied in,
  *   - every pixel shader bind of the game's temporal output is redirected to the full res
  *     result (all readers sample it by UV).
  */
@@ -85,8 +86,11 @@ struct State {
   reshade::api::resource_view cortao_lut_srv = {0u};
 
   // Per frame.
-  // Sky occlusion of this frame (sky_occlusion.hpp, not owned), multiplied in by the temporal pass.
+  // Sky occlusion of this frame (sky_occlusion.hpp, not owned): GT-VBAO's, multiplied in by the
+  // temporal pass, or the horizons and sky data CORTAO's main pass reads.
   reshade::api::resource_view sky_occlusion = {0u};
+  reshade::api::resource_view sky_horizons = {0u};
+  reshade::api::resource_view sky_data = {0u};
   bool spatial_ready = false;
   bool result_ready = false;
   // result[current ^ 1] holds the previous frame's result: false after (re)creation and after any
@@ -416,11 +420,11 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     Dispatch(cmd_list, state.cortao_prepass);
     PushUavs(cmd_list, 0, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
 
-    PushSrvs(cmd_list, 26, {state.cortao_packed.srv, state.cortao_lut_srv});
+    PushSrvs(cmd_list, 26, {state.cortao_packed.srv, state.cortao_lut_srv, state.sky_horizons, state.sky_data});
     PushUavs(cmd_list, 0, {state.ao_a.uav, state.edges.uav});
     Dispatch(cmd_list, state.cortao_main[QualityIndex()], 0u, 0u, 16u);
     PushUavs(cmd_list, 0, {{0u}, {0u}});
-    PushSrvs(cmd_list, 26, {{0u}, {0u}});
+    PushSrvs(cmd_list, 26, {{0u}, {0u}, {0u}, {0u}});
   } else {
     // GT-VBAO: depth pyramid, mip 0 from the game's full res depth + materials, then the mips.
     PushSrvs(cmd_list, 20, {state.depth_srv, state.normal_srv});
@@ -541,6 +545,8 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   state.spatial_ready = false;
   state.capture_armed = false;
   state.sky_occlusion = {0u};
+  state.sky_horizons = {0u};
+  state.sky_data = {0u};
   ++state.frame;
   std::erase_if(state.game_outputs, [](const State::GameOutput& output) { return state.frame - output.last_seen > 4u; });
 }

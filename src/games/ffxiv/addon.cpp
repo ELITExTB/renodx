@@ -180,11 +180,11 @@ bool OnAoMainPass(reshade::api::command_list* cmd_list) {
   return shader_injection.custom_ao_mode == 1.f && shader_injection.custom_ao_resolution == 0.f;
 }
 
-// Behind the game's AO main pass: the full res AO's main and denoise passes, then the sky
-// occlusion (both need the game's AO constants that are still bound).
+// Behind the game's AO main pass: the sky occlusion (CORTAO's main pass reads its horizons), then
+// the full res AO's main and denoise passes (both need the game's AO constants that are still bound).
 void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
-  ao_full::OnMainPassDrawn(cmd_list);
   sky_occlusion::OnAoMainPassDrawn(cmd_list);
+  ao_full::OnMainPassDrawn(cmd_list);
 }
 
 // ReShade before UI: the effects run once per frame, behind the first scene draw into the back
@@ -780,8 +780,8 @@ renodx::utils::settings::Settings settings = {
         .default_value = 1.f,
         .label = "Sky Occlusion Quality",
         .section = "Ambient Occlusion",
-        .tooltip = "Directions searched per frame. Performance: 4 (about half the cost), Quality: 8.\n"
-                   "The directions rotate every frame and the AO's temporal pass averages them; Performance can\n"
+        .tooltip = "Search effort per frame. GT-VBAO: 4 or 8 directions; CORTAO: 4 or 6 steps per direction.\n"
+                   "The search rotates every frame and the AO's temporal pass averages it; Performance can\n"
                    "show a little more noise right after fast camera moves.",
         .labels = {"Performance", "Quality"},
         .is_enabled = &sky_occlusion::Enabled,

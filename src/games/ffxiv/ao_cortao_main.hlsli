@@ -1,7 +1,12 @@
 // CORTAO main pass on FFXIV (occlusion only, 16 rays, occluder lookup table), plus the depth edges
 // for the mod's XeGTAO style denoiser. CORTAO_SAMPLE_COUNT is set by the permutation file.
 // Dispatched behind the game's AO main pass (b0 camera, b1 XeGTAO constants still bound).
+//
+// Sky occlusion (sky_occlusion_horizons, t28/t29 bound while it is on): every ray the screen
+// space misses is tested against the horizons of the height maps, so both occlusions share one
+// bit mask (no double counting, the normal's hemisphere for free, and the denoisers smooth both).
 #include "./ao_cortao_common.hlsli"
+#include "./sky_occlusion_common.hlsli"
 
 #define CORTAO_RAY_COUNT 16
 #define CORTAO_OCCLUDER_LOOKUP_TABLE 1
@@ -10,11 +15,14 @@
 Texture2D<float> g_PackedT : register(t26);           // R32_FLOAT packed data, 6 mips
 Texture2D<float4> g_FullNormalT : register(t21);      // full res G-buffer normals
 Texture3D<float> g_OccluderLutT : register(t27);      // 24x24x16 R16_UNORM
+Texture2D<uint2> g_SkyHorizonsT : register(t28);      // half res, SkyHorizon (unbound: no sky occlusion)
+Buffer<float4> g_SkyData : register(t29);
 RWTexture2D<float> u_ao : register(u0);
 RWTexture2D<float> u_edges : register(u1);
 
 static uint2 g_size;
 static float g_power;
+static float g_center_z;
 
 cortao_half3 cortao_loadNormal(cortao_int2 pixelCoords) {
   return CortaoViewNormal(g_FullNormalT.Load(int3(pixelCoords, 0)).xyz);
@@ -35,14 +43,77 @@ cortao_uint cortao_sampleOccluderLookupTable(cortao_float3 texCoords) {
   return (uint)(g_OccluderLutT.Load(int4(coords, 0)) * 65535.f + 0.5f);
 }
 
-void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
-                        cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
-  u_ao[pixelCoords] = saturate(max(0.03f, pow(max(occlusion, 1e-6f), g_power)));
-}
-
 float LinearDepth(int2 p) {
   p = clamp(p, int2(0, 0), int2(g_size) - 1);
   return asfloat(asuint(g_PackedT.Load(int3(p, 0))));
+}
+
+// The rays the screen space left open, tested against the sky horizons: returns the combined
+// occlusion (1 - occluded rays / 16), blended in by the strength and the far map's edge fade.
+float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray_bits) {
+  uint2 half_size;
+  g_SkyHorizonsT.GetDimensions(half_size.x, half_size.y);
+  if (half_size.x == 0u) return occlusion;
+
+  // Sky space position (x = world x, y = -world z) for the edge fade.
+  const float4 c3 = cConstant0[3];
+  const float2 uv = (float2(pixel) + 0.5f) / float2(g_size);
+  const float4 main_view = float4((c3.xy * uv + c3.zw) * g_center_z, -g_center_z, 1.f);
+  const float2 sky_xy = float2(dot(g_SkyData[SKY_DATA_MAIN_VIEW], main_view), dot(g_SkyData[SKY_DATA_MAIN_VIEW + 1u], main_view));
+  const float2 far_uv = SkyMapUv(sky_xy, g_SkyData[SKY_DATA_FAR_MAP]);
+  if (!InsideSkyMap(far_uv)) return occlusion;
+  const float amount = saturate(CUSTOM_SKY_OCCLUSION) * SkyEdgeFade(far_uv);
+  if (amount <= 0.f) return occlusion;
+
+  // Half res texel: the sky pass searched at the top left pixel of each 2x2 block. Of the two
+  // texels on each axis towards this pixel, the one with the closest depth, so a foreground edge
+  // takes no background horizons (no halo the depth aware denoiser would keep).
+  const int2 base = max((pixel - 1) >> 1, int2(0, 0));
+  int2 best = int2(-1, -1);
+  float best_delta = 1e30f;
+  [unroll]
+  for (uint i = 0u; i < 4u; ++i) {
+    const int2 candidate = min(base + int2(i & 1u, i >> 1u), int2(half_size) - 1);
+    const float z = LinearDepth(candidate * 2);
+    const float delta = abs(z - g_center_z);
+    if (z > 0.f && delta < best_delta) {
+      best = candidate;
+      best_delta = delta;
+    }
+  }
+  if (best.x < 0) return occlusion;
+  const uint2 horizons = g_SkyHorizonsT.Load(int3(best, 0));
+  if ((horizons.x | horizons.y) == 0u) return occlusion;
+
+  // CORTAO's rays sit at fixed elevations around the normal (the flattest at 10 degrees on flat
+  // ground). Each ray tested here is moved randomly within its own ring (r^2 from i/16 to
+  // (i + 1)/16, the same for all rays of the pixel), so low horizons count and on flat ground the
+  // expected occluded share is exactly sin^2 of the horizon.
+  const float azimuth_offset = SkyAzimuthOffset(uint2(best));
+  const float jitter = float(cortao_hash(cortao_seed(uint2(pixel)) ^ CortaoFrameSeed()) >> 8u) * (1.f / 16777216.f);
+  uint sky_bits = 0u;
+  for (uint ray = 0u; ray < CORTAO_RAY_COUNT; ++ray) {
+    if ((ray_bits & (1u << ray)) != 0u) continue;
+    const float angle = float(ray) * CORTAO_GOLDEN_ANGLE;
+    const float r = sqrt((float(ray) + jitter) * (1.f / float(CORTAO_RAY_COUNT)));
+    const float3 view = mul(float3(cos(angle) * r, sin(angle) * r, sqrt(max(0.f, 1.f - r * r))), tangent_space);
+    const float3 world = mul(view, (float3x3)m_ViewMatrix);  // m_ViewMatrix is orthonormal
+    // Only the upper hemisphere: below the horizontal the game's ambient is ground bounce.
+    if (world.y <= 0.f) continue;
+    float bin = atan2(-world.z, world.x) * (4.f / AO_PI) - azimuth_offset;
+    bin -= 8.f * floor(bin * 0.125f);
+    const uint k = min((uint)bin, SKY_HORIZON_DIRECTIONS - 1u);
+    const float horizon = lerp(SkyHorizon(horizons, k), SkyHorizon(horizons, (k + 1u) & 7u), frac(bin));
+    if (world.y < horizon) sky_bits |= 1u << ray;
+  }
+  const float combined = 1.f - float(countbits(ray_bits | sky_bits)) * (1.f / float(CORTAO_RAY_COUNT));
+  return lerp(occlusion, combined, amount);
+}
+
+void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
+                        cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
+  const float result = SkyOcclusion(pixelCoords, occlusion, (float3x3)tangentSpaceTransform, rayBits);
+  u_ao[pixelCoords] = saturate(max(0.03f, pow(max(result, 1e-6f), g_power)));
 }
 
 uint2 Deinterleave(uint index) {
@@ -66,6 +137,7 @@ void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
   // Depth edges (XeGTAO) for the denoiser.
   const int2 p = int2(pixel);
   float center_z = LinearDepth(p);
+  g_center_z = center_z;
   {
     float4 edges = float4(LinearDepth(p + int2(-1, 0)), LinearDepth(p + int2(1, 0)),
                           LinearDepth(p + int2(0, -1)), LinearDepth(p + int2(0, 1)))

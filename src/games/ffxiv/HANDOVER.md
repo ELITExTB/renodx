@@ -174,8 +174,33 @@ normal gives exactly the old 1 - sin^2 average; a wall facing open ground stays 
 3D distance (horizontal distance, height difference) is inside the AO's effect radius are skipped:
 `AoEffectRadius` in ao_full_common.hlsli (shared with GT-VBAO and CORTAO), for CORTAO also its on
 screen limit. Verified in game (looks right). Quality 4 vs 8 directions: no fps difference and no
-visible difference on a 7900 XTX at 3440x1440 (the search is cheap there; cost sits elsewhere). Next step if wanted: merge the height map horizons into
-CORTAO's sector bitmask (one AO, two sources), a bigger change.
+visible difference on a 7900 XTX at 3440x1440 (the search is cheap there; cost sits elsewhere). This stays the GT-VBAO path; CORTAO got the
+merged version below.
+
+### Sky occlusion in CORTAO's ray bitmask ("Variante B", Dec 2026)
+Design reviewed by Gemini (one round), all points checked against the code before building:
+- Order: `sky_occlusion::OnAoMainPassDrawn` now runs before `ao_full::OnMainPassDrawn` (both modes;
+  sized from the G-buffer normals). GT-VBAO: `sky_occlusion` (r8 visibility, multiplied in by the
+  temporal pass, as before). CORTAO: `sky_occlusion_horizons` writes half res r32g32_uint, per texel
+  8 azimuths x 8 bit sine of the highest occluder (`SkyHorizon`); azimuths rotated by
+  `SkyAzimuthOffset` per texel and frame (no compass rose around pillars). Shared search in
+  `sky_occlusion_search.hlsli` (AO radius skip kept: the height map is 2.5D, bridges/branches/awnings
+  would become walls; the screen space sees under them).
+- `ao_cortao_main.hlsli` `SkyOcclusion` in `cortao_writeResult`, horizons at t28, sky data at t29:
+  for every ray not set in `rayBits`: tangent -> view `mul(ray, tangentSpaceTransform)` (CORTAO's
+  `cortao_mul(a, b)` is `mul(b, a)`, the basis is in the rows), view -> world
+  `mul(view, (float3x3)m_ViewMatrix)` (CORTAO view space = m_ViewMatrix space, see CortaoViewNormal),
+  sky azimuth `atan2(-world.z, world.x)`, elevation sine `world.y`; set the bit if below the
+  interpolated horizon. Only rays with world.y > 0 (below is ground bounce in the game's ambient).
+- CORTAO's rays have fixed elevations (r = sqrt((i + 0.5) / 16); on flat ground the flattest is 10.2
+  degrees): the tested ray is moved within its own ring, r^2 from i/16 to (i + 1)/16 with one random
+  value per pixel and frame, which makes the occluded share on flat ground exactly sin^2 of the
+  horizon on average and removes the static rings.
+- Half res texel: of the two texels per axis towards the pixel the one with the closest linear
+  depth (packed mip 0), no halos at silhouettes. Strength and the far map edge fade blend the
+  scalar result (`lerp(occlusion, combined, strength * fade)`), the bits stay binary.
+- Bent normal: not output by the mod; if ever needed, resolve it from `rayBits | skyBits`.
+- Not verified yet (no fxc here, built by Tom).
 
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
