@@ -172,6 +172,11 @@ State: release 1.3.0 (tag `ffxiv-v1.3.0`).
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
   formats, texture groups Global (4), Near (5), Far (20, probably local lights), Distance (5).
+- **Parallax (parked, too big)**: ~1630 bg material variants (528 decompiled, 1104 asm only, all
+  with the same POM: height in NormalMap .z, scale `g_MaterialParameter[14].w`, linear march with
+  `8 + 42 * (1 - N.V)^2` steps divided by (mip + 1), one linear refinement, only below mip 3.5,
+  faded from mip 0.5). Improvable (steps, binary refinement, distance, strength) only with a
+  generator over all variants; not worth the addon size and the risk.
 - **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: bent normals, POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
