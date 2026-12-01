@@ -173,7 +173,8 @@ normal (t21, world xyz + 0.5; sky space x = x, y = -z, up = y) with the GTAO sli
 normal gives exactly the old 1 - sin^2 average; a wall facing open ground stays 1. Samples whose
 3D distance (horizontal distance, height difference) is inside the AO's effect radius are skipped:
 `AoEffectRadius` in ao_full_common.hlsli (shared with GT-VBAO and CORTAO), for CORTAO also its on
-screen limit. Not yet tested in game. Next step if wanted: merge the height map horizons into
+screen limit. Verified in game (looks right). Quality 4 vs 8 directions: no fps difference and no
+visible difference on a 7900 XTX at 3440x1440 (the search is cheap there; cost sits elsewhere). Next step if wanted: merge the height map horizons into
 CORTAO's sector bitmask (one AO, two sources), a bigger change.
 
 ### Cutscene letterbox
