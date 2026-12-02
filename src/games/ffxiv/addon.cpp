@@ -7,7 +7,10 @@
 
 #define DEBUG_LEVEL_0
 
+#include <d3d11.h>
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <shared_mutex>
 #include <span>
@@ -307,6 +310,142 @@ bool SetupReShadePasses(reshade::api::device* device, reshade::api::resource bac
   return true;
 }
 
+// Saves the D3D11 pipeline state that the scene passes change and puts it back afterwards, directly
+// on the device context. The game caches its bound state and does not rebind what it thinks is
+// still bound (the vignette mask after the scene copy inherits the blend state), so anything the
+// passes leave behind leaks into the game's later draws.
+class D3D11StateBackup {
+ public:
+  explicit D3D11StateBackup(ID3D11DeviceContext* context) : context_(context) {
+    if (context_ == nullptr) return;
+    context_->IAGetInputLayout(&input_layout_);
+    context_->IAGetPrimitiveTopology(&topology_);
+    context_->IAGetVertexBuffers(0u, kVertexBuffers, vertex_buffers_.data(), strides_.data(), offsets_.data());
+    context_->IAGetIndexBuffer(&index_buffer_, &index_format_, &index_offset_);
+
+    context_->VSGetShader(&vertex_shader_, vs_instances_.data(), &vs_instance_count_);
+    context_->VSGetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
+    context_->HSGetShader(&hull_shader_, nullptr, nullptr);
+    context_->DSGetShader(&domain_shader_, nullptr, nullptr);
+    context_->GSGetShader(&geometry_shader_, nullptr, nullptr);
+    context_->PSGetShader(&pixel_shader_, ps_instances_.data(), &ps_instance_count_);
+    context_->PSGetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
+    context_->PSGetShaderResources(0u, kShaderResources, ps_shader_resources_.data());
+    context_->PSGetSamplers(0u, kSamplers, ps_samplers_.data());
+
+    context_->RSGetState(&rasterizer_);
+    viewport_count_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    context_->RSGetViewports(&viewport_count_, viewports_.data());
+    scissor_count_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    context_->RSGetScissorRects(&scissor_count_, scissors_.data());
+
+    context_->OMGetBlendState(&blend_, blend_factor_.data(), &sample_mask_);
+    context_->OMGetDepthStencilState(&depth_stencil_, &stencil_ref_);
+    context_->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, render_targets_.data(), &depth_stencil_view_);
+  }
+
+  D3D11StateBackup(const D3D11StateBackup&) = delete;
+  D3D11StateBackup& operator=(const D3D11StateBackup&) = delete;
+
+  ~D3D11StateBackup() {
+    if (context_ == nullptr) return;
+    context_->IASetInputLayout(input_layout_);
+    context_->IASetPrimitiveTopology(topology_);
+    context_->IASetVertexBuffers(0u, kVertexBuffers, vertex_buffers_.data(), strides_.data(), offsets_.data());
+    context_->IASetIndexBuffer(index_buffer_, index_format_, index_offset_);
+
+    context_->VSSetShader(vertex_shader_, vs_instances_.data(), vs_instance_count_);
+    context_->VSSetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
+    context_->HSSetShader(hull_shader_, nullptr, 0u);
+    context_->DSSetShader(domain_shader_, nullptr, 0u);
+    context_->GSSetShader(geometry_shader_, nullptr, 0u);
+    context_->PSSetShader(pixel_shader_, ps_instances_.data(), ps_instance_count_);
+    context_->PSSetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
+    context_->PSSetShaderResources(0u, kShaderResources, ps_shader_resources_.data());
+    context_->PSSetSamplers(0u, kSamplers, ps_samplers_.data());
+
+    context_->RSSetState(rasterizer_);
+    context_->RSSetViewports(viewport_count_, viewports_.data());
+    context_->RSSetScissorRects(scissor_count_, scissors_.data());
+
+    context_->OMSetBlendState(blend_, blend_factor_.data(), sample_mask_);
+    context_->OMSetDepthStencilState(depth_stencil_, stencil_ref_);
+    context_->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, render_targets_.data(), depth_stencil_view_);
+
+    // The getters add references.
+    Release(input_layout_);
+    for (auto* buffer : vertex_buffers_) Release(buffer);
+    Release(index_buffer_);
+    Release(vertex_shader_);
+    for (UINT i = 0; i < vs_instance_count_; ++i) Release(vs_instances_[i]);
+    for (auto* buffer : vs_constant_buffers_) Release(buffer);
+    Release(hull_shader_);
+    Release(domain_shader_);
+    Release(geometry_shader_);
+    Release(pixel_shader_);
+    for (UINT i = 0; i < ps_instance_count_; ++i) Release(ps_instances_[i]);
+    for (auto* buffer : ps_constant_buffers_) Release(buffer);
+    for (auto* view : ps_shader_resources_) Release(view);
+    for (auto* sampler : ps_samplers_) Release(sampler);
+    Release(rasterizer_);
+    Release(blend_);
+    Release(depth_stencil_);
+    for (auto* view : render_targets_) Release(view);
+    Release(depth_stencil_view_);
+  }
+
+ private:
+  static constexpr UINT kVertexBuffers = 4u;
+  static constexpr UINT kConstantBuffers = D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT;
+  static constexpr UINT kShaderResources = 16u;
+  static constexpr UINT kSamplers = D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT;
+  static constexpr UINT kClassInstances = 256u;
+
+  template <typename T>
+  static void Release(T* object) {
+    if (object != nullptr) object->Release();
+  }
+
+  ID3D11DeviceContext* context_ = nullptr;
+
+  ID3D11InputLayout* input_layout_ = nullptr;
+  D3D11_PRIMITIVE_TOPOLOGY topology_ = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+  std::array<ID3D11Buffer*, kVertexBuffers> vertex_buffers_ = {};
+  std::array<UINT, kVertexBuffers> strides_ = {};
+  std::array<UINT, kVertexBuffers> offsets_ = {};
+  ID3D11Buffer* index_buffer_ = nullptr;
+  DXGI_FORMAT index_format_ = DXGI_FORMAT_UNKNOWN;
+  UINT index_offset_ = 0u;
+
+  ID3D11VertexShader* vertex_shader_ = nullptr;
+  std::array<ID3D11ClassInstance*, kClassInstances> vs_instances_ = {};
+  UINT vs_instance_count_ = kClassInstances;
+  std::array<ID3D11Buffer*, kConstantBuffers> vs_constant_buffers_ = {};
+  ID3D11HullShader* hull_shader_ = nullptr;
+  ID3D11DomainShader* domain_shader_ = nullptr;
+  ID3D11GeometryShader* geometry_shader_ = nullptr;
+  ID3D11PixelShader* pixel_shader_ = nullptr;
+  std::array<ID3D11ClassInstance*, kClassInstances> ps_instances_ = {};
+  UINT ps_instance_count_ = kClassInstances;
+  std::array<ID3D11Buffer*, kConstantBuffers> ps_constant_buffers_ = {};
+  std::array<ID3D11ShaderResourceView*, kShaderResources> ps_shader_resources_ = {};
+  std::array<ID3D11SamplerState*, kSamplers> ps_samplers_ = {};
+
+  ID3D11RasterizerState* rasterizer_ = nullptr;
+  UINT viewport_count_ = 0u;
+  std::array<D3D11_VIEWPORT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> viewports_ = {};
+  UINT scissor_count_ = 0u;
+  std::array<D3D11_RECT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> scissors_ = {};
+
+  ID3D11BlendState* blend_ = nullptr;
+  std::array<FLOAT, 4> blend_factor_ = {};
+  UINT sample_mask_ = 0xFFFFFFFFu;
+  ID3D11DepthStencilState* depth_stencil_ = nullptr;
+  UINT stencil_ref_ = 0u;
+  std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> render_targets_ = {};
+  ID3D11DepthStencilView* depth_stencil_view_ = nullptr;
+};
+
 void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
   const bool finish = shader_injection.custom_film_grain != 0.f || shader_injection.custom_sharpening > 0.f;
   if ((!finish && render_reshade_before_ui == 0.f) || scene_passes_done
@@ -369,6 +508,7 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
     return;
   }
 
+  const D3D11StateBackup state_backup(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
   cmd_list->copy_resource(image, passes.scratch);
   if (effects && passes.decode.Render(cmd_list)) {
     scene_passes_done = true;
