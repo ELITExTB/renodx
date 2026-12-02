@@ -592,6 +592,10 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
+    // VFX particles: color unclamped (test with the BLM fire orbs)
+    CustomShaderEntry(0xA6445174),
+    CustomShaderEntry(0xAFEEED16),
+    CustomShaderEntry(0xD7CC9D75),
     // Scene copy into the back buffer (behind DLSS / without), vignette composite: ReShade before UI
     {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &OnSceneToBackBufferDrawn}},
