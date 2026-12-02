@@ -1,6 +1,6 @@
-// VFX particle (e.g. the Black Mage's fire orbs). The game clamps the color to
-// [0, 1] before blending into the HDR scene target; unclamped here. Alpha and the DoF mask (o1)
-// keep the clamped values.
+// VFX particle (e.g. the Black Mage's fire orbs): color limit from vfx.hlsli instead of the
+// per channel clamp. Alpha and the DoF mask (o1) keep the vanilla values.
+#include "./vfx.hlsli"
 
 cbuffer g_PS_InstanceExtraParameters : register(b0)
 {
@@ -103,7 +103,7 @@ void main(
   r2.x = -1 + r2.x;
   r2.x = g_PS_InstanceExtraParameters.ApplyToneMap * r2.x + 1;
   r0.xyz = r2.xxx * r0.xyz;
-  r2.xyz = max(0, r0.xyz * r0.www);
+  r2.xyz = LimitVfxColor(r0.xyz * r0.www);
   r1.xyz = saturate(r2.xyz);
   o0.xyzw = float4(r2.xyz, r1.w);
   r0.x = dot(r1.xyz, float3(0.298909992,0.586610019,0.114480004));

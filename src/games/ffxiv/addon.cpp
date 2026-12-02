@@ -1005,6 +1005,18 @@ renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "FxVfxHeadroom",
+        .binding = &shader_injection.custom_vfx_headroom,
+        .default_value = 1.f,
+        .label = "VFX Headroom (Test)",
+        .section = "Effects",
+        .tooltip = "Test: limit of the spell effect colors (BLM fire orbs so far).\n"
+                   "0 = vanilla (per channel clamp, bleaches colors), 1 = same limit but hue preserving,\n"
+                   "above 1 = brighter.",
+        .max = 8.f,
+        .format = "%.1f",
+    },
+    new renodx::utils::settings::Setting{
         .key = "FxFilmGrain",
         .binding = &shader_injection.custom_film_grain,
         .default_value = 0.f,
@@ -1444,6 +1456,7 @@ void OnPresetOff() {
       {"FxBloomRadius", 100.f},
       {"FxVignette", 100.f},
       {"FxSharpening", 0.f},
+      {"FxVfxHeadroom", 0.f},
       {"FxFilmGrain", 0.f},
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},
