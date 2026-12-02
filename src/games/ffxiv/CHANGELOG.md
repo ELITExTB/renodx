@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.6.0
 
 ### Added
 - **Sharpening** (Effects): AMD FidelityFX RCAS after the upscaler (DLSS, FSR) and before the film
@@ -24,9 +24,10 @@ Before a release, `## Unreleased` is renamed to the version.
   times per second; with FSR1 it was scaled up and looked coarser. It now always has the output
   resolution and changes every frame. With ReShade Before UI it comes after the ReShade effects.
   (Thanks B01scout.)
-- **Film Grain, Sharpening, ReShade Before UI**: the image no longer changes in other places while
-  they are on (some bright haze, glow and ground looked darker). The passes behind the upscaler now
-  restore all of the game's render state afterwards; the game reuses state it thinks is still bound.
+- **ReShade Before UI**: the image no longer changes in other places while it is on (some bright
+  haze, glow and ground looked darker). The passes behind the upscaler (also film grain and
+  sharpening) now restore all of the game's render state afterwards; the game reuses state it
+  thinks is still bound.
 
 ### Changed
 - **Sky Occlusion** is an on/off switch with its own **Sky Occlusion Strength** slider below it
