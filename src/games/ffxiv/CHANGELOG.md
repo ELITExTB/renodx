@@ -15,6 +15,14 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Lights** replaced only for the sky occlusion (Diffuse BRDF Lambert, no point light contact
   shadows) skip the work they don't need.
 
+### Changed
+- **Sky Occlusion** is an on/off switch with its own **Sky Occlusion Strength** slider below it
+  (default 30; 100 is the full physical amount, too dark in many interiors). Separate per AO mode
+  as before. If you had it on, switch it on again once after the update.
+- **Debug options** moved out of the regular choices into their own switches (Advanced only):
+  *Lights Off (Debug)* below Diffuse BRDF, *Point Light Shadow Mask (Debug)* below Contact
+  Shadows: Point Lights (now a plain on/off switch).
+
 ## 1.5.4
 
 ### Changed

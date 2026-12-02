@@ -245,7 +245,10 @@ Mode specific AO sliders are hidden (not greyed) for the other modes, except Res
 Sky Occlusion (+ Range, Quality) exist once per mode (`AoModeSetting` in addon.cpp, values in
 `ao_gtvbao_values` / `ao_cortao_values`); `ApplyAoModeSettings` copies the active mode's values into
 shader_injection after load, on preset changes, on every change/reset and once per frame. CORTAO keeps the old keys,
-GT-VBAO's end in "GTVBAO" (default Quality Medium). Toggle dependent sliders (motion blur, contact
+GT-VBAO's end in "GTVBAO" (default Quality Medium). Sky occlusion is a switch (`AOSkyOcclusionOn`)
+plus a strength (`AOSkyOcclusionStrength`, default 30), new keys (the old `AOSkyOcclusion` is
+dropped). Debug options are separate switches; `ApplyDerivedSettings` combines them into the shader
+encoding (Diffuse BRDF 4 = lights off, point light contact shadows 2 = mask). Toggle dependent sliders (motion blur, contact
 shadows) stay greyed out, so their options remain discoverable.
 
 ### Cutscene letterbox

@@ -460,13 +460,14 @@ float settings_mode = 0.f;
 bool IsAdvancedMode() { return settings_mode != 0.f; }
 
 // AO sliders each mode keeps for itself (GT-VBAO, CORTAO): one setting per mode on the same slider,
-// shown only while its mode is active. ApplyAoModeSettings copies the active mode's values into the
+// shown only while its mode is active. ApplyDerivedSettings copies the active mode's values into the
 // shader data. CORTAO keeps the keys from when the sliders were shared (users' values stay with it),
 // GT-VBAO's keys end in "GTVBAO". Vanilla uses CORTAO's (only the debug view applies there).
 struct AoModeValues {
   float quality = 0.f;
   float strength = 0.f;
   float radius = 0.f;
+  float sky_occlusion_on = 0.f;
   float sky_occlusion = 0.f;
   float sky_occlusion_range = 0.f;
   float sky_occlusion_quality = 0.f;
@@ -489,14 +490,23 @@ AoModeValues& AoValues(float mode) {
   return ao_cortao_values;
 }
 
-void ApplyAoModeSettings() {
+// Menu values that reach the shaders combined (the shaders keep their encoding): Diffuse BRDF 4 =
+// lights off (debug), point light contact shadows 2 = their mask (debug).
+float brdf_diffuse = 3.f;
+float brdf_lights_off = 0.f;
+float sss_point_lights = 1.f;
+float sss_point_lights_mask = 0.f;
+
+void ApplyDerivedSettings() {
   const auto& values = AoValues(shader_injection.custom_ao_mode);
   shader_injection.custom_ao_quality = values.quality;
   shader_injection.custom_ao_strength = values.strength;
   shader_injection.custom_ao_radius = values.radius;
-  shader_injection.custom_sky_occlusion = values.sky_occlusion;
+  shader_injection.custom_sky_occlusion = values.sky_occlusion_on != 0.f ? values.sky_occlusion : 0.f;
   shader_injection.custom_sky_occlusion_range = values.sky_occlusion_range;
   shader_injection.custom_sky_occlusion_quality = values.sky_occlusion_quality;
+  shader_injection.custom_brdf_diffuse = brdf_lights_off != 0.f ? 4.f : std::min(brdf_diffuse, 3.f);
+  shader_injection.custom_sss_point_lights = sss_point_lights == 0.f ? 0.f : (sss_point_lights_mask != 0.f ? 2.f : 1.f);
   if (ao_resolution_setting != nullptr) {
     ao_resolution_setting->tooltip = (shader_injection.custom_ao_mode == ao_full::kModeCortao
                                           ? AO_RESOLUTION_CORTAO_TOOLTIP
@@ -511,7 +521,7 @@ renodx::utils::settings::Setting* AoModeSetting(float mode, renodx::utils::setti
   setting.is_visible = [mode, visible = setting.is_visible]() {
     return shader_injection.custom_ao_mode == mode && visible();
   };
-  setting.on_change_value = [](float, float) { ApplyAoModeSettings(); };
+  setting.on_change_value = [](float, float) { ApplyDerivedSettings(); };
   return new renodx::utils::settings::Setting(std::move(setting));
 }
 
@@ -560,23 +570,39 @@ renodx::utils::settings::Setting* AoRadiusSetting(float mode) {
   });
 }
 
-renodx::utils::settings::Setting* SkyOcclusionSetting(float mode) {
+bool SkyOcclusionAvailable() {
+  return shader_injection.custom_ao_mode == ao_full::kModeCortao || shader_injection.custom_ao_resolution != 0.f;
+}
+
+renodx::utils::settings::Setting* SkyOcclusionToggleSetting(float mode) {
   return AoModeSetting(mode, {
-      .key = "AOSkyOcclusion",
-      .binding = &AoValues(mode).sky_occlusion,
+      .key = "AOSkyOcclusionOn",
+      .binding = &AoValues(mode).sky_occlusion_on,
+      .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
       .default_value = 0.f,
       .label = "Sky Occlusion",
       .section = "Ambient Occlusion",
       .tooltip = "Large scale AO: darkens the ambient light under roofs, trees and overhangs, between buildings and\n"
                  "below cliffs, also where screen space AO can't see the cover. Built from a top down height map of\n"
-                 "everything that casts sun shadows. 0 = off.\n"
+                 "everything that casts sun shadows.\n"
                  "Only works where the game draws sun shadows: no effect in caves and some areas without open sky\n"
                  "(e.g. dense forests).\n"
                  "Needs full resolution AO (CORTAO or GT-VBAO Full).",
+      .is_enabled = &SkyOcclusionAvailable,
+  });
+}
+
+renodx::utils::settings::Setting* SkyOcclusionSetting(float mode) {
+  return AoModeSetting(mode, {
+      .key = "AOSkyOcclusionStrength",
+      .binding = &AoValues(mode).sky_occlusion,
+      .default_value = 30.f,
+      .label = "Sky Occlusion Strength",
+      .section = "Ambient Occlusion",
+      .tooltip = "How much the sky occlusion darkens the ambient light. 100 = the full physical amount, which looks\n"
+                 "too dark in many interiors (the game's ambient there is already authored dark).",
       .max = 100.f,
-      .is_enabled = []() {
-        return shader_injection.custom_ao_mode == ao_full::kModeCortao || shader_injection.custom_ao_resolution != 0.f;
-      },
+      .is_enabled = [mode]() { return AoValues(mode).sky_occlusion_on != 0.f && SkyOcclusionAvailable(); },
       .parse = [](float value) { return value * 0.01f; },
   });
 }
@@ -942,7 +968,7 @@ renodx::utils::settings::Settings settings = {
                    "CORTAO: screen space ray traced against circular occluders (Daniel Isheden), always full resolution.\n"
                    "Needs the game's ambient occlusion enabled.",
         .labels = {"Vanilla", "GT-VBAO", "CORTAO"},
-        .on_change_value = [](float, float) { ApplyAoModeSettings(); },
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
     ao_resolution_setting = new renodx::utils::settings::Setting{
         .key = "AOResolution",
@@ -1000,6 +1026,8 @@ renodx::utils::settings::Settings settings = {
         .format = "%.1f",
         .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeCortao); },
     },
+    SkyOcclusionToggleSetting(ao_full::kModeGtvbao),
+    SkyOcclusionToggleSetting(ao_full::kModeCortao),
     SkyOcclusionSetting(ao_full::kModeGtvbao),
     SkyOcclusionSetting(ao_full::kModeCortao),
     SkyOcclusionRangeSetting(ao_full::kModeGtvbao),
@@ -1028,7 +1056,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .key = "BRDFDiffuse",
-        .binding = &shader_injection.custom_brdf_diffuse,
+        .binding = &brdf_diffuse,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 3.f,
         .label = "Diffuse BRDF",
@@ -1037,9 +1065,21 @@ renodx::utils::settings::Settings settings = {
                    "Lambert: vanilla.\n"
                    "EON: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024). Rough surfaces look flatter, more back scattering, no energy loss.\n"
                    "Proxima: the diffuse model of The Callisto Protocol (Jimenez et al. 2023). Roughness dependent, softer light-shadow transition.\n"
-                   "Hammon: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering.\n"
-                   "Debug: Lights Off: removes the diffuse sun and point light, to check that the replaced light shaders run.",
-        .labels = {"Lambert (Vanilla)", "EON", "Proxima (Callisto)", "Hammon", "Debug: Lights Off"},
+                   "Hammon: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering.",
+        .labels = {"Lambert (Vanilla)", "EON", "Proxima (Callisto)", "Hammon"},
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "BRDFLightsOff",
+        .binding = &brdf_lights_off,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Lights Off (Debug)",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Removes the diffuse sun and point, spot and area light, to check that the replaced light shaders run\n"
+                   "(what stays lit comes from shaders the mod doesn't replace).",
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "BRDFSmoothTerminator",
@@ -1050,7 +1090,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Proxima: softens the hard edge where light turns into self shadow (low poly faceting).",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = []() { return shader_injection.custom_brdf_diffuse == 2.f && IsAdvancedMode(); },
+        .is_visible = []() { return brdf_diffuse == 2.f && IsAdvancedMode(); },
     },
     new renodx::utils::settings::Setting{
         .key = "SSSEnable",
@@ -1101,16 +1141,28 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .key = "SSSPointLights",
-        .binding = &shader_injection.custom_sss_point_lights,
-        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .binding = &sss_point_lights,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 1.f,
         .label = "Contact Shadows: Point Lights",
         .section = "Lighting (Experimental)",
         .tooltip = "Also trace contact shadows for lamps, torches, spot and area lights (interiors, night).\n"
-                   "Costs more where many lights overlap.\n"
-                   "Debug: shows the contact shadow mask of the replaced lights (white = lit).",
-        .labels = {"Off", "On", "Debug"},
+                   "Costs more where many lights overlap.",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSSPointLightsMask",
+        .binding = &sss_point_lights_mask,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Point Light Shadow Mask (Debug)",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Shows the contact shadow mask of the point, spot and area lights instead of their light\n"
+                   "(white = lit, dark = shadowed).",
+        .is_enabled = []() { return shader_injection.custom_sss != 0.f && sss_point_lights != 0.f; },
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+        .is_visible = &IsAdvancedMode,
     },
     output_mode_setting = new renodx::utils::settings::Setting{
         .key = "OutputMode",
@@ -1213,11 +1265,13 @@ void OnPresetOff() {
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},
       {"BRDFDiffuse", 0.f},
+      {"BRDFLightsOff", 0.f},
       {"SSSEnable", 0.f},
+      {"SSSPointLightsMask", 0.f},
       {"AOResolution", 0.f},
       {"AODebug", 0.f},
-      {"AOSkyOcclusion", 0.f},
-      {"AOSkyOcclusionGTVBAO", 0.f},
+      {"AOSkyOcclusionOn", 0.f},
+      {"AOSkyOcclusionOnGTVBAO", 0.f},
   });
 }
 
@@ -1390,7 +1444,7 @@ void UpdateDisplayMode(reshade::api::swapchain* swapchain) {
 // Runs in both output modes (the final pass below only with scRGB).
 void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
   UpdateDisplayMode(swapchain);
-  ApplyAoModeSettings();
+  ApplyDerivedSettings();
   static uint32_t frame = 0u;
   shader_injection.custom_frame_index = static_cast<float>(++frame % 64u);
   // Captured again each frame by the AO temporal pass (before the tone map). Without it (game AO
@@ -1512,11 +1566,11 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       break;
   }
 
-  // ApplyAoModeSettings after the values are written: on load, on preset changes (settings::Use)
+  // ApplyDerivedSettings after the values are written: on load, on preset changes (settings::Use)
   // and on changes and resets in the menu (on_change_value, on_change runs before the write).
-  renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff, &ApplyAoModeSettings);
+  renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff, &ApplyDerivedSettings);
   if (fdw_reason == DLL_PROCESS_ATTACH) {
-    ApplyAoModeSettings();
+    ApplyDerivedSettings();
   }
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
 

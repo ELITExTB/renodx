@@ -98,7 +98,8 @@ GT-VBAO and CORTAO keep their own values for Quality, Strength, Radius and the S
 | Thickness *(Advanced)* | 20 | GT-VBAO: assumed object thickness. Lower = more light behind thin objects. |
 | Backface Boost *(Advanced)* | 0 | CORTAO: enlarges occluders seen from behind (characters, under benches) for more contact shadow and less light leaking. Too high darkens stairs. |
 | Slope Compensation *(Advanced)* | 1.0 | CORTAO: enlarges surfaces seen at a steep angle. Higher is more view independent but makes foliage and walls below ledges much too dark. 1 = off. |
-| Sky Occlusion | 0 (off) | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO or GT-VBAO Full) and sun shadows: no effect in caves and some areas without open sky. |
+| Sky Occlusion | Off | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO or GT-VBAO Full) and sun shadows: no effect in caves and some areas without open sky. |
+| Sky Occlusion Strength | 30 | How much it darkens the ambient light. 100 is the full physical amount, too dark in many interiors (their ambient is already authored dark). |
 | Sky Occlusion Range *(Advanced)* | 256 m | How far around each pixel it looks for cover (8–1024 m). Limited by the game's shadow distance. |
 | Sky Occlusion Quality *(Advanced)* | Quality | *Performance* searches less per frame (a bit more noise right after fast camera moves). |
 | Debug View *(Advanced)* | Off | Shows the ambient occlusion instead of the image. |
@@ -111,13 +112,15 @@ pass) to change their diffuse shading and add contact shadows.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Diffuse BRDF | Hammon | *Lambert*: vanilla. *EON*: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024), flatter rough surfaces, more back scattering. *Proxima*: the diffuse model of The Callisto Protocol (Jimenez et al. 2023), softer light-shadow transition. *Hammon*: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering. *Debug: Lights Off* removes the diffuse sun and point lights. |
+| Diffuse BRDF | Hammon | *Lambert*: vanilla. *EON*: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024), flatter rough surfaces, more back scattering. *Proxima*: the diffuse model of The Callisto Protocol (Jimenez et al. 2023), softer light-shadow transition. *Hammon*: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering. |
+| Lights Off (Debug) *(Advanced)* | Off | Removes the diffuse sun and point lights, to check that the replaced light shaders run. |
 | Smooth Terminator *(Advanced)* | 100 | Proxima: softens the hard edge where light turns into self shadow. |
 | Contact Shadows | On | Short screen space shadows of details the shadow maps miss (feet, furniture, stones, folds of clothing). |
 | Contact Shadow Length *(Advanced)* | 0.50 | Length in yalms. |
 | Contact Shadow Thickness *(Advanced)* | 0.20 | Assumed object thickness. Lower = thin objects (grass, fences) cast less false shadow. |
 | Contact Shadow Strength *(Advanced)* | 50 | Strength of the contact shadows. |
-| Contact Shadows: Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. *Debug* shows the shadow mask. |
+| Contact Shadows: Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. |
+| Point Light Shadow Mask (Debug) *(Advanced)* | Off | Shows the contact shadow mask of those lights instead of their light. |
 
 ### Display output
 
@@ -152,5 +155,5 @@ Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).
 Build the `renodx-ffxiv` addon target (Windows, fxc, Shader Model 5.0); pushing a tag `ffxiv-vX.Y.Z`
 builds and attaches it to the release (`.github/workflows/release-ffxiv.yml`). Technical notes, render
 pipeline facts and the open list are in [HANDOVER.md](HANDOVER.md). Verify in game: the AO Debug View
-(each AO mode), *Diffuse BRDF: Debug: Lights Off* (the replaced light shaders run), and the toggles
+(each AO mode), *Lights Off (Debug)* (the replaced light shaders run), and the toggles
 above on and off.
