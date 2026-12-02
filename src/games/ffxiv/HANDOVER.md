@@ -259,6 +259,12 @@ DLSS accumulated it (ghosting, "1:1 fps" look), FSR1 scaled it up. Now `ApplyGra
 runs behind the scene copy: `film_grain.ps_5_0.hlsl` on a copy of the image, or in ReShade Before
 UI's encode pass (after the effects). `ScenePasses` / `OnSceneToBackBufferDrawn` in addon.cpp hold
 both; the ReShade passes are set up on first use.
+Sharpening (Dec 2026): AMD FidelityFX RCAS (MIT, ffx_fsr1.h FsrRcasF, license in rcas.hlsli),
+`SharpenIntermediate` in the decode pass (ReShade Before UI) or `scene_finish.ps_5_0.hlsl` (with the
+grain). The limiters work relative to the peak in the image's 2.2 encoding (HDR goes above 1); the
+lobe is applied to the unchanged values. Order after the upscaler: RCAS -> (motion blur, planned to
+move here from the tone map) -> ReShade effects -> film grain -> UI. Not Lilium's RCAS (needs her
+permission; Tom decided against it).
 
 ### Render resolution drops after switching the upscaler (Dec 2026, open, not fixed)
 Only with the mod, only after switching the game's upscaler DLSS -> FSR1 -> DLSS and a loading

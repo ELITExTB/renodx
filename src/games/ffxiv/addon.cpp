@@ -196,13 +196,14 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 // used elsewhere in the frame too, the back buffer check picks the copy), else the vignette
 // composite 0x712EB335 on top of it (the game skips it with its vignette option off). Frames without
 // them (loading screens) get neither, ReShade then renders at present as usual.
-// - Film grain (film_grain.ps_5_0.hlsl): in the tone map pass DLSS accumulated it over frames.
+// - Sharpening (RCAS) and film grain (scene_finish.ps_5_0.hlsl): after the upscaler, which would
+//   otherwise accumulate the grain over frames (DLSS) or scale it (FSR1).
 // - ReShade Before UI: until the final pass the game's image (the back buffer with scRGB output, its
 //   FP16 clone with HDR10) is 2.2 encoded with 1 = UI white; the effects expect the swap chain's
 //   encoding (scRGB, or PQ with HDR10 output). The image is copied (scratch) and decoded
 //   (reshade_before_ui_*.ps_5_0.hlsl) into the swap chain's current back buffer, the effects run
-//   on that, and it is copied (effects_copy) and encoded back into the game's image, with the film
-//   grain. The final pass overwrites the back buffer at present anyway. The effects must render on
+//   on that, and it is copied (effects_copy) and encoded back into the game's image. The decode pass
+//   sharpens, the encode pass adds the film grain. The final pass overwrites the back buffer at present anyway. The effects must render on
 //   the back buffer itself: for any other render target ReShade compiles a permutation with an
 //   unknown color space, which fails for effects whose uniforms or techniques depend on it (Lilium's
 //   HDR shaders). If the passes can't be set up, ReShade renders at present.
@@ -210,10 +211,10 @@ float render_reshade_before_ui = 0.f;
 bool scene_passes_done = false;
 
 struct ScenePasses {
-  reshade::api::resource scratch = {0u};  // copy of the game's image, read by the decode / grain pass
+  reshade::api::resource scratch = {0u};  // copy of the game's image, read by the decode / finish pass
   reshade::api::resource_view scratch_srv = {0u};
   reshade::api::resource_view target = {0u};  // the game's image view the passes were set up for
-  renodx::utils::render::RenderPass grain;
+  renodx::utils::render::RenderPass finish;  // sharpening + film grain without ReShade Before UI
   // ReShade Before UI, set up on first use:
   reshade::api::resource effects_copy = {0u};  // copy of the back buffer after the effects (scratch if same format)
   reshade::api::resource_view effects_copy_srv = {0u};
@@ -226,7 +227,7 @@ ScenePasses scene_passes;
 
 void DestroyScenePasses(reshade::api::device* device) {
   auto& passes = scene_passes;
-  passes.grain.DestroyAll(device);
+  passes.finish.DestroyAll(device);
   passes.decode.DestroyAll(device);
   passes.encode.DestroyAll(device);
   if (passes.effects_copy.handle == passes.scratch.handle) {
@@ -307,8 +308,8 @@ bool SetupReShadePasses(reshade::api::device* device, reshade::api::resource bac
 }
 
 void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
-  const bool grain = shader_injection.custom_film_grain != 0.f;
-  if ((!grain && render_reshade_before_ui == 0.f) || scene_passes_done
+  const bool finish = shader_injection.custom_film_grain != 0.f || shader_injection.custom_sharpening > 0.f;
+  if ((!finish && render_reshade_before_ui == 0.f) || scene_passes_done
       || !renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list)) {
     return;
   }
@@ -360,7 +361,7 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
       return;
     }
     passes.target = rtv;
-    SetupScenePass(&passes.grain, rtv, passes.scratch_srv, image_format, __film_grain, image_desc);
+    SetupScenePass(&passes.finish, rtv, passes.scratch_srv, image_format, __scene_finish, image_desc);
   }
   const bool effects = back_buffer.handle != 0u;
   if (effects && passes.back_buffer_rtv.handle == 0u && !SetupReShadePasses(device, back_buffer, rtv, image_desc)) {
@@ -376,7 +377,7 @@ void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
     }
     cmd_list->copy_resource(back_buffer, passes.effects_copy);
     passes.encode.Render(cmd_list);
-  } else if (grain && passes.grain.Render(cmd_list)) {
+  } else if (finish && passes.finish.Render(cmd_list)) {
     scene_passes_done = true;
   }
 }
@@ -848,6 +849,18 @@ renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "FxSharpening",
+        .binding = &shader_injection.custom_sharpening,
+        .default_value = 0.f,
+        .label = "Sharpening",
+        .section = "Effects",
+        .tooltip = "AMD FidelityFX RCAS (robust contrast adaptive sharpening) after the upscaler (DLSS, FSR), before the\n"
+                   "film grain and the UI. Sharpens edges without halos or clipping. 0 = off.\n"
+                   "Don't combine it with the upscaler's own sharpening (e.g. OptiScaler).",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "FxFilmGrain",
         .binding = &shader_injection.custom_film_grain,
         .default_value = 0.f,
@@ -1286,6 +1299,7 @@ void OnPresetOff() {
       {"FxBloomKnee", 0.f},
       {"FxBloomRadius", 100.f},
       {"FxVignette", 100.f},
+      {"FxSharpening", 0.f},
       {"FxFilmGrain", 0.f},
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},

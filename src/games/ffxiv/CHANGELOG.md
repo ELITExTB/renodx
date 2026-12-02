@@ -5,6 +5,11 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Added
+- **Sharpening** (Effects): AMD FidelityFX RCAS after the upscaler (DLSS, FSR) and before the film
+  grain and the UI, in HDR. Default 0 (off). With ReShade Before UI it runs before the ReShade
+  effects. Don't combine it with the upscaler's own sharpening (e.g. OptiScaler).
+
 ### Fixed
 - **Sky Occlusion with CORTAO**: less noise on walls and ceilings under cover (the light from below is
   now reduced by its exact expected amount instead of random per ray, whose pattern lined up with

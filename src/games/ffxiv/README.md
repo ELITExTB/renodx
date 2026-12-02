@@ -57,6 +57,7 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Setting | Default | What it does |
 |---|---|---|
 | Vignette | 100 | Strength of the game's vignette, if it is on in the game options. |
+| Sharpening | 0 | AMD FidelityFX RCAS after the upscaler (DLSS / FSR), before the film grain and the UI. 0 = off. Don't combine it with the upscaler's own sharpening (e.g. OptiScaler). |
 | Film Grain | 0 | RenoDX perceptual film grain (0–200), on the game image only (UI stays clean), after DLSS / FSR and after ReShade Before UI's effects. |
 | Remove Cutscene Letterbox | Off | Removes the black bars at the sides of cutscenes on displays wider than 16:9, without Dalamud (works right after game patches). The shots are framed for 16:9, so the sides can show unfinished scenery. |
 | ReShade Before UI | Off | Runs your ReShade effects on the game image before the UI is drawn (after DLSS, works with the game's vignette on or off). Loading screens fall back to the end of the frame. |
@@ -150,7 +151,7 @@ CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF 
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
 inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),
 inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty:
-Advanced Warfare, SIGGRAPH 2014). PsychoV by ShortFuse.
+Advanced Warfare, SIGGRAPH 2014). PsychoV by ShortFuse. Sharpening: AMD FidelityFX RCAS (MIT).
 
 Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).
 
