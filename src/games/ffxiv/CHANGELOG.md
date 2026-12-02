@@ -3,6 +3,18 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Fixed
+- **Sky Occlusion with CORTAO**: less noise on walls and ceilings under cover (the light from below is
+  now reduced by its exact expected amount instead of random per ray, whose pattern lined up with
+  CORTAO's own ray pattern), and on flat surfaces each pixel uses its own horizons again (they could
+  come from 2 pixels up-left).
+- **AO settings** apply in the same frame as the change, also when resetting a single slider or
+  switching presets (they lagged one frame before).
+- **Lights** replaced only for the sky occlusion (Diffuse BRDF Lambert, no point light contact
+  shadows) skip the work they don't need.
+
 ## 1.5.4
 
 ### Changed

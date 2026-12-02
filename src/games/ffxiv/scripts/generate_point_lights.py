@@ -101,6 +101,9 @@ WRAPPER = """
   // Unlit pixels (outside the light volume / shadowed) need neither BRDF nor contact shadows.
   [branch]
   if (all(o0.xyz <= 0.f) && all(o1.xyz <= 0.f)) return;
+  // Replaced only to read the AO without sky occlusion (Lambert, no point light contact shadows):
+  // nothing else to do.
+  if (CUSTOM_BRDF_DIFFUSE == 0.f && (CUSTOM_SSS == 0.f || CUSTOM_SSS_POINT_LIGHTS == 0.f || CUSTOM_SSS_STRENGTH <= 0.f)) return;
 """ + POSITION_AND_NORMAL + """  if (any(o0.xyz > 0.f)) o0.xyz *= PointLightBrdfScale(n, pos, {brdf_light}, uv);
   // mod: contact shadows (diffuse + specular)
   float contact = ScreenSpaceShadowLight(v0.xy, pos, n, {sss_light}, {directional});

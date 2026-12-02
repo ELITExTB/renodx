@@ -5,9 +5,10 @@
 // Sky occlusion (sky_occlusion_horizons, t28/t29 bound while it is on): every ray the screen
 // space misses is tested against the horizons of the height maps, so both occlusions share one
 // bit mask (no double counting, the normal's hemisphere for free, and the denoisers smooth both).
-// Rays below the horizontal see the ground, which only reflects the sky it gets itself: they are
-// occluded as much as the horizons occlude flat ground here, so ceilings and undersides under
-// cover don't stay brighter than everything around them.
+// Rays below the horizontal see the ground, which only reflects the sky it gets itself: each open
+// one adds the share the horizons take from flat ground here (expected value, not a random bit: no
+// noise, and the mod outputs no bent normal), so ceilings and undersides under cover don't stay
+// brighter than everything around them.
 #include "./ao_cortao_common.hlsli"
 #include "./sky_occlusion_common.hlsli"
 
@@ -68,10 +69,11 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
   const float amount = saturate(CUSTOM_SKY_OCCLUSION) * SkyEdgeFade(far_uv);
   if (amount <= 0.f) return occlusion;
 
-  // Half res texel: the sky pass searched at the top left pixel of each 2x2 block. Of the two
-  // texels on each axis towards this pixel, the one with the closest depth, so a foreground edge
-  // takes no background horizons (no halo the depth aware denoiser would keep).
-  const int2 base = max((pixel - 1) >> 1, int2(0, 0));
+  // Half res texel: the sky pass searched at the top left pixel of each 2x2 block. Of the texel
+  // this pixel belongs to and the next one on each axis, the one with the closest depth (the own
+  // texel first, so it wins ties), so a foreground edge takes no background horizons (no halo the
+  // depth aware denoiser would keep).
+  const int2 base = pixel >> 1;
   int2 best = int2(-1, -1);
   float best_delta = 1e30f;
   [unroll]
@@ -95,15 +97,7 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
   const float azimuth_offset = SkyAzimuthOffset(uint2(best));
   const float jitter = float(cortao_hash(cortao_seed(uint2(pixel)) ^ CortaoFrameSeed()) >> 8u) * (1.f / 16777216.f);
   uint sky_bits = 0u;
-  // Sky the ground around here gets: on flat ground each direction loses sin^2 of its horizon.
-  float ground_occlusion = 0.f;
-  [unroll]
-  for (uint k = 0u; k < SKY_HORIZON_DIRECTIONS; ++k) {
-    const float h = SkyHorizon(horizons, k);
-    ground_occlusion += h * h;
-  }
-  ground_occlusion *= 1.f / float(SKY_HORIZON_DIRECTIONS);
-
+  uint open_down = 0u;
   for (uint ray = 0u; ray < CORTAO_RAY_COUNT; ++ray) {
     if ((ray_bits & (1u << ray)) != 0u) continue;
     const float angle = float(ray) * CORTAO_GOLDEN_ANGLE;
@@ -111,8 +105,7 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
     const float3 view = mul(float3(cos(angle) * r, sin(angle) * r, sqrt(max(0.f, 1.f - r * r))), tangent_space);
     const float3 world = mul(view, (float3x3)m_ViewMatrix);  // m_ViewMatrix is orthonormal
     if (world.y <= 0.f) {
-      // Ground bounce: occluded with the ground's share, stratified over the rays like the jitter.
-      if (frac(jitter + float(ray) * 0.618034f) < ground_occlusion) sky_bits |= 1u << ray;
+      ++open_down;
       continue;
     }
     float bin = atan2(-world.z, world.x) * (4.f / AO_PI) - azimuth_offset;
@@ -121,7 +114,18 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
     const float horizon = lerp(SkyHorizon(horizons, k), SkyHorizon(horizons, (k + 1u) & 7u), frac(bin));
     if (world.y < horizon) sky_bits |= 1u << ray;
   }
-  const float combined = 1.f - float(countbits(ray_bits | sky_bits)) * (1.f / float(CORTAO_RAY_COUNT));
+  float occluded = float(countbits(ray_bits | sky_bits));
+  if (open_down > 0u) {
+    // Sky the ground around here gets: on flat ground each direction loses sin^2 of its horizon.
+    float ground_occlusion = 0.f;
+    [unroll]
+    for (uint k = 0u; k < SKY_HORIZON_DIRECTIONS; ++k) {
+      const float h = SkyHorizon(horizons, k);
+      ground_occlusion += h * h;
+    }
+    occluded += float(open_down) * ground_occlusion * (1.f / float(SKY_HORIZON_DIRECTIONS));
+  }
+  const float combined = 1.f - occluded * (1.f / float(CORTAO_RAY_COUNT));
   return lerp(occlusion, combined, amount);
 }
 

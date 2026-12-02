@@ -511,7 +511,7 @@ renodx::utils::settings::Setting* AoModeSetting(float mode, renodx::utils::setti
   setting.is_visible = [mode, visible = setting.is_visible]() {
     return shader_injection.custom_ao_mode == mode && visible();
   };
-  setting.on_change = &ApplyAoModeSettings;
+  setting.on_change_value = [](float, float) { ApplyAoModeSettings(); };
   return new renodx::utils::settings::Setting(std::move(setting));
 }
 
@@ -942,7 +942,7 @@ renodx::utils::settings::Settings settings = {
                    "CORTAO: screen space ray traced against circular occluders (Daniel Isheden), always full resolution.\n"
                    "Needs the game's ambient occlusion enabled.",
         .labels = {"Vanilla", "GT-VBAO", "CORTAO"},
-        .on_change = &ApplyAoModeSettings,
+        .on_change_value = [](float, float) { ApplyAoModeSettings(); },
     },
     ao_resolution_setting = new renodx::utils::settings::Setting{
         .key = "AOResolution",
@@ -1512,7 +1512,12 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       break;
   }
 
-  renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff);
+  // ApplyAoModeSettings after the values are written: on load, on preset changes (settings::Use)
+  // and on changes and resets in the menu (on_change_value, on_change runs before the write).
+  renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff, &ApplyAoModeSettings);
+  if (fdw_reason == DLL_PROCESS_ATTACH) {
+    ApplyAoModeSettings();
+  }
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {

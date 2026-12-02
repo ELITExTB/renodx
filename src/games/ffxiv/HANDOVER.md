@@ -221,17 +221,30 @@ Design reviewed by Gemini (one round), all points checked against the code befor
   light shaders read `.y` (generate_point_lights.py FixDecompile); without the mod's AO `.y` is the
   game's `.x`. Lights are replaced while the sky occlusion is on (OnPointLightReplace).
 - Downward normals: rays below the horizontal get the flat ground's sky occlusion here
-  (mean sin^2 of the 8 horizons): CORTAO sets their bits stochastically (stratified), GT-VBAO lerps
-  sky/ground visibility by the cosine weighted upper share (1 + n.z) / 2.
+  (mean sin^2 of the 8 horizons): CORTAO adds it as an expected value per open downward ray
+  (not stochastic bits: a `frac(jitter + ray * 0.618)` stratification was phase locked to
+  CORTAO_GOLDEN_ANGLE, 0.382 = 1 - 0.618, and moved all of a wall's downward rays as one block,
+  ~17x the variance), GT-VBAO lerps sky/ground visibility by the cosine weighted upper share
+  (1 + n.z) / 2.
 - Verified in game (Dec 2026): builds, ceilings under cover slightly darker (no longer glowing),
   lamps in caves keep their light.
+
+### Implementation review by Gemini (Dec 2026, after 1.5.4)
+All findings checked against the code and fixed: the golden angle phase lock above; the half res
+texel choice (`base = pixel >> 1`: the own texel first, it wins depth ties; `(pixel - 1) >> 1` made
+even pixels take the texel 2 px up-left on flat surfaces); `ApplyAoModeSettings` via
+`on_change_value` and the preset callback of `settings::Use` (on_change runs before the setting's
+Write and not on a slider reset); lights replaced only for the sky occlusion return right after
+LightMain, PointLightBrdfScale returns 1 for Lambert (t20/t21 aren't pushed then). Checked clean by
+the review: transforms and axes, ring jitter, GT-VBAO ground share, the .y rewrite, resource order.
+The six shadowless fake specular suns don't read the AO (dumps).
 
 ### AO settings per mode (Dec 2026)
 Mode specific AO sliders are hidden (not greyed) for the other modes, except Resolution: it stays
 (greyed, tooltip says why) with CORTAO so the sliders below don't jump when switching. Quality, Strength, Radius,
 Sky Occlusion (+ Range, Quality) exist once per mode (`AoModeSetting` in addon.cpp, values in
 `ao_gtvbao_values` / `ao_cortao_values`); `ApplyAoModeSettings` copies the active mode's values into
-shader_injection on every change and once per frame (OnPresentAlways). CORTAO keeps the old keys,
+shader_injection after load, on preset changes, on every change/reset and once per frame. CORTAO keeps the old keys,
 GT-VBAO's end in "GTVBAO" (default Quality Medium). Toggle dependent sliders (motion blur, contact
 shadows) stay greyed out, so their options remain discoverable.
 

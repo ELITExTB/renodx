@@ -23,6 +23,7 @@ float3 DiffuseBrdfScale(float3 n, float3 pos, float3 l, float roughness, float3 
 
 // Point lights: material from the G-buffers pushed to t20/t21.
 float3 PointLightBrdfScale(float3 n, float3 pos, float3 l, float2 uv) {
+  if (CUSTOM_BRDF_DIFFUSE == 0.f) return 1.f.xxx;  // Lambert: t20/t21 aren't pushed (may hold stale views)
   uint2 size;
   g_ModGBuffer1T.GetDimensions(size.x, size.y);
   if (size.x == 0u) return (CUSTOM_BRDF_DIFFUSE == 4.f ? 0.f : 1.f).xxx;  // not captured (no sun draw yet): vanilla

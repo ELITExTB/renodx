@@ -796,6 +796,9 @@ void main(
   // Unlit pixels (outside the light volume / shadowed) need neither BRDF nor contact shadows.
   [branch]
   if (all(o0.xyz <= 0.f) && all(o1.xyz <= 0.f)) return;
+  // Replaced only to read the AO without sky occlusion (Lambert, no point light contact shadows):
+  // nothing else to do.
+  if (CUSTOM_BRDF_DIFFUSE == 0.f && (CUSTOM_SSS == 0.f || CUSTOM_SSS_POINT_LIGHTS == 0.f || CUSTOM_SSS_STRENGTH <= 0.f)) return;
   float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
   float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
   float4 clip_pos = float4(v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw, max(9.99999997e-007, depth), 1);
