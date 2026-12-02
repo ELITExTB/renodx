@@ -45,6 +45,13 @@ State: release 1.5.4 (tag `ffxiv-v1.5.4`, created by hand).
   at present. FFXIV pools textures; a stale view shows whatever the game reuses it for.
 - The character window preview draws a second, smaller scene (576x960) with some of the same
   shaders, earlier in the frame and without the AO chain.
+- FFXIV caches its bound D3D11 state and skips binds it thinks are still active (the vignette mask
+  after the scene copy sets no blend state). The `RenderPass` state revert was not enough for the
+  scene passes behind the upscaler: haze, glow and ground looked different (darker) whenever they
+  ran, even with film grain at 1. `D3D11StateBackup` in `addon.cpp` saves and restores the state
+  directly on the device context around them. Symptom to recognize: the image changes in places
+  the pass doesn't touch, in a blotchy pattern, not as a function of brightness. The other passes
+  (AO, sky occlusion, bloom) still rely on the `RenderPass` revert and show nothing like it so far.
 
 ## Architecture
 
