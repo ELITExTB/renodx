@@ -474,6 +474,16 @@ struct AoModeValues {
 AoModeValues ao_gtvbao_values;
 AoModeValues ao_cortao_values;
 
+// Resolution stays visible (greyed out) with CORTAO, so the sliders below don't jump; its tooltip
+// then says why.
+renodx::utils::settings::Setting* ao_resolution_setting = nullptr;
+constexpr const char* AO_RESOLUTION_TOOLTIP =
+    "Half: in the game's passes (half resolution, as vanilla).\n"
+    "Full: the mod's own passes at full resolution (main, denoise, temporal), replaces the game's result.\n"
+    "Falls back to half automatically if the game's full res inputs are not found.";
+constexpr const char* AO_RESOLUTION_CORTAO_TOOLTIP =
+    "CORTAO always runs at full resolution. This switch only applies to GT-VBAO.";
+
 AoModeValues& AoValues(float mode) {
   if (mode == ao_full::kModeGtvbao) return ao_gtvbao_values;
   return ao_cortao_values;
@@ -487,6 +497,11 @@ void ApplyAoModeSettings() {
   shader_injection.custom_sky_occlusion = values.sky_occlusion;
   shader_injection.custom_sky_occlusion_range = values.sky_occlusion_range;
   shader_injection.custom_sky_occlusion_quality = values.sky_occlusion_quality;
+  if (ao_resolution_setting != nullptr) {
+    ao_resolution_setting->tooltip = (shader_injection.custom_ao_mode == ao_full::kModeCortao
+                                          ? AO_RESOLUTION_CORTAO_TOOLTIP
+                                          : AO_RESOLUTION_TOOLTIP);
+  }
 }
 
 renodx::utils::settings::Setting* AoModeSetting(float mode, renodx::utils::settings::Setting setting) {
@@ -929,18 +944,17 @@ renodx::utils::settings::Settings settings = {
         .labels = {"Vanilla", "GT-VBAO", "CORTAO"},
         .on_change = &ApplyAoModeSettings,
     },
-    new renodx::utils::settings::Setting{
+    ao_resolution_setting = new renodx::utils::settings::Setting{
         .key = "AOResolution",
         .binding = &shader_injection.custom_ao_resolution,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 1.f,
         .label = "Resolution",
         .section = "Ambient Occlusion",
-        .tooltip = "Half: in the game's passes (half resolution, as vanilla).\n"
-                   "Full: the mod's own passes at full resolution (main, denoise, temporal), replaces the game's result.\n"
-                   "Falls back to half automatically if the game's full res inputs are not found.",
+        .tooltip = AO_RESOLUTION_TOOLTIP,
         .labels = {"Half", "Full"},
-        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeGtvbao); },
+        .is_enabled = []() { return shader_injection.custom_ao_mode == ao_full::kModeGtvbao; },
+        .is_visible = []() { return shader_injection.custom_ao_mode != 0.f && IsAdvancedMode(); },
     },
     AoQualitySetting(ao_full::kModeGtvbao),
     AoQualitySetting(ao_full::kModeCortao),

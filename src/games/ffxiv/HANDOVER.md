@@ -227,7 +227,8 @@ Design reviewed by Gemini (one round), all points checked against the code befor
   lamps in caves keep their light.
 
 ### AO settings per mode (Dec 2026)
-Mode specific AO sliders are hidden (not greyed) for the other modes. Quality, Strength, Radius,
+Mode specific AO sliders are hidden (not greyed) for the other modes, except Resolution: it stays
+(greyed, tooltip says why) with CORTAO so the sliders below don't jump when switching. Quality, Strength, Radius,
 Sky Occlusion (+ Range, Quality) exist once per mode (`AoModeSetting` in addon.cpp, values in
 `ao_gtvbao_values` / `ao_cortao_values`); `ApplyAoModeSettings` copies the active mode's values into
 shader_injection on every change and once per frame (OnPresentAlways). CORTAO keeps the old keys,
