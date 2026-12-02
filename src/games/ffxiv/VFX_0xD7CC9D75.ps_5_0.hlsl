@@ -86,7 +86,8 @@ void main(
   r1.xyzw = g_SamplerColor1_T.Sample(g_SamplerColor1_S_s, r0.xy).xyzw;
   r0.xyzw = g_SamplerColor2_T.Sample(g_SamplerColor2_S_s, r0.zw).xyzw;
   r1.xyzw = float4(-1,-1,-1,-1) + r1.xyzw;
-  r1.xyzw = g_PS_InstanceExtraParameters.CalculateColor * r1.xyzw + float4(1,1,1,1);
+  // cbN[0].yyyz in the original: CalculateAlpha for w (3Dmigoto collapsed it to CalculateColor).
+  r1.xyzw = float4(g_PS_InstanceExtraParameters.CalculateColor.xxx, g_PS_InstanceExtraParameters.CalculateAlpha) * r1.xyzw + float4(1,1,1,1);
   r0.xyzw = r1.xyzw * r0.xyzw;
   r0.xyzw = v1.xyzw * r0.xyzw;
   r0.xyzw = g_PS_DocumentParameters.ModulateColor.xyzw * r0.xyzw;
