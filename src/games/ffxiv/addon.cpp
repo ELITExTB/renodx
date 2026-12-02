@@ -592,10 +592,6 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
-    // VFX particles: color unclamped (test with the BLM fire orbs)
-    CustomShaderEntry(0xA6445174),
-    CustomShaderEntry(0xAFEEED16),
-    CustomShaderEntry(0xD7CC9D75),
     // Scene copy into the back buffer (behind DLSS / without), vignette composite: ReShade before UI
     {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &OnSceneToBackBufferDrawn}},
@@ -1003,18 +999,6 @@ renodx::utils::settings::Settings settings = {
                    "Don't combine it with the upscaler's own sharpening (e.g. OptiScaler).",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "FxVfxHeadroom",
-        .binding = &shader_injection.custom_vfx_headroom,
-        .default_value = 1.f,
-        .label = "VFX Headroom (Test)",
-        .section = "Effects",
-        .tooltip = "Test: limit of the spell effect colors (BLM fire orbs so far).\n"
-                   "0 = vanilla (per channel clamp, bleaches colors), 1 = same limit but hue preserving,\n"
-                   "above 1 = brighter.",
-        .max = 8.f,
-        .format = "%.1f",
     },
     new renodx::utils::settings::Setting{
         .key = "FxFilmGrain",
@@ -1456,7 +1440,6 @@ void OnPresetOff() {
       {"FxBloomRadius", 100.f},
       {"FxVignette", 100.f},
       {"FxSharpening", 0.f},
-      {"FxVfxHeadroom", 0.f},
       {"FxFilmGrain", 0.f},
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},

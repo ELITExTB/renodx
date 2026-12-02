@@ -353,6 +353,17 @@ Open, not changed:
   Verified in game (Dec 2026): HDR10 and scRGB, Lilium's HDR analysis compiles and matches on/off
   (HDR10: 939 vs 965 nits peak, 3.05 vs 3.08 avg), UI correct, resolution change works.
 - **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
+- **VFX color clamp: tried and dropped (Dec 2026).** VFX particle shaders (about 2000 in the dump,
+  `g_PS_InstanceExtraParameters` with BlendStateType, e.g. the Black Mage fire orbs `0xA6445174`,
+  `0xAFEEED16`, `0xD7CC9D75`) clamp their premultiplied color per channel (`mov_sat` / `mul_sat`)
+  before blending into the FP16 scene target. Unclamped, the colors are authored far above 1 and
+  many effects use screen-style blending (`src + dst * (1 - src)`): above 1 the destination factor
+  turns negative and the brightest core goes black. A hue preserving limit at 1 (max channel) looked
+  identical to vanilla in game, so not worth patching 2000 shaders. 3Dmigoto traps found on the way:
+  `cb[0].yyyz` (CalculateColor for rgb, CalculateAlpha for a) was decompiled as CalculateColor for
+  all four channels (alpha ignored, whole particle quads visible), and input masks narrower than
+  float4 (TEXCOORD1 .xy) came out as float4. Compare every instruction against the .asm before
+  trusting a decompiled game shader.
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
   the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no
