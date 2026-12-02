@@ -353,6 +353,13 @@ Open, not changed:
   Verified in game (Dec 2026): HDR10 and scRGB, Lilium's HDR analysis compiles and matches on/off
   (HDR10: 939 vs 965 nits peak, 3.05 vs 3.08 avg), UI correct, resolution change works.
 - **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
+- **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
+  (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
+  the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no
+  visible streaks or flicker, so it stays. Moving it would mean output resolution (about 2.25x the
+  pixels with DLSS Quality, roughly 1 to 3 fps, not measured), velocity and depth read upscaled from
+  render resolution (less exact edges), and display linear instead of scene linear input. Revisit
+  only if someone reports smearing with DLSS. Order would then be: RCAS, motion blur, ReShade, grain.
 - **Settings UI rework** (Tom wants it, he sketches the layout first): tabs instead of one long list
   (e.g. Image: tone mapping, grading, output / Effects / AO + Lighting / Info), a search field, an
   info page (GPU, driver, mod and ReShade versions, credits, links). Inspired by the look of the
