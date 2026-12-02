@@ -135,6 +135,10 @@ pass) to change their diffuse shading and add contact shadows.
 - Forward lit objects (some effects and transparent materials) don't get the new diffuse BRDF or
   contact shadows.
 - HDR10 output: Dalamud plugin windows look wrong, use scRGB with Dalamud.
+- Switching the game's upscaler from DLSS to FSR1 and back can leave the game rendering below native
+  resolution after the next loading screen (it lowers the render resolution on its own, even with
+  dynamic resolution off). This only happens after switching; a game restart fixes it. With
+  OptiScaler, ticking the DRS min/max overrides (Compatibility tab) keeps it at full resolution.
 - After a game patch the light shaders may need to be regenerated; until then the affected lights
   fall back to vanilla.
 

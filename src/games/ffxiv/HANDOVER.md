@@ -260,6 +260,15 @@ runs behind the scene copy: `film_grain.ps_5_0.hlsl` on a copy of the image, or 
 UI's encode pass (after the effects). `ScenePasses` / `OnSceneToBackBufferDrawn` in addon.cpp hold
 both; the ReShade passes are set up on first use.
 
+### Render resolution drops after switching the upscaler (Dec 2026, open, not fixed)
+Only with the mod, only after switching the game's upscaler DLSS -> FSR1 -> DLSS and a loading
+screen; the game's dynamic resolution option was off. OptiScaler's log showed the input resolution
+stepping down ~0.6% every 0.5 s (3440x1440 -> 3246x1359, then settling at 3289x1377), the ReShade
+trace confirms smaller viewports (3332x1395, 2902x1215). Likely the game uses the DLSS min/max
+render size range (GetOptimalSettings) for its own load control after re-querying it on the switch,
+and the mod's GPU time pushes it over the budget (60 fps with forced VSync). Not proven. Workaround:
+OptiScaler's DRS min/max overrides (Compatibility); game restart. Documented in the README.
+
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
 at full width (`0x6CFFD968`), then both bars are one `draw_indexed(12)` (2 quads) of the generic
