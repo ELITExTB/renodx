@@ -71,7 +71,7 @@ Texture2D<float4> g_DofLutSampler_T : register(t3);
 void main(
   float4 v0 : SV_POSITION0,
   float4 v1 : TEXCOORD0,
-  float4 v2 : TEXCOORD1,
+  float2 v2 : TEXCOORD1,  // xy only in the original signature (register 2); float4 breaks the linkage
   float4 v3 : TEXCOORD2,
   float4 v4 : TEXCOORD7,
   out float4 o0 : SV_TARGET0,
