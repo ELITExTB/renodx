@@ -92,4 +92,12 @@ float3 ApplyGrain(float3 linear_color, float2 uv) {
   return renodx::effects::ApplyFilmGrain(linear_color, uv, CUSTOM_RANDOM, CUSTOM_FILM_GRAIN * 0.03f, 1.f);
 }
 
+// Film grain on the game's image in the back buffer (intermediate encoding), after the upscaler:
+// in the tone map pass DLSS accumulated the grain over frames (smeared, ghosting). Applied in the
+// tone map's linear scale, so it looks the same.
+float3 ApplyGrainIntermediate(float3 intermediate, float2 uv) {
+  if (CUSTOM_FILM_GRAIN == 0.f) return intermediate;
+  return renodx::draw::RenderIntermediatePass(ApplyGrain(renodx::draw::InvertIntermediatePass(intermediate), uv));
+}
+
 #endif  // SRC_GAMES_FFXIV_COMMON_HLSLI_

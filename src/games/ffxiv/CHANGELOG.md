@@ -14,6 +14,11 @@ Before a release, `## Unreleased` is renamed to the version.
   switching presets (they lagged one frame before).
 - **Lights** replaced only for the sky occlusion (Diffuse BRDF Lambert, no point light contact
   shadows) skip the work they don't need.
+- **Film Grain** is applied after the upscaler (DLSS, FSR) instead of in the tone map: DLSS
+  accumulated the grain over frames, so it looked smeared, ghosted and seemed to update only a few
+  times per second; with FSR1 it was scaled up and looked coarser. It now always has the output
+  resolution and changes every frame. With ReShade Before UI it comes after the ReShade effects.
+  (Thanks B01scout.)
 
 ### Changed
 - **Sky Occlusion** is an on/off switch with its own **Sky Occlusion Strength** slider below it

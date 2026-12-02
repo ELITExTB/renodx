@@ -251,6 +251,15 @@ dropped). Debug options are separate switches; `ApplyDerivedSettings` combines t
 encoding (Diffuse BRDF 4 = lights off, point light contact shadows 2 = mask). Toggle dependent sliders (motion blur, contact
 shadows) stay greyed out, so their options remain discoverable.
 
+### Film grain after the upscaler (Dec 2026, B01scout)
+Trace: tone map 0x85E777EF -> 0xF8F57F0A -> LUT 0x1F264D17 -> copies of image/depth/velocity -> DLSS
+(compute 0xCFE32FFF) -> scene copy 0x6CFFD968 into the back buffer. The grain was in the tone map, so
+DLSS accumulated it (ghosting, "1:1 fps" look), FSR1 scaled it up. Now `ApplyGrainIntermediate`
+(common.hlsli: InvertIntermediatePass -> ApplyGrain -> RenderIntermediatePass, same scale as before)
+runs behind the scene copy: `film_grain.ps_5_0.hlsl` on a copy of the image, or in ReShade Before
+UI's encode pass (after the effects). `ScenePasses` / `OnSceneToBackBufferDrawn` in addon.cpp hold
+both; the ReShade passes are set up on first use.
+
 ### Cutscene letterbox
 Trace (cutscene, 3440x1440, vignette off): the scene is rendered and copied into the back buffer
 at full width (`0x6CFFD968`), then both bars are one `draw_indexed(12)` (2 quads) of the generic

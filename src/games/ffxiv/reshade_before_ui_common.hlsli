@@ -5,7 +5,7 @@
 // scRGB (linear BT.709, 1 = 80 nits), or PQ BT.2020 with HDR10 output. The decode pass reads a copy
 // of the game's image (t0) into the swap chain's back buffer, the effects run on that, the encode
 // pass reads a copy of the back buffer (t0) and writes the game's image.
-#include "./shared.h"
+#include "./common.hlsli"
 
 Texture2D<float4> g_SourceT : register(t0);
 

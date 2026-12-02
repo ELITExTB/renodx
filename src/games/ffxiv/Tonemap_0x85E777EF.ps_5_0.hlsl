@@ -75,6 +75,6 @@ void main(
   } else {
     hdr *= RENODX_TONE_MAP_EXPOSURE;
   }
-  hdr = ApplyGrain(hdr, v1.xy);
+  // Film grain: after the upscaler (ApplyGrainIntermediate, film_grain.ps_5_0.hlsl).
   o0.xyz = renodx::draw::RenderIntermediatePass(hdr);
 }

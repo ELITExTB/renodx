@@ -57,7 +57,7 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Setting | Default | What it does |
 |---|---|---|
 | Vignette | 100 | Strength of the game's vignette, if it is on in the game options. |
-| Film Grain | 0 | RenoDX perceptual film grain (0–200), on the game image only (UI stays clean). |
+| Film Grain | 0 | RenoDX perceptual film grain (0–200), on the game image only (UI stays clean), after DLSS / FSR and after ReShade Before UI's effects. |
 | Remove Cutscene Letterbox | Off | Removes the black bars at the sides of cutscenes on displays wider than 16:9, without Dalamud (works right after game patches). The shots are framed for 16:9, so the sides can show unfinished scenery. |
 | ReShade Before UI | Off | Runs your ReShade effects on the game image before the UI is drawn (after DLSS, works with the game's vignette on or off). Loading screens fall back to the end of the frame. |
 
