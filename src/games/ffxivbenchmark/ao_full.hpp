@@ -54,6 +54,11 @@ struct Pyramid {
 };
 
 struct State {
+  // The device the pipelines belong to: the first D3D11 device. The benchmark (with OptiScaler) creates
+  // and destroys several more D3D11 devices right after it at startup; each of them used to overwrite
+  // the pipelines and then reset everything on its destroy, so the full res passes never ran.
+  reshade::api::device* device = nullptr;
+
   // Pipelines (created once per device).
   reshade::api::pipeline prepass = {0u};
   reshade::api::pipeline downsample = {0u};
@@ -284,7 +289,8 @@ inline void CreateCortaoLut(reshade::api::device* device) {
 }
 
 inline void OnInitDevice(reshade::api::device* device) {
-  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (device->get_api() != reshade::api::device_api::d3d11 || state.device != nullptr) return;
+  state.device = device;
   state.cortao_prepass = CreateComputePipeline(device, __ao_cortao_prepass);
   state.cortao_main[0] = CreateComputePipeline(device, __ao_cortao_main_low);
   state.cortao_main[1] = CreateComputePipeline(device, __ao_cortao_main_medium);
@@ -307,7 +313,7 @@ inline void OnInitDevice(reshade::api::device* device) {
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
-  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (device != state.device) return;
   DestroyTextures(device);
   if (state.cortao_lut_srv.handle != 0u) device->destroy_resource_view(state.cortao_lut_srv);
   if (state.cortao_lut.handle != 0u) device->destroy_resource(state.cortao_lut);

@@ -42,6 +42,15 @@ HLSL where it decompiled).
   half res pass reads them at `int2((pixel + offset) * 2 + 0.5)` (full res coordinates).
 - Rest identical in the dump: radius blend, slices, final power, `max(0.03)`, `/ 1.5`.
 
+## Startup devices
+
+With OptiScaler the benchmark creates its D3D11 device first and then about 20 more D3D11 and
+D3D12 devices that are destroyed again right away, all before the first frame (ReShade.log). The
+FFXIV mod's `ao_full` / `bloom` created their pipelines on every D3D11 `init_device` and reset
+everything on every `destroy_device`, so after startup they had none: the full res AO and the bloom
+pyramid silently didn't run (AO sliders and modes did nothing). Both now keep the first D3D11
+device and ignore the others (`State::device`).
+
 ## Not ported
 
 - **Sky occlusion**: the sun cascades look like the game's (2048x2048 viewports stacked at y 0,

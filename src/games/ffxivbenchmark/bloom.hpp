@@ -29,6 +29,7 @@
 namespace bloom {
 
 struct State {
+  reshade::api::device* device = nullptr;  // owner of the pipelines, see ao_full::State
   reshade::api::pipeline downsample = {0u};
   reshade::api::pipeline upsample = {0u};
   reshade::api::pipeline upsample_final = {0u};
@@ -74,7 +75,8 @@ inline void ForgetSource(reshade::api::device* device) {
 }
 
 inline void OnInitDevice(reshade::api::device* device) {
-  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (device->get_api() != reshade::api::device_api::d3d11 || state.device != nullptr) return;
+  state.device = device;
   state.downsample = ao_full::CreateComputePipeline(device, __bloom_downsample);
   state.upsample = ao_full::CreateComputePipeline(device, __bloom_upsample);
   state.upsample_final = ao_full::CreateComputePipeline(device, __bloom_upsample_final);
@@ -82,7 +84,7 @@ inline void OnInitDevice(reshade::api::device* device) {
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
-  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (device != state.device) return;
   DestroyTextures(device);
   ForgetSource(device);
   for (auto* pipeline : {&state.downsample, &state.upsample, &state.upsample_final}) {
