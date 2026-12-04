@@ -359,7 +359,12 @@ Open, not changed:
   before blending into the FP16 scene target. Unclamped, the colors are authored far above 1 and
   many effects use screen-style blending (`src + dst * (1 - src)`): above 1 the destination factor
   turns negative and the brightest core goes black. A hue preserving limit at 1 (max channel) looked
-  identical to vanilla in game, so not worth patching 2000 shaders. 3Dmigoto traps found on the way:
+  identical to vanilla in game, so not worth patching 2000 shaders. Follow-up DevKit test: the clamp
+  only cuts small parts (cores, trails); `g_PS_InstanceExtraParameters.BlendStateType` > 0 marks the
+  soft glow quads, but unclamping only those (x2) shifted the orbs to blue white (the destination
+  factor goes negative, screen-style blending), so BlendStateType > 0 is not "purely additive". The
+  only way left would be reading the bound blend state per draw in the addon plus patching all
+  variants (e.g. DirectXShaderPatcher); not worth it for what the clamp actually cuts. 3Dmigoto traps found on the way:
   `cb[0].yyyz` (CalculateColor for rgb, CalculateAlpha for a) was decompiled as CalculateColor for
   all four channels (alpha ignored, whole particle quads visible), and input masks narrower than
   float4 (TEXCOORD1 .xy) came out as float4. Compare every instruction against the .asm before
