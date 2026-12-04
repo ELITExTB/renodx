@@ -169,6 +169,11 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
   must look identical with point light contact shadows on and off.
 
 ### After a game patch
+0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the
+   dump and how often each is bound in the traces (named shaders one per line, the generated light
+   wrappers as a count). `python parse_trace.py <reshade.log> <folder>` writes each traced frame as
+   one line per draw/dispatch (shaders, render targets, SRVs, UAVs, viewport) to grep a pass's
+   inputs and outputs. Both were used for the Dawntrail benchmark port (`../ffxivbenchmark`).
 1. DevKit: dump all shaders. Decompile with 3Dmigoto (`cmd_Decompiler.exe -D *.cso`), keep the
    `.asm` of the ones that fail.
 2. `python asm_to_hlsl.py <asm folder> <out folder> g_LightParam`
