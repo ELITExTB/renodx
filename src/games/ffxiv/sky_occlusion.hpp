@@ -62,6 +62,7 @@ inline constexpr uint32_t kCameraProjectionBytes = 3u * 16u;
 inline constexpr std::string_view kCameraParameterName = "g_CameraParameter";
 
 struct State {
+  reshade::api::device* device = nullptr;  // owner of the pipelines, see ao_full::State
   reshade::api::pipeline build = {0u};
   reshade::api::pipeline scatter = {0u};
   reshade::api::pipeline downsample = {0u};
@@ -121,7 +122,8 @@ inline void ForgetAtlas(reshade::api::device* device) {
 }
 
 inline void OnInitDevice(reshade::api::device* device) {
-  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (device->get_api() != reshade::api::device_api::d3d11 || state.device != nullptr) return;
+  state.device = device;
   state.build = ao_full::CreateComputePipeline(device, __sky_occlusion_build);
   state.scatter = ao_full::CreateComputePipeline(device, __sky_occlusion_scatter);
   state.downsample = ao_full::CreateComputePipeline(device, __sky_occlusion_downsample);
@@ -165,7 +167,7 @@ inline void DestroyHeightMaps(reshade::api::device* device) {
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
-  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (device != state.device) return;
   ForgetAtlas(device);
   DestroyHeightMaps(device);
   ao_full::DestroyTexture(device, state.result);

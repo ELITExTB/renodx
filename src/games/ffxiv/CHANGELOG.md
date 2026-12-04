@@ -3,6 +3,13 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Fixed
+- **AO, bloom pyramid and sky occlusion** no longer stop working when another tool creates and
+  destroys extra D3D11 devices after the game's own (seen with OptiScaler in the Dawntrail benchmark;
+  the game itself isn't affected so far). Their compute passes stay on the game's device.
+
 ## 1.6.0
 
 ### Added
