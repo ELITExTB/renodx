@@ -1,0 +1,117 @@
+#ifndef SRC_GAMES_FFXIVBENCHMARK_SHARED_H_
+#define SRC_GAMES_FFXIVBENCHMARK_SHARED_H_
+
+// Pushed as 32-bit constants into a constant buffer: keep the size a multiple of 16 bytes
+// (4 floats), pad the end when adding fields.
+struct ShaderInjectData {
+  float peak_white_nits;
+  float diffuse_white_nits;
+  float graphics_white_nits;
+  float tone_map_type;
+
+  float tone_map_exposure;
+  float tone_map_highlights;
+  float tone_map_shadows;
+  float tone_map_contrast;
+
+  float tone_map_saturation;
+  float custom_lut_strength;
+  float custom_black_floor_offset;
+  float custom_film_grain;
+
+  float custom_random;
+  float custom_bloom_radius;
+  float custom_vignette;
+  float swap_chain_custom_color_space;
+
+  float custom_bloom;
+  float custom_bloom_saturation;
+  float custom_bloom_threshold;
+  float custom_bloom_knee;
+  float swap_chain_output_preset;
+
+  float custom_ao_mode;
+  float custom_ao_quality;
+  float custom_ao_strength;
+  float custom_ao_radius;
+  float custom_ao_thickness;
+  float custom_ao_debug;
+  float custom_ao_resolution;  // 0 = half (in the game's passes), 1 = full (mod's own passes)
+  float custom_ao_backface_boost;
+  float custom_ao_slope_compensation;
+  float custom_sdr_display;  // set by the addon: Windows HDR is off
+  float custom_frame_index;  // set by the addon: 0..63, temporal noise offset
+  float custom_frame_time_ms;  // set by the addon: smoothed frame time
+  float custom_motion_blur;
+  float custom_motion_blur_shutter;  // shutter speed, 1/x seconds
+  float custom_motion_blur_samples;
+  float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid (bloom.hpp)
+  float custom_hue_shift;   // 0 = hue of the HDR signal, 1 = hue of the vanilla per channel clip
+  float custom_sharpening;  // 0..1, RCAS after the upscaler (rcas.hlsli)
+  float padding1;
+};
+
+#ifdef __cplusplus
+static_assert(sizeof(ShaderInjectData) % 16 == 0, "ShaderInjectData must be a multiple of 16 bytes");
+#endif
+
+#ifndef __cplusplus
+#if ((__SHADER_TARGET_MAJOR == 5 && __SHADER_TARGET_MINOR >= 1) || __SHADER_TARGET_MAJOR >= 6)
+cbuffer shader_injection : register(b13, space50) {
+#elif (__SHADER_TARGET_MAJOR < 5) || ((__SHADER_TARGET_MAJOR == 5) && (__SHADER_TARGET_MINOR < 1))
+cbuffer shader_injection : register(b13) {
+#endif
+  ShaderInjectData shader_injection : packoffset(c0);
+}
+
+#define RENODX_TONE_MAP_TYPE        shader_injection.tone_map_type
+#define RENODX_PEAK_WHITE_NITS      shader_injection.peak_white_nits
+#define RENODX_DIFFUSE_WHITE_NITS   shader_injection.diffuse_white_nits
+#define RENODX_GRAPHICS_WHITE_NITS  shader_injection.graphics_white_nits
+#define RENODX_TONE_MAP_EXPOSURE    shader_injection.tone_map_exposure
+#define RENODX_TONE_MAP_HIGHLIGHTS  shader_injection.tone_map_highlights
+#define RENODX_TONE_MAP_SHADOWS     shader_injection.tone_map_shadows
+#define RENODX_TONE_MAP_CONTRAST    shader_injection.tone_map_contrast
+#define RENODX_TONE_MAP_SATURATION  shader_injection.tone_map_saturation
+
+// The game's encoded values are displayed on a 2.2 screen, so 2.2 is the decode
+// everywhere and no extra sRGB -> 2.2 correction is applied.
+#define RENODX_GAMMA_CORRECTION              0.f  // GAMMA_CORRECTION_NONE
+#define RENODX_INTERMEDIATE_ENCODING         2.f  // ENCODING_GAMMA_2_2
+#define RENODX_SWAP_CHAIN_DECODING           2.f  // ENCODING_GAMMA_2_2
+#define RENODX_SWAP_CHAIN_GAMMA_CORRECTION   0.f  // GAMMA_CORRECTION_NONE
+#define RENODX_SWAP_CHAIN_CUSTOM_COLOR_SPACE shader_injection.swap_chain_custom_color_space
+#define RENODX_SWAP_CHAIN_OUTPUT_PRESET      shader_injection.swap_chain_output_preset
+
+#define CUSTOM_LUT_STRENGTH        shader_injection.custom_lut_strength
+#define CUSTOM_BLACK_FLOOR_OFFSET  shader_injection.custom_black_floor_offset
+#define CUSTOM_FILM_GRAIN          shader_injection.custom_film_grain
+#define CUSTOM_RANDOM              shader_injection.custom_random
+#define CUSTOM_BLOOM               shader_injection.custom_bloom
+#define CUSTOM_BLOOM_SATURATION    shader_injection.custom_bloom_saturation
+#define CUSTOM_BLOOM_THRESHOLD     shader_injection.custom_bloom_threshold
+#define CUSTOM_BLOOM_KNEE          shader_injection.custom_bloom_knee
+#define CUSTOM_AO_MODE             shader_injection.custom_ao_mode
+#define CUSTOM_AO_QUALITY          shader_injection.custom_ao_quality
+#define CUSTOM_AO_STRENGTH         shader_injection.custom_ao_strength
+#define CUSTOM_AO_RADIUS           shader_injection.custom_ao_radius
+#define CUSTOM_AO_THICKNESS        shader_injection.custom_ao_thickness
+#define CUSTOM_AO_DEBUG            shader_injection.custom_ao_debug
+#define CUSTOM_AO_BACKFACE_BOOST   shader_injection.custom_ao_backface_boost
+#define CUSTOM_AO_SLOPE_COMP       shader_injection.custom_ao_slope_compensation
+#define CUSTOM_SDR_DISPLAY         shader_injection.custom_sdr_display
+#define CUSTOM_FRAME_INDEX         shader_injection.custom_frame_index
+#define CUSTOM_FRAME_TIME_MS       shader_injection.custom_frame_time_ms
+#define CUSTOM_MOTION_BLUR         shader_injection.custom_motion_blur
+#define CUSTOM_MOTION_BLUR_SHUTTER shader_injection.custom_motion_blur_shutter
+#define CUSTOM_MOTION_BLUR_SAMPLES shader_injection.custom_motion_blur_samples
+#define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
+#define CUSTOM_BLOOM_MODE          shader_injection.custom_bloom_mode
+#define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
+#define CUSTOM_VIGNETTE            shader_injection.custom_vignette
+#define CUSTOM_SHARPENING          shader_injection.custom_sharpening
+
+#include "../../shaders/renodx.hlsl"
+#endif
+
+#endif  // SRC_GAMES_FFXIVBENCHMARK_SHARED_H_

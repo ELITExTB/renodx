@@ -1,0 +1,11 @@
+{
+  "$schema": "https://cdn.jsdelivr.net/gh/clshortfuse/renodx/renodx-metadata-schema.json",
+  "id": "ffxivbenchmark",
+  "title": "Final Fantasy XIV: Dawntrail Benchmark",
+  "maintainers": [
+    "Ersh",
+    "Pumbo",
+    "Maple"
+  ],
+  "status": "experimental"
+}
