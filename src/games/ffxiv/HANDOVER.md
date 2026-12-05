@@ -185,8 +185,12 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
   g_ToneMapSampler). The tone map itself uses a CPU constant (cCommonTexParam.y, from a readback),
   and the post-process constant buffers are a shared pool remapped per pass, so the mod reads the
   1x1 target back itself (staging ring, 3 frames late, no stall).
-- Mapping (provisional): scale = clamp((exposure / kReferenceExposure)^(0.5 * strength), 0.6, 1.6).
-  The reference exposure still needs real values (Advanced shows the live exposure).
+- Mapping: scale = clamp((exposure / 2)^strength, 0.6, 1.6) (strength 0..1, default 0.5). Measured
+  exposure (Advanced shows it live): bright daylight 1.0 (Limsa day, Garlemald at any time), Gate of
+  Nald 1.39 day / 2.69 night, Tuliyollal 1.86 / 3.3, Ultima Thule 2.0, taverns and houses 3.0 (the
+  character editor too), Tuliyollal tavern 5.0 at night, Ul'dah streets 3.0 at noon / 3.9 at night.
+  The game clamps the exposure per zone, so the range is narrow (about 1 to 5) and some zones never
+  change; within a zone day and night work.
 
 ### After a game patch
 0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the

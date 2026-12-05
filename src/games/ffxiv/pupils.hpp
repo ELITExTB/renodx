@@ -32,8 +32,11 @@ namespace pupils {
 
 inline constexpr uint32_t kReadbackFrames = 4u;
 // Exposure with vanilla pupils, and the response at full strength (scale = (exposure / reference)^k).
-inline constexpr float kReferenceExposure = 1.f;
-inline constexpr float kResponse = 0.5f;
+// Measured (Dec 2026): bright daylight 1.0 (Limsa, Garlemald), Gate of Nald day 1.4 / night 2.7,
+// Tuliyollal day 1.9 / night 3.3, taverns and houses 3.0, Tuliyollal tavern at night 5.0. The game
+// clamps the exposure per zone (Garlemald stays at 1.0, Ul'dah's streets at 3.0 even at noon).
+inline constexpr float kReferenceExposure = 2.f;
+inline constexpr float kResponse = 1.f;
 inline constexpr float kMinScale = 0.6f;  // pupils narrower than this or wider than kMaxScale look wrong
 inline constexpr float kMaxScale = 1.6f;
 
