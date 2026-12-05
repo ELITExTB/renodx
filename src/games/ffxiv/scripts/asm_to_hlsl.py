@@ -490,7 +490,8 @@ class Translator:
         BuildLeaves(element.children, 0, "", True, leaves)
         self.structured[number] = (clean, leaves, element)
       elif kind == "texture":
-        hlsl = {"2d": "Texture2D", "cube": "TextureCube", "3d": "Texture3D", "2darray": "Texture2DArray"}.get(dim)
+        hlsl = {"2d": "Texture2D", "cube": "TextureCube", "3d": "Texture3D", "2darray": "Texture2DArray",
+                "cubearray": "TextureCubeArray"}.get(dim)
         if hlsl is None or fmt not in ("float4", "float"):
           raise TranslateError(f"texture {name} {dim} {fmt}")
         self.textures[number] = (clean, f"{hlsl}<{fmt}>")
@@ -661,7 +662,12 @@ class Translator:
     dest, coord, resource, sampler = operands[:4]
     texture, hlsl_type = self.textures[resource.number]
     sampler_name = self.samplers[sampler.number][0]
-    dims = 3 if "texturecube" in opcode or "texture3d" in opcode or "texture2darray" in opcode else 2
+    if "texturecubearray" in opcode:
+      dims = 4
+    elif "texturecube" in opcode or "texture3d" in opcode or "texture2darray" in opcode:
+      dims = 3
+    else:
+      dims = 2
     uv = self.Read(coord, self.Full(coord)[:dims], "f")
     select = self.ResourceSelect(resource, mask)
     if base_name == "sample":
