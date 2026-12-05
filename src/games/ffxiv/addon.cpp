@@ -38,6 +38,7 @@ ShaderInjectData shader_injection;
 }  // namespace
 
 #include "./ao_full.hpp"
+#include "./ao_masks.hpp"
 #include "./bloom.hpp"
 #include "./irises.hpp"
 #include "./point_lights.hpp"
@@ -1821,6 +1822,15 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .crc32 = sun.crc32,
           .code = sun.code,
           .on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>),
+      };
+    }
+    // Lamp shadow and occlusion volume masks multiply in the AO; with the sky occlusion they read the
+    // AO without it (y), like the generated lights.
+    for (const auto& [crc32, code] : ao_masks::kShaders) {
+      custom_shaders[crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = crc32,
+          .code = code,
+          .on_replace = [](reshade::api::command_list*) { return sky_occlusion::Enabled(); },
       };
     }
     for (const auto& [crc32, code] : irises::kShaders) {

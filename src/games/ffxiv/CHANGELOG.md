@@ -11,6 +11,9 @@ Before a release, `## Unreleased` is renamed to the version.
   iris size and pupil shape. With strength slider; on by default.
 
 ### Fixed
+- **Sky Occlusion**: lamps with their own shadows (e.g. Ul'dah at night) no longer flicker on the
+  ground as you walk up to them, and the sky occlusion no longer darkens their light. Their shadow
+  masks multiplied in the AO including the sky term, which is meant for the ambient light only.
 - **AO, bloom pyramid and sky occlusion** no longer stop working when another tool creates and
   destroys extra D3D11 devices after the game's own (seen with OptiScaler in the Dawntrail benchmark;
   the game itself isn't affected so far). Their compute passes stay on the game's device.

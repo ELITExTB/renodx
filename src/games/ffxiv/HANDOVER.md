@@ -168,6 +168,15 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
   Literals carry 6 decimals (disassembly text). Validated in game: Lambert + contact strength 0
   must look identical with point light contact shadows on and off.
 
+- **AO masks** (`ao_masks/`, Dec 2026): 59 light pre-pass masks read the AO too (57 lamp shadow masks
+  with `g_OmniShadowParam`, 2 occlusion volume masks; one output o0.x): mask = min(lerp(1, AO.x, k),
+  shadow). With the sky occlusion, x holds the sky term, so lamps with shadows got darker under
+  cover, and near the distance where the game switches a lamp from the unshadowed light to the
+  shadowed one (mask + 0xAB9227D4 etc.) the brightness jumped back and forth: flicker on the ground
+  (Tom, Ul'dah at night, Dec 2026). Replaced while the sky occlusion is on, reading y like the
+  generated lights. 0x42CB8C43 (writes 0 with no color writes) is the stencil marker before the
+  lamps' masks and lights; skipping it in the DevKit turns those lights off.
+
 ### Reactive pupils (`pupils.hpp`, `irises/`, Dec 2026)
 - The iris shaders remap the iris texture radially: distance from the iris center normalized to 1
   at the edge (`m_IrisParam[eye].xy` and `g_MaterialParameter[12].w`, the iris radius), then raised
@@ -177,7 +186,7 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
 - 56 variants (Dec 2026 dump): every pixel shader reading `m_IrisParam` with a dynamic index and no
   `g_SamplerLightDiffuse` (24 G-buffer with 5 outputs, 32 forward with 1). The 8 composite variants
   after the lighting use the remapped coordinates only for masks, no visible change, not replaced.
-  Generated from the disassembly (`generate_irises.py` + `asm_to_hlsl.py`), replaced only while
+  Generated from the disassembly (`generate_from_asm.py` + `asm_to_hlsl.py`), replaced only while
   the feature is on.
 - Brightness source: the game's eye adaptation. Luminance chain 0xD3925C06 (64x64, harmonic mean of
   1 / (L + 0.1)) -> 0xC89A4238 (16, 4) -> 0xCC67540A (1x1) -> 0xB5910EBC (1x1, cAdaptLumParam:
@@ -204,7 +213,7 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
    can be silently wrong, see the VFX note in the open list).
 2. `python asm_to_hlsl.py <asm folder> <out folder> g_LightParam`
 3. `python generate_point_lights.py <decompiled folder> <translated folder>`
-   `python generate_irises.py <asm folder>` (reactive pupils, straight from the disassembly)
+   `python generate_from_asm.py <asm folder>` (iris shaders and AO masks, straight from the disassembly)
 4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
 
 ### Sky occlusion: normals and AO radius (after 1.4.0)
