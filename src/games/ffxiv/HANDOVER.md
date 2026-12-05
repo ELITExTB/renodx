@@ -174,8 +174,10 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
    wrappers as a count). `python parse_trace.py <reshade.log> <folder>` writes each traced frame as
    one line per draw/dispatch (shaders, render targets, SRVs, UAVs, viewport) to grep a pass's
    inputs and outputs. Both were used for the Dawntrail benchmark port (`../ffxivbenchmark`).
-1. DevKit: dump all shaders. Decompile with 3Dmigoto (`cmd_Decompiler.exe -D *.cso`), keep the
-   `.asm` of the ones that fail.
+1. DevKit: dump all shaders. Disassemble every `.cso` to `.asm` (fxc `/dumpbin`), then decompile the
+   ones that work with 3Dmigoto (`cmd_Decompiler.exe -D *.cso`). The full `.asm` set is the
+   reference: check every hand ported game shader against it instruction by instruction (3Dmigoto
+   can be silently wrong, see the VFX note in the open list).
 2. `python asm_to_hlsl.py <asm folder> <out folder> g_LightParam`
 3. `python generate_point_lights.py <decompiled folder> <translated folder>`
 4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
