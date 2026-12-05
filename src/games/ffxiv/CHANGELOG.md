@@ -5,6 +5,11 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Added
+- **Reactive Pupils** (new Characters section): pupils narrow in bright light and widen in the
+  dark, following the game's eye adaptation (vanilla pupils never change). Works with every race,
+  iris size and pupil shape. With strength slider; on by default.
+
 ### Fixed
 - **AO, bloom pyramid and sky occlusion** no longer stop working when another tool creates and
   destroys extra D3D11 devices after the game's own (seen with OptiScaler in the Dawntrail benchmark;

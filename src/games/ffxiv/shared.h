@@ -58,7 +58,7 @@ struct ShaderInjectData {
   float custom_sky_occlusion_range;  // meters
   float custom_sky_occlusion_quality;  // 0 = 4 directions per frame, 1 = 8
   float custom_sharpening;  // 0..1, RCAS after the upscaler (rcas.hlsli)
-  float padding1;
+  float custom_pupil_scale;  // reactive pupils: iris remap exponent scale, 1 = vanilla (pupils.hpp)
   float padding2;
   float padding3;
 };
@@ -132,6 +132,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SKY_OCCLUSION_RANGE shader_injection.custom_sky_occlusion_range
 #define CUSTOM_SKY_OCCLUSION_QUALITY shader_injection.custom_sky_occlusion_quality
 #define CUSTOM_SHARPENING          shader_injection.custom_sharpening
+#define CUSTOM_PUPIL_SCALE         shader_injection.custom_pupil_scale
 
 #include "../../shaders/renodx.hlsl"
 #endif

@@ -593,8 +593,10 @@ class Translator:
       a = self.Read(operands[1], self.Full(operands[1])[:size], "f")
       b = self.Read(operands[2], self.Full(operands[2])[:size], "f")
       self.Write(dest, f"dot({a}, {b})", "f", saturate)
-    elif base_name in ("rsq", "rcp", "sqrt", "log", "exp", "frc"):
-      function = {"rsq": "rsqrt", "rcp": "rcp", "sqrt": "sqrt", "log": "log2", "exp": "exp2", "frc": "frac"}
+    elif base_name in ("rsq", "rcp", "sqrt", "log", "exp", "frc", "round_z", "round_ni", "round_pi", "round_ne"):
+      # fxc compiles round() to round_ne.
+      function = {"rsq": "rsqrt", "rcp": "rcp", "sqrt": "sqrt", "log": "log2", "exp": "exp2", "frc": "frac",
+                  "round_z": "trunc", "round_ni": "floor", "round_pi": "ceil", "round_ne": "round"}
       self.Write(dest, f"{function[base_name]}({Src(1)})", "f", saturate)
     elif base_name == "mov":
       self.Write(dest, Src(1), "f", saturate)

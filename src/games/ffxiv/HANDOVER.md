@@ -168,6 +168,26 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
   Literals carry 6 decimals (disassembly text). Validated in game: Lambert + contact strength 0
   must look identical with point light contact shadows on and off.
 
+### Reactive pupils (`pupils.hpp`, `irises/`, Dec 2026)
+- The iris shaders remap the iris texture radially: distance from the iris center normalized to 1
+  at the edge (`m_IrisParam[eye].xy` and `g_MaterialParameter[12].w`, the iris radius), then raised
+  to `m_IrisParam[eye].z` (eye index from COLOR.y). The edge stays, a larger exponent widens the
+  pupil (tested 0.6 to 1.6: fine for every race, iris size and slit pupils). Vanilla never changes
+  it (emotes, light). `.xy` scales the whole iris instead.
+- 56 variants (Dec 2026 dump): every pixel shader reading `m_IrisParam` with a dynamic index and no
+  `g_SamplerLightDiffuse` (24 G-buffer with 5 outputs, 32 forward with 1). The 8 composite variants
+  after the lighting use the remapped coordinates only for masks, no visible change, not replaced.
+  Generated from the disassembly (`generate_irises.py` + `asm_to_hlsl.py`), replaced only while
+  the feature is on.
+- Brightness source: the game's eye adaptation. Luminance chain 0xD3925C06 (64x64, harmonic mean of
+  1 / (L + 0.1)) -> 0xC89A4238 (16, 4) -> 0xCC67540A (1x1) -> 0xB5910EBC (1x1, cAdaptLumParam:
+  exposure = key / adapted luminance, clamped; ping-pong between two targets; VFX read it as
+  g_ToneMapSampler). The tone map itself uses a CPU constant (cCommonTexParam.y, from a readback),
+  and the post-process constant buffers are a shared pool remapped per pass, so the mod reads the
+  1x1 target back itself (staging ring, 3 frames late, no stall).
+- Mapping (provisional): scale = clamp((exposure / kReferenceExposure)^(0.5 * strength), 0.6, 1.6).
+  The reference exposure still needs real values (Advanced shows the live exposure).
+
 ### After a game patch
 0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the
    dump and how often each is bound in the traces (named shaders one per line, the generated light
@@ -180,6 +200,7 @@ State: release 1.6.0 (tag `ffxiv-v1.6.0`, created by hand).
    can be silently wrong, see the VFX note in the open list).
 2. `python asm_to_hlsl.py <asm folder> <out folder> g_LightParam`
 3. `python generate_point_lights.py <decompiled folder> <translated folder>`
+   `python generate_irises.py <asm folder>` (reactive pupils, straight from the disassembly)
 4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
 
 ### Sky occlusion: normals and AO radius (after 1.4.0)

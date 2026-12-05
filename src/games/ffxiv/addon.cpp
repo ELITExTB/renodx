@@ -39,7 +39,9 @@ ShaderInjectData shader_injection;
 
 #include "./ao_full.hpp"
 #include "./bloom.hpp"
+#include "./irises.hpp"
 #include "./point_lights.hpp"
+#include "./pupils.hpp"
 #include "./sky_occlusion.hpp"
 
 namespace {
@@ -596,6 +598,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &OnSceneToBackBufferDrawn}},
+    {0xB5910EBC, {.crc32 = 0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},  // eye adaptation (1x1)
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
@@ -1342,6 +1345,35 @@ renodx::utils::settings::Settings settings = {
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = &IsAdvancedMode,
     },
+    new renodx::utils::settings::Setting{
+        .key = "ReactivePupils",
+        .binding = &pupils::setting_enabled,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Reactive Pupils",
+        .section = "Characters",
+        .tooltip = "Pupils narrow in bright light and widen in the dark, following the game's eye adaptation\n"
+                   "(vanilla pupils never change). Works with every race, iris size and pupil shape.",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "PupilStrength",
+        .binding = &pupils::setting_strength,
+        .default_value = 50.f,
+        .label = "Pupil Strength",
+        .section = "Characters",
+        .tooltip = "How strongly the pupils react to the brightness.",
+        .is_enabled = []() { return pupils::setting_enabled != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .value_type = renodx::utils::settings::SettingValueType::CUSTOM,
+        .section = "Characters",
+        .on_draw = []() {
+          ImGui::Text("Eye adaptation: exposure %.4f, pupil scale %.2f", pupils::state.exposure,
+                      shader_injection.custom_pupil_scale);
+          return false;
+        },
+        .is_visible = []() { return pupils::Enabled() && IsAdvancedMode(); },
+    },
     output_mode_setting = new renodx::utils::settings::Setting{
         .key = "OutputMode",
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
@@ -1440,6 +1472,7 @@ void OnPresetOff() {
       {"FxBloomRadius", 100.f},
       {"FxVignette", 100.f},
       {"FxSharpening", 0.f},
+      {"ReactivePupils", 0.f},
       {"FxFilmGrain", 0.f},
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},
@@ -1790,6 +1823,13 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>),
       };
     }
+    for (const auto& [crc32, code] : irises::kShaders) {
+      custom_shaders[crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = crc32,
+          .code = code,
+          .on_replace = [](reshade::api::command_list*) { return pupils::Enabled(); },
+      };
+    }
     reshade::register_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceViewLights);
   } else if (fdw_reason == DLL_PROCESS_DETACH) {
     reshade::unregister_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceViewLights);
@@ -1798,6 +1838,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   ao_full::Use(fdw_reason, &shader_injection);
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
+  pupils::Use(fdw_reason, &shader_injection);
   renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {

@@ -123,6 +123,13 @@ pass) to change their diffuse shading and add contact shadows.
 | Contact Shadows: Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. |
 | Point Light Shadow Mask (Debug) *(Advanced)* | Off | Shows the contact shadow mask of those lights instead of their light. |
 
+### Characters
+
+| Setting | Default | What it does |
+|---|---|---|
+| Reactive Pupils | On | Pupils narrow in bright light and widen in the dark, following the game's eye adaptation (vanilla pupils never change). Works with every race, iris size and pupil shape. |
+| Pupil Strength | 50 | How strongly the pupils react. |
+
 ### Display output
 
 | Setting | Default | What it does |
