@@ -3,6 +3,14 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Added
+- **RenoDRT** as a fourth tone mapper next to PsychoV, with its options: curve (Reinhard or
+  Neutwo), scaling (luminance, per channel, max channel), working color space, hue processor, hue
+  correction, white clip, clamps (Advanced), and highlight saturation, blowout and flare in Color
+  Grading. Exposure, highlights, shadows, contrast and saturation are shared with PsychoV.
+
 ## 1.7.0
 
 ### Added

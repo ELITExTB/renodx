@@ -59,6 +59,19 @@ struct ShaderInjectData {
   float custom_sky_occlusion_quality;  // 0 = 4 directions per frame, 1 = 8
   float custom_sharpening;  // 0..1, RCAS after the upscaler (rcas.hlsli)
   float custom_pupil_scale;  // reactive pupils: iris remap exponent scale, 1 = vanilla (pupils.hpp)
+  // RenoDRT (tone mapper 3, renodx::draw::ToneMapPass)
+  float tone_map_highlight_saturation;
+  float tone_map_blowout;
+  float tone_map_flare;
+  float tone_map_hue_correction;
+  float tone_map_hue_processor;
+  float tone_map_working_color_space;
+  float tone_map_clamp_color_space;
+  float tone_map_clamp_peak;
+  float reno_drt_tone_map_method;
+  float reno_drt_white_clip;
+  float reno_drt_scaling_method;
+  float padding1;
   float padding2;
   float padding3;
 };
@@ -85,6 +98,21 @@ cbuffer shader_injection : register(b13) {
 #define RENODX_TONE_MAP_SHADOWS     shader_injection.tone_map_shadows
 #define RENODX_TONE_MAP_CONTRAST    shader_injection.tone_map_contrast
 #define RENODX_TONE_MAP_SATURATION  shader_injection.tone_map_saturation
+#define RENODX_TONE_MAP_HIGHLIGHT_SATURATION shader_injection.tone_map_highlight_saturation
+#define RENODX_TONE_MAP_BLOWOUT              shader_injection.tone_map_blowout
+#define RENODX_TONE_MAP_FLARE                shader_injection.tone_map_flare
+#define RENODX_TONE_MAP_HUE_CORRECTION       shader_injection.tone_map_hue_correction
+#define RENODX_TONE_MAP_HUE_PROCESSOR        shader_injection.tone_map_hue_processor
+#define RENODX_TONE_MAP_WORKING_COLOR_SPACE  shader_injection.tone_map_working_color_space
+#define RENODX_TONE_MAP_CLAMP_COLOR_SPACE    shader_injection.tone_map_clamp_color_space
+#define RENODX_TONE_MAP_CLAMP_PEAK           shader_injection.tone_map_clamp_peak
+#define RENODX_RENO_DRT_TONE_MAP_METHOD      shader_injection.reno_drt_tone_map_method
+#define RENODX_RENO_DRT_WHITE_CLIP           shader_injection.reno_drt_white_clip
+#define RENODX_RENO_DRT_SCALING_METHOD       shader_injection.reno_drt_scaling_method
+// RenoDRT's own hue shift stays off: the Hue Shift slider (CUSTOM_HUE_SHIFT) does the vanilla
+// per channel clip look for every tone mapper, before tone mapping.
+#define RENODX_TONE_MAP_HUE_SHIFT            0.f
+#define RENODX_TONE_MAP_PER_CHANNEL          0.f  // per channel is a scaling method (RENO_DRT_SCALING_METHOD)
 
 // The game's encoded values are displayed on a 2.2 screen, so 2.2 is the decode
 // everywhere and no extra sRGB -> 2.2 correction is applied.

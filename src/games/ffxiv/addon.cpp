@@ -616,6 +616,10 @@ renodx::mods::shader::CustomShaders custom_shaders = {
 };
 
 const float TONE_MAP_TYPE_PSYCHOV = 2.f;
+const float TONE_MAP_TYPE_RENODRT = 3.f;  // = renodx::draw::TONE_MAP_TYPE_RENO_DRT
+
+bool IsToneMapperActive() { return shader_injection.tone_map_type >= TONE_MAP_TYPE_PSYCHOV; }
+bool IsRenoDrt() { return shader_injection.tone_map_type == TONE_MAP_TYPE_RENODRT; }
 
 renodx::utils::settings::Setting* output_mode_setting = nullptr;
 renodx::utils::settings::Setting* peak_nits_setting = nullptr;
@@ -837,8 +841,11 @@ renodx::utils::settings::Settings settings = {
         .can_reset = true,
         .label = "Tone Mapper",
         .section = "Tone Mapping",
-        .tooltip = "Sets the tone mapper type",
-        .labels = {"Vanilla", "None", "PsychoV"},
+        .tooltip = "Vanilla: the game's own look (clipped).\n"
+                   "None: no tone mapping, highlights clip at peak brightness.\n"
+                   "PsychoV: ShortFuse's perceptual tone mapper.\n"
+                   "RenoDRT: RenoDX's display rendering transform, with its own fine tuning options.",
+        .labels = {"Vanilla", "None", "PsychoV", "RenoDRT"},
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
@@ -893,6 +900,102 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "ToneMapMethod",
+        .binding = &shader_injection.reno_drt_tone_map_method,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "RenoDRT Curve",
+        .section = "Tone Mapping",
+        .tooltip = "Highlight roll off of RenoDRT.\n"
+                   "Reinhard: classic, gradual roll off. Neutwo: stays closer to the untouched image until the highlights.",
+        .labels = {"Reinhard", "Neutwo"},
+        .parse = [](float value) { return value == 0.f ? 1.f : 3.f; },  // renodrt tone_map_method
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ToneMapScaling",
+        .binding = &shader_injection.reno_drt_scaling_method,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Scaling",
+        .section = "Tone Mapping",
+        .tooltip = "Luminance: scales colors consistently.\n"
+                   "Per Channel: tone maps each color channel, saturates and blows out sooner.\n"
+                   "Max Channel: scales by the brightest channel, keeps saturated colors darker.",
+        .labels = {"Luminance", "Per Channel", "Max Channel"},
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ToneMapWorkingColorSpace",
+        .binding = &shader_injection.tone_map_working_color_space,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Working Color Space",
+        .section = "Tone Mapping",
+        .tooltip = "Color space RenoDRT tone maps in.",
+        .labels = {"BT709", "BT2020", "AP1"},
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ToneMapHueProcessor",
+        .binding = &shader_injection.tone_map_hue_processor,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Hue Processor",
+        .section = "Tone Mapping",
+        .tooltip = "Color model for RenoDRT's hue correction, saturation and blowout.",
+        .labels = {"OKLab", "ICtCp", "darkTable UCS"},
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ToneMapHueCorrection",
+        .binding = &shader_injection.tone_map_hue_correction,
+        .default_value = 100.f,
+        .label = "Hue Correction",
+        .section = "Tone Mapping",
+        .tooltip = "How much RenoDRT keeps the hue of its input (after Hue Shift).\n"
+                   "Lower lets the tone curve shift bright colors (mostly with Per Channel scaling).",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ToneMapWhiteClip",
+        .binding = &shader_injection.reno_drt_white_clip,
+        .default_value = 100.f,
+        .label = "White Clip",
+        .section = "Tone Mapping",
+        .tooltip = "Scene brightness (relative to game white) that reaches peak brightness.\n"
+                   "Lower: highlights reach the peak sooner and look brighter.",
+        .min = 1.f,
+        .max = 100.f,
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ToneMapClampColorSpace",
+        .binding = &shader_injection.tone_map_clamp_color_space,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Clamp Color Space",
+        .section = "Tone Mapping",
+        .tooltip = "Removes colors outside this color space after RenoDRT.",
+        .labels = {"None", "BT709", "BT2020", "AP1"},
+        .parse = [](float value) { return value - 1.f; },
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ToneMapClampPeak",
+        .binding = &shader_injection.tone_map_clamp_peak,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Clamp Peak",
+        .section = "Tone Mapping",
+        .tooltip = "Limits each channel to peak brightness in this color space after RenoDRT.",
+        .labels = {"None", "BT709", "BT2020", "AP1"},
+        .parse = [](float value) { return value - 1.f; },
+        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
         .key = "ColorGradeExposure",
         .binding = &shader_injection.tone_map_exposure,
         .default_value = 1.f,
@@ -909,7 +1012,7 @@ renodx::utils::settings::Settings settings = {
         .label = "Highlights",
         .section = "Color Grading",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
+        .is_enabled = &IsToneMapperActive,
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
@@ -919,7 +1022,7 @@ renodx::utils::settings::Settings settings = {
         .label = "Shadows",
         .section = "Color Grading",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
+        .is_enabled = &IsToneMapperActive,
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
@@ -928,9 +1031,9 @@ renodx::utils::settings::Settings settings = {
         .default_value = 50.f,
         .label = "Contrast",
         .section = "Color Grading",
-        .tooltip = "PsychoV cone response. 50 = vanilla contrast.",
+        .tooltip = "50 = neutral. PsychoV: cone response (50 = vanilla contrast).",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
+        .is_enabled = &IsToneMapperActive,
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
@@ -940,8 +1043,41 @@ renodx::utils::settings::Settings settings = {
         .label = "Saturation",
         .section = "Color Grading",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
+        .is_enabled = &IsToneMapperActive,
         .parse = [](float value) { return value * 0.02f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ColorGradeHighlightSaturation",
+        .binding = &shader_injection.tone_map_highlight_saturation,
+        .default_value = 50.f,
+        .label = "Highlight Saturation",
+        .section = "Color Grading",
+        .tooltip = "RenoDRT: adds or removes color in highlights. 50 = neutral.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.02f; },
+        .is_visible = &IsRenoDrt,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ColorGradeBlowout",
+        .binding = &shader_injection.tone_map_blowout,
+        .default_value = 0.f,
+        .label = "Blowout",
+        .section = "Color Grading",
+        .tooltip = "RenoDRT: desaturates very bright highlights towards white, like overexposure.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsRenoDrt,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ColorGradeFlare",
+        .binding = &shader_injection.tone_map_flare,
+        .default_value = 0.f,
+        .label = "Flare",
+        .section = "Color Grading",
+        .tooltip = "RenoDRT: flare/glare compensation, deepens the darkest shadows.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.02f; },
+        .is_visible = &IsRenoDrt,
     },
     new renodx::utils::settings::Setting{
         .key = "ColorGradeLUTStrength",
@@ -1445,7 +1581,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV by ShortFuse.",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse.",
         .section = "About",
     },
 };
@@ -1462,6 +1598,9 @@ void OnPresetOff() {
       {"ColorGradeShadows", 50.f},
       {"ColorGradeContrast", 50.f},
       {"ColorGradeSaturation", 50.f},
+      {"ColorGradeHighlightSaturation", 50.f},
+      {"ColorGradeBlowout", 0.f},
+      {"ColorGradeFlare", 0.f},
       {"ColorGradeLUTStrength", 100.f},
       {"ColorGradeBlackFloorOffset", 0.f},
       {"FxBloom", 100.f},

@@ -57,12 +57,18 @@ State: release 1.7.0 (tag `ffxiv-v1.7.0`, created by hand).
 
 ### Settings and injection
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
-  callbacks. `shared.h`: `ShaderInjectData` (48 floats) and the `CUSTOM_*` macros.
+  callbacks. `shared.h`: `ShaderInjectData` (64 floats) and the `CUSTOM_*` macros.
 
 ### Tone mapping and grading
-- `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV), color grading, film grain,
+- `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV / RenoDRT), color grading, film grain,
   motion blur (`motion_blur.hlsli`, velocity + depth captured at the AO temporal pass), Hue Shift
   (blends the HDR hue towards the clipped vanilla hue in OKLab, fades out on near white).
+  RenoDRT is type 3, the same value as `renodx::draw::TONE_MAP_TYPE_RENO_DRT`, so `ApplyRenoDRT`
+  (`common.hlsli`) just calls `renodx::draw::ToneMapPass(hdr)`; BuildConfig reads its options from
+  the `RENODX_*` macros in `shared.h`. Same neutral 18% anchor as PsychoV, same SDR LUT bridge
+  afterwards. RenoDRT's own hue shift stays off (`RENODX_TONE_MAP_HUE_SHIFT 0`): our Hue Shift does
+  the vanilla clip look for every tone mapper. Curves offered: Reinhard and Neutwo (upstream's
+  skill advises against Daniele and Hermite for new work).
 - `PostTonemapPreLUT_0xF8F57F0A` (saturate copy), `LUT_0x1F264D17` (LUT + filters, AO debug view),
   `Vignette_0xCDC56365`, `FullscreenGammaCorrection_0xF6E81A1B`, final/swap chain proxy shaders.
 

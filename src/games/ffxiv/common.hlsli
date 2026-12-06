@@ -9,7 +9,7 @@
 //   0xF6E81A1B  in-game gamma + optional 3D filter LUT
 //
 // Mod chain:
-//   0x85E777EF  vanilla luminance LUT kept unclamped (extended vanilla), PsychoV display map
+//   0x85E777EF  vanilla luminance LUT kept unclamped (extended vanilla), PsychoV or RenoDRT display map
 //   0xF8F57F0A  clip removed
 //   0x1F264D17  SDR LUT bridge (gamut compress + max-channel Neutwo into 0-1, vanilla LUT,
 //               undo), film grain, RenderIntermediatePass (game/UI brightness split)
@@ -21,6 +21,7 @@
 static const float TONE_MAP_TYPE_VANILLA = 0.f;
 static const float TONE_MAP_TYPE_NONE = 1.f;
 static const float TONE_MAP_TYPE_PSYCHOV = 2.f;
+static const float TONE_MAP_TYPE_RENODRT = 3.f;  // = renodx::draw::TONE_MAP_TYPE_RENO_DRT (BuildConfig)
 
 // fxc may fold isnan() away, check the exponent bits instead.
 bool IsFiniteColor(float3 color) {
@@ -58,6 +59,14 @@ float3 ApplyPsychoV(float3 hdr) {
       1.f, 0.18f.xxx, 0.18f.xxx,
       1.f, 1);
   return SanitizeColor(mapped, clipped);
+}
+
+// RenoDRT through RenoDX's ToneMapPass: settings from shared.h via BuildConfig, which reads the
+// tone mapper type 3 as RenoDRT. Mid gray 0.18 stays at 0.18 of game white (18 nits per 100),
+// the same neutral anchor as PsychoV. The SDR LUT bridge afterwards is the same for both.
+float3 ApplyRenoDRT(float3 hdr) {
+  float3 clipped = clamp(hdr, 0.f, PeakRatio());
+  return SanitizeColor(renodx::draw::ToneMapPass(hdr), clipped);
 }
 
 // SDR LUT bridge: brings an HDR color into 0-1 for the vanilla SDR LUTs and back.
