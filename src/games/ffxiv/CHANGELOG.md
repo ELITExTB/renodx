@@ -11,6 +11,11 @@ Before a release, `## Unreleased` is renamed to the version.
   correction, white clip, clamps (Advanced), and highlight saturation, blowout and flare in Color
   Grading. Exposure, highlights, shadows, contrast and saturation are shared with PsychoV.
 
+### Fixed
+- **Hue Shift** turned brightly lit blonde hair lime green (e.g. in gpose). It now takes the
+  saturation of the vanilla look along with its hue, so highlights that vanilla shows pale stay
+  pale instead of becoming a saturated yellow green. Brightness stays HDR.
+
 ## 1.7.0
 
 ### Added

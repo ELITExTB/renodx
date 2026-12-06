@@ -62,7 +62,8 @@ State: release 1.7.0 (tag `ffxiv-v1.7.0`, created by hand).
 ### Tone mapping and grading
 - `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV / RenoDRT), color grading, film grain,
   motion blur (`motion_blur.hlsli`, velocity + depth captured at the AO temporal pass), Hue Shift
-  (blends the HDR hue towards the clipped vanilla hue in OKLab, fades out on near white).
+  (blends the HDR color towards the clipped vanilla hue and saturation in OKLab, lightness stays
+  HDR, fades out on near white; hue alone with HDR chroma turned bright blonde hair lime).
   RenoDRT is type 3, the same value as `renodx::draw::TONE_MAP_TYPE_RENO_DRT`, so `ApplyRenoDRT`
   (`common.hlsli`) just calls `renodx::draw::ToneMapPass(hdr)`; BuildConfig reads its options from
   the `RENODX_*` macros in `shared.h`. Same neutral 18% anchor as PsychoV, same SDR LUT bridge

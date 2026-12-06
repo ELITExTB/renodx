@@ -60,15 +60,22 @@ void main(
 
   float3 hdr = DecodeGame(encoded);
   // Vanilla clips every channel at 1, which turns bright saturated lights towards the strongest
-  // channels (purple neon -> pink). Hue Shift blends the HDR hue towards that clipped look,
-  // brightness and chrominance stay from the HDR signal. Where the clip went (nearly) white, its
-  // hue carries no information (full strength turned those cores grey): the shift fades out below
-  // an OKLab chroma of 0.1 of the clipped color (0 - 1 range, saturated colors are 0.15 - 0.3).
+  // channels (purple neon -> pink). Hue Shift blends the HDR color towards that clipped look in
+  // OKLab: hue and saturation (chroma per lightness) from the clipped color, lightness from HDR.
+  // Taking the clipped hue alone with the HDR chroma was wrong where the clip goes pale: bright
+  // blonde hair clips to R = G, which vanilla shows as pale cream (the grading LUT even tints it
+  // slightly green), but with the full HDR chroma it turned saturated lime.
+  // Where the clip went (nearly) white, its hue carries no information and full strength would
+  // turn colored light cores grey: the shift fades out below an OKLab chroma of 0.1 of the clipped
+  // color (0 - 1 range, saturated colors are 0.15 - 0.3).
   if (CUSTOM_HUE_SHIFT > 0.f) {
     float3 vanilla = DecodeGame(saturate(encoded));
-    float vanilla_chroma = length(renodx::color::oklab::from::BT709(vanilla).yz);
-    float hue_strength = CUSTOM_HUE_SHIFT * saturate(vanilla_chroma * 10.f);
-    hdr = renodx::color::correct::Hue(hdr, vanilla, hue_strength);
+    float3 vanilla_lab = renodx::color::oklab::from::BT709(vanilla);
+    float3 hdr_lab = renodx::color::oklab::from::BT709(hdr);
+    float hue_strength = CUSTOM_HUE_SHIFT * saturate(length(vanilla_lab.yz) * 10.f);
+    float2 vanilla_ab = vanilla_lab.yz * renodx::math::DivideSafe(hdr_lab.x, vanilla_lab.x, 1.f);
+    hdr_lab.yz = lerp(hdr_lab.yz, vanilla_ab, hue_strength);
+    hdr = renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(hdr_lab));
   }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
     hdr = ApplyPsychoV(hdr);

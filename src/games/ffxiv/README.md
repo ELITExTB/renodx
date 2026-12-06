@@ -60,7 +60,7 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Flare *(RenoDRT)* | 0 | Flare/glare compensation, deepens the darkest shadows. |
 | LUT Strength *(Advanced)* | 100 | Strength of the game's color grading LUT and color filters. |
 | Black Floor Offset *(Advanced)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
-| Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright saturated lights shift hue (purple neon turns pink). 100 keeps that vanilla look, 0 keeps the light's own color. Brightness stays HDR either way. |
+| Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright colors shift hue and saturation (purple neon turns pink, bright blonde goes pale). 100 keeps that vanilla look, 0 keeps the light's own color. Brightness stays HDR either way. |
 
 ### Effects
 
