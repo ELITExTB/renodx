@@ -207,6 +207,9 @@ State: release 1.8.0 (tag `ffxiv-v1.8.0`, created by hand).
   character editor too), Tuliyollal tavern 5.0 at night, Ul'dah streets 3.0 at noon / 3.9 at night.
   The game clamps the exposure per zone, so the range is narrow (about 1 to 5) and some zones never
   change; within a zone day and night work.
+- Eye catchlight (sun or brightest light reflected in the eye): dropped (Dec 2026). The game
+  already draws a specular highlight in the eye when light shines in (Tom, seen while testing the
+  pupils).
 
 ### After a game patch
 0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the
