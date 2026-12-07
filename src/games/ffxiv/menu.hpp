@@ -39,7 +39,7 @@ inline constexpr Page kPages[] = {
     {"Info", "Your setup at a glance (click a value to copy it), links and credits.", 0xA6B1C2},
     {"HDR & Color", "Tone mapping, brightness, color grading and the output format.", 0xF2C14E},
     {"Effects", "Vignette, sharpening, film grain, letterbox, bloom, motion blur and characters.", 0xE63946},
-    {"Lighting", "Ambient occlusion, sky occlusion and the experimental lighting.", 0x4EA8DE},
+    {"Lighting", "Ambient occlusion, sky occlusion, global illumination and the experimental lighting.", 0x4EA8DE},
 };
 inline constexpr int kPageCount = static_cast<int>(std::size(kPages));
 
@@ -103,7 +103,8 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
     } else if (setting->section == "Effects" || setting->section == "Bloom" || setting->section == "Motion Blur"
                || setting->section == "Characters") {
       setting_page = 2;
-    } else if (setting->section == "Ambient Occlusion" || setting->section == "Lighting (Experimental)") {
+    } else if (setting->section == "Ambient Occlusion" || setting->section == "Lighting (Experimental)"
+               || setting->section == "Global Illumination") {
       setting_page = 3;
     }
     setting->is_visible = [setting, section = setting->section, setting_page,

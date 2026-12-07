@@ -71,6 +71,11 @@ struct ShaderInjectData {
   float reno_drt_tone_map_method;
   float reno_drt_white_clip;
   float reno_drt_scaling_method;
+  // Screen space global illumination (gi.hpp)
+  float custom_gi;            // 0 = off, 1 = on, 2 = debug (only the bounce light in the light buffer)
+  float custom_gi_strength;   // 1 = physically scaled one bounce
+  float custom_gi_radius;     // meters
+  float custom_gi_quality;    // 0 Low, 1 Medium, 2 High
   float padding1;
   float padding2;
   float padding3;
@@ -160,6 +165,10 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SKY_OCCLUSION_RANGE shader_injection.custom_sky_occlusion_range
 #define CUSTOM_SKY_OCCLUSION_QUALITY shader_injection.custom_sky_occlusion_quality
 #define CUSTOM_SHARPENING          shader_injection.custom_sharpening
+#define CUSTOM_GI                  shader_injection.custom_gi
+#define CUSTOM_GI_STRENGTH         shader_injection.custom_gi_strength
+#define CUSTOM_GI_RADIUS           shader_injection.custom_gi_radius
+#define CUSTOM_GI_QUALITY          shader_injection.custom_gi_quality
 #define CUSTOM_PUPIL_SCALE         shader_injection.custom_pupil_scale
 
 #include "../../shaders/renodx.hlsl"

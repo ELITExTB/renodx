@@ -42,6 +42,7 @@ ShaderInjectData shader_injection;
 #include "./ao_full.hpp"
 #include "./ao_masks.hpp"
 #include "./bloom.hpp"
+#include "./gi.hpp"
 #include "./irises.hpp"
 #include "./menu.hpp"
 #include "./point_lights.hpp"
@@ -548,6 +549,15 @@ void OnDestroyDeviceAoDebug(reshade::api::device* device) {
   ReleaseAoDebugView(device);
 }
 
+// Bounce light into the game's light buffer before the background composite (gi.hpp); the
+// composite's pipeline state is restored before its own draw.
+bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
+  if (!gi::Enabled()) return true;
+  const D3D11StateBackup state_backup(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
+  gi::OnBackgroundCompositeDraw(cmd_list);
+  return true;
+}
+
 renodx::mods::shader::CustomShaders custom_shaders = {
     {0x85E777EF,
      {
@@ -603,6 +613,9 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0xB5910EBC, {.crc32 = 0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},  // eye adaptation (1x1)
+    // Global illumination: scene copy before the bloom is added, bounce light before the composite.
+    {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &gi::OnBloomCompositeDraw}},
+    {0x3ED01E99, {.crc32 = 0x3ED01E99, .on_draw = &OnBackgroundCompositeDraw}},
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
@@ -1487,6 +1500,52 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "GIMode",
+        .binding = &shader_injection.custom_gi,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Global Illumination",
+        .section = "Global Illumination",
+        .tooltip = "Screen space bounce light: surfaces light their surroundings in their own color\n"
+                   "(sunlit walls brighten the ground in front of them, red cloth tints the floor red).\n"
+                   "Uses the previous frame's image. Debug: only the bounce light, without the sun and lamps.",
+        .labels = {"Off", "On", "Debug"},
+    },
+    new renodx::utils::settings::Setting{
+        .key = "GIStrength",
+        .binding = &shader_injection.custom_gi_strength,
+        .default_value = 100.f,
+        .label = "Strength",
+        .section = "Global Illumination",
+        .tooltip = "Brightness of the bounce light. 100 = physically scaled.",
+        .max = 200.f,
+        .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "GIRadius",
+        .binding = &shader_injection.custom_gi_radius,
+        .default_value = 4.f,
+        .label = "Radius",
+        .section = "Global Illumination",
+        .tooltip = "How far light bounces, in meters. Larger costs more and gets noisier.",
+        .min = 1.f,
+        .max = 10.f,
+        .format = "%.1f m",
+        .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "GIQuality",
+        .binding = &shader_injection.custom_gi_quality,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Quality",
+        .section = "Global Illumination",
+        .tooltip = "Directions and steps per pixel: Low 1 x 6, Medium 2 x 9, High 3 x 12.",
+        .labels = {"Low", "Medium", "High"},
+        .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "ReactivePupils",
         .binding = &pupils::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -1585,7 +1644,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Menu layout after Rat's Endfield mod (MIT).",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Global illumination after Therrien et al. (visibility bitmask), own implementation. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Menu layout after Rat's Endfield mod (MIT).",
         .section = "About",
     },
 };
@@ -1624,6 +1683,7 @@ void OnPresetOff() {
       {"BRDFLightsOff", 0.f},
       {"SSSEnable", 0.f},
       {"SSSPointLightsMask", 0.f},
+      {"GIMode", 0.f},
       {"AOResolution", 0.f},
       {"AODebug", 0.f},
       {"AOSkyOcclusionOn", 0.f},
@@ -2066,6 +2126,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
   ao_full::Use(fdw_reason, &shader_injection);
+  gi::Use(fdw_reason, &shader_injection);
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
   pupils::Use(fdw_reason, &shader_injection);

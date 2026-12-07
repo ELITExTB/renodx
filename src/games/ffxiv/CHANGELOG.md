@@ -3,6 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Added
+- **Global illumination (experimental, off by default)**: screen space bounce light. Lit surfaces
+  light their surroundings in their own color, using the previous frame's image (visibility
+  bitmask after Therrien et al., own implementation). Added to the game's light buffer before the
+  composite, so every material gets it in its own color. Strength, radius, quality and a debug view
+  in the Lighting page.
+
 ## 1.8.1
 
 ### Changed

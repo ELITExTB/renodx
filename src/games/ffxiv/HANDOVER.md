@@ -484,6 +484,25 @@ Open, not changed:
   only its range may change, not its start; DXP 0.11.1 emits float env variables in
   `immediates_f32` as 64-bit integers, so values must be literals. Result with 16/64 steps and cutoff
   4.5: works, but the gain is minimal; the POM quality is limited by the height data itself.
-- **GI** (bitmask GI after CORTGI, full MIT notice kept) and **SSR** (AMD SSSR, MIT).
+- **GI (in progress, Dec 2026, `gi.hpp`, `gi_*.hlsl`)**: first version, not yet tested in game.
+  Where: the game gathers all diffuse light in one buffer (`g_SamplerLightDiffuse`); the background
+  composite `0x3ED01E99` (fullscreen, every frame in all traces, drawn twice) computes
+  albedo * (light diffuse + SH ambient * AO) + specular and writes sqrt(color) * m_Misc2.x into the
+  scene target; the character composites read the light buffer afterwards too. So the bounce light
+  is added into the light buffer (t3) right before the first background composite (ONE + ONE
+  blend; Debug replaces it), no material shader changes. Light source: the scene target copied
+  at `0x749A1AA3` (adds the bloom, so the copy has none), decoded with the current m_Misc2.x.
+  Passes at the composite (its b0/b1 rebound to the compute stage, t5 G-buffer world normal + 0.5,
+  t10 view positions): gi_main (half res, visibility bitmask after Therrien et al. 2023: 32
+  sectors per slice around the projected normal, front/back horizon with 0.5 m thickness,
+  previous frame's color reprojected with m_ViewToViewPrevMatrix and m_ProjectionMatrixPrev,
+  weighted by sector share, cosine and the sample's facing; x pi/2 so uniform radiance L gives L
+  = the light buffer's units), gi_temporal (history if the reprojected view distance matches
+  within 5 %, weight 0.9), gi_spatial_a/b (5x5 a-trous steps 1 and 2, distance and normal weights,
+  b applies the strength), gi_composite (bilateral upsample). The character preview's own
+  composites are skipped by the size check against the scene copy.
+  Open: tuning (strength vs the game's SH ambient, which already holds some bounce), noise,
+  cost, CORTAO based variant, sky light for open directions (now 0: the game's ambient covers it).
+- **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).

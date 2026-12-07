@@ -135,6 +135,19 @@ pass) to change their diffuse shading and add contact shadows.
 | Contact Shadows: Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. |
 | Point Light Shadow Mask (Debug) *(Advanced)* | Off | Shows the contact shadow mask of those lights instead of their light. |
 
+### Global illumination (Experimental)
+
+Screen space bounce light: lit surfaces light their surroundings in their own color (a sunlit wall
+brightens the ground in front of it, a red carpet tints the walls next to it). It reuses the previous
+frame's image as the light source and only sees what is on screen. Off by default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Global Illumination | Off | *On*: adds the bounce light to the game's light buffer, so every surface gets it in its own color. *Debug*: shows only the bounce light (sun and lamps removed). |
+| Strength | 100 | Brightness of the bounce light (100 = physically scaled). |
+| Radius | 4.0 m | How far light bounces. Larger costs more and gets noisier. |
+| Quality | Medium | Directions and steps per pixel (Low 1 x 6, Medium 2 x 9, High 3 x 12). |
+
 ### Characters
 
 | Setting | Default | What it does |
@@ -165,7 +178,7 @@ pass) to change their diffuse shading and add contact shadows.
 ## Credits
 
 RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo, modernized by ELITExTB.
-Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm.
+Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Global illumination after Therrien et al. (visibility bitmask indirect lighting, 2023), own implementation.
 CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr.
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
 inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),
