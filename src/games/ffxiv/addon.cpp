@@ -1484,18 +1484,6 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
-        .key = "TransmissionTest",
-        .binding = &shader_injection.custom_transmission_test,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 0.f,
-        .label = "Skin Transmission Without Shadow (Test)",
-        .section = "Lighting (Experimental)",
-        .tooltip = "Test for skin: the game lets sunlight shine through thin skin (ears, fingers), but\n"
-                   "multiplies it with the sun shadow, so it vanishes on the side facing away from the sun.\n"
-                   "On: the transmission ignores the shadow (it also leaks into shade, only for comparing).",
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
         .key = "ReactivePupils",
         .binding = &pupils::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -1633,7 +1621,6 @@ void OnPresetOff() {
       {"BRDFLightsOff", 0.f},
       {"SSSEnable", 0.f},
       {"SSSPointLightsMask", 0.f},
-      {"TransmissionTest", 0.f},
       {"AOResolution", 0.f},
       {"AODebug", 0.f},
       {"AOSkyOcclusionOn", 0.f},

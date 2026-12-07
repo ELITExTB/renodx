@@ -301,12 +301,6 @@ void main(
   r2.w = r0.x + r0.y;
   r2.w = cmp(0 < r2.w);
   r2.w = (int)r8.x | (int)r2.w;
-  // mod (debug): the game's skin transmission (backlit ears, fingers) is multiplied by the sun
-  // shadow, and the side facing away from the sun is always in the head's own shadow. Test: run the
-  // block for shadowed pixels with a transmission thickness (diffuse and specular stay 0 there, they
-  // are multiplied by the shadow) and leave the shadow out of the transmission.
-  const bool transmission_forced = CUSTOM_TRANSMISSION_TEST != 0.f && r2.w == 0 && r4.x < 1 && r5.w > 0;
-  if (transmission_forced) r2.w = 1;
   if (r2.w != 0) {
     r12.xy = r0.xy * r0.xy;
     r12.z = saturate(dot(r1.xyz, g_LightParam.m_Direction.xyz));
@@ -612,7 +606,7 @@ void main(
       r0.x = dot(r13.xyz, -r1.xyz);
       r0.x = saturate(0.300000012 + r0.x);
       r4.xyw = r4.xyw * r0.xxx;
-      r4.xyw = r4.xyw * (CUSTOM_TRANSMISSION_TEST != 0.f ? 1.f : r12.x);  // mod (debug): see transmission_forced
+      r4.xyw = r4.xyw * r12.xxx;
       r7.xyz = r4.xyw * r5.www + r7.zzz;
     }
     r4.xyw = g_LightParam.m_DiffuseColor.xyz * r7.xyz;
