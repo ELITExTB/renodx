@@ -501,6 +501,11 @@ Open, not changed:
   within 5 %, weight 0.9), gi_spatial_a/b (5x5 a-trous steps 1 and 2, distance and normal weights,
   b applies the strength), gi_composite (bilateral upsample). The character preview's own
   composites are skipped by the size check against the scene copy.
+  First test (Tom, Dec 2026, house interior with fireplace, strength 200, radius 10 m): works,
+  debug view plausible, but in the image barely visible (mean +0.1 of 255 on vs off). Estimated
+  from the screenshots: bounce light about 0.005 in light buffer units at the walls, times dark
+  albedo; physically right for a dim room, the game's SH ambient dominates. Strength max raised to
+  1000 % to find a visible default. Cost there: about 81 -> 70 fps (radius 10 m, Medium).
   Open: tuning (strength vs the game's SH ambient, which already holds some bounce), noise,
   cost, CORTAO based variant, sky light for open directions (now 0: the game's ambient covers it).
 - **SSR** (AMD SSSR, MIT).

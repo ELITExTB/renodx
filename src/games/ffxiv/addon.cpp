@@ -1531,8 +1531,9 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Strength",
         .section = "Global Illumination",
-        .tooltip = "Brightness of the bounce light. 100 = physically scaled.",
-        .max = 200.f,
+        .tooltip = "Brightness of the bounce light. 100 = physically scaled (subtle: the game's ambient\n"
+                   "light is strong and most surfaces are dark), higher makes the colors visible.",
+        .max = 1000.f,
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
     },
@@ -1566,7 +1567,8 @@ renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Debug View",
         .section = "Global Illumination",
-        .tooltip = "Shows only the bounce light on screen (brightened, black = none).",
+        .tooltip = "Shows only the bounce light on screen, 4x brightened (black = none). In the image it is\n"
+                   "multiplied by the surface color, so it looks weaker there.",
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
     },
     new renodx::utils::settings::Setting{
