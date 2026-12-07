@@ -14,6 +14,8 @@
 #include <chrono>
 #include <shared_mutex>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <deps/imgui/imgui.h>
@@ -41,6 +43,7 @@ ShaderInjectData shader_injection;
 #include "./ao_masks.hpp"
 #include "./bloom.hpp"
 #include "./irises.hpp"
+#include "./menu.hpp"
 #include "./point_lights.hpp"
 #include "./pupils.hpp"
 #include "./sky_occlusion.hpp"
@@ -1582,7 +1585,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse.",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Menu layout after Rat's Endfield mod (MIT).",
         .section = "About",
     },
 };
@@ -1630,6 +1633,64 @@ void OnPresetOff() {
 
 bool initialized = false;
 bool use_hdr10 = false;
+HMODULE addon_module = nullptr;
+
+// Info page of the menu: what a bug report needs. Each value can be clicked to copy it, or all at once.
+void DrawInfo(reshade::api::effect_runtime* runtime) {
+  std::vector<std::pair<std::string, std::string>> rows;
+  auto* device = runtime->get_device();
+  std::array<char, 256> gpu = {};
+  if (device->get_property(reshade::api::device_properties::description, gpu.data())) {
+    gpu.back() = '\0';
+    rows.emplace_back("GPU", gpu.data());
+  }
+  uint32_t vendor = 0u;
+  uint32_t driver = 0u;
+  device->get_property(reshade::api::device_properties::vendor_id, &vendor);
+  if (vendor == 0x10DEu && device->get_property(reshade::api::device_properties::driver_version, &driver) && driver != 0u) {
+    rows.emplace_back("NVIDIA driver", std::to_string(driver / 100u) + "." + (driver % 100u < 10u ? "0" : "") + std::to_string(driver % 100u));
+  }
+  uint32_t width = 0u;
+  uint32_t height = 0u;
+  runtime->get_screenshot_width_and_height(&width, &height);
+  rows.emplace_back("Resolution", std::to_string(width) + " x " + std::to_string(height));
+  rows.emplace_back("Display", (IsHdrDisplay() ? "HDR (Windows HDR on)" : "SDR (Windows HDR off)"));
+  std::string output = (use_hdr10 ? "HDR10" : "scRGB");
+  if (output_mode_setting->GetValue() != active_output_mode) {
+    output += " (restart pending)";
+  }
+  rows.emplace_back("Output", output);
+  const auto* tone_mapper = renodx::utils::settings::FindSetting("ToneMapType");
+  const int tone_mapper_index = std::clamp(static_cast<int>(shader_injection.tone_map_type), 0, static_cast<int>(tone_mapper->labels.size()) - 1);
+  rows.emplace_back("Tone mapper", tone_mapper->labels[tone_mapper_index]);
+  // The values the shaders use (80 each on an SDR display), not only what the sliders show.
+  rows.emplace_back("Brightness in use (nits)",
+                    "peak " + std::to_string(static_cast<int>(shader_injection.peak_white_nits))
+                        + ", game " + std::to_string(static_cast<int>(shader_injection.diffuse_white_nits))
+                        + ", UI " + std::to_string(static_cast<int>(shader_injection.graphics_white_nits)));
+  rows.emplace_back("RenoDX FFXIV", menu::LoadedVersion(addon_module));
+  rows.emplace_back("ReShade", menu::LoadedVersion(reshade::internal::get_reshade_module_handle()));
+  rows.emplace_back("Dalamud", menu::LoadedVersion(GetModuleHandleW(L"Dalamud.Boot.dll")));
+  rows.emplace_back("DLSS", menu::LoadedVersion(GetModuleHandleW(L"nvngx_dlss.dll")));
+
+  ImGui::SeparatorText("Your Setup");
+  if (ImGui::BeginTable("info", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) {
+    ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+    ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+    for (const auto& [label, value] : rows) {
+      menu::InfoRow(label.c_str(), value);
+    }
+    ImGui::EndTable();
+  }
+  if (ImGui::Button("Copy all (for bug reports)")) {
+    std::string text;
+    for (const auto& [label, value] : rows) {
+      text += label + ": " + value + "\n";
+    }
+    ImGui::SetClipboardText(text.c_str());
+  }
+  ImGui::Spacing();
+}
 
 }  // namespace
 
@@ -1865,8 +1926,11 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   switch (fdw_reason) {
     case DLL_PROCESS_ATTACH:
       if (!reshade::register_addon(h_module)) return FALSE;
+      addon_module = h_module;
 
       if (!initialized) {
+        menu::Configure(&settings);
+        menu::draw_info = &DrawInfo;
         renodx::mods::shader::force_pipeline_cloning = true;
         renodx::mods::shader::expected_constant_buffer_space = 50;
         renodx::mods::shader::expected_constant_buffer_index = 13;
@@ -1922,6 +1986,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   // ApplyDerivedSettings after the values are written: on load, on preset changes (settings::Use)
   // and on changes and resets in the menu (on_change_value, on_change runs before the write).
   renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff, &ApplyDerivedSettings);
+  menu::Use(fdw_reason);
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     ApplyDerivedSettings();
   }

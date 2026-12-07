@@ -441,11 +441,16 @@ Open, not changed:
   pixels with DLSS Quality, roughly 1 to 3 fps, not measured), velocity and depth read upscaled from
   render resolution (less exact edges), and display linear instead of scene linear input. Revisit
   only if someone reports smearing with DLSS. Order would then be: RCAS, motion blur, ReShade, grain.
-- **Settings UI rework** (Tom wants it, he sketches the layout first): tabs instead of one long list
-  (e.g. Image: tone mapping, grading, output / Effects / AO + Lighting / Info), a search field, an
-  info page (GPU, driver, mod and ReShade versions, credits, links). Inspired by the look of the
-  Endfield Enhancer menu (code not public, built from scratch with ImGui). Presets, Simple/Advanced,
-  Reset and the per-setting reset buttons must keep working.
+- **Settings menu (Dec 2026, `menu.hpp`)**: pages instead of one long list (Info, HDR & Color,
+  Effects, Lighting, Characters; mapped from the setting's section in `menu::Configure`), a search
+  over label, section, tooltip and key, flat section headings, and an info page (`DrawInfo` in
+  addon.cpp: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
+  values the shaders actually use, versions of the addon, ReShade, Dalamud and DLSS, "Copy all" for
+  bug reports). Layout after Rat's Endfield mod (github.com/ItsTheSewerRat/renodx, endfield-unified,
+  MIT). The controls stay RenoDX's own: the menu only wraps each setting's `is_visible` and swaps
+  the overlay callback (`menu::Use` after `settings::Use`), drawing `settings::OnRegisterOverlay`
+  twice: once for the header (presets + Settings Mode only), once with presets off for the page.
+  A new section needs its page in `menu::Configure`, otherwise it lands on the Info page.
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the
   bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view

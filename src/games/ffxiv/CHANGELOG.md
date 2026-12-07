@@ -3,6 +3,14 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Changed
+- **New settings menu**: pages (Info, HDR & Color, Effects, Lighting, Characters) instead of one
+  long list, a search field over all settings, and an **Info** page with your setup (GPU, driver,
+  display, output, tone mapper, the brightness values in use, versions of the mod, ReShade,
+  Dalamud and DLSS) and a "Copy all" button for bug reports. Layout after Rat's Endfield mod.
+
 ## 1.8.0
 
 ### Added
