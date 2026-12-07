@@ -401,6 +401,26 @@ Open, not changed:
   Verified in game (Dec 2026): HDR10 and scRGB, Lilium's HDR analysis compiles and matches on/off
   (HDR10: 939 vs 965 nits peak, 3.05 vs 3.08 avg), UI correct, resolution change works.
 - **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
+- **Skin transmission (in progress, Dec 2026).** What the game already does (Dec 2026 dump):
+  materials carry a `ShaderTypeParameter` (structured buffer, index = G-buffer 0 .w * 255):
+  LightingType, SubSurfaceProfileID, SubSurfaceWidth, BackScatterPower, UseSubSurfaceRate,
+  SubSurfacePower, hair and sheen terms. Skin diffusion is a separable screen space blur of the
+  light diffuse (`0x7A648F90`, `0x9A9F3429`, kernel rows per profile in `g_SamplerSubsurfaceKernel`).
+  Transmission (Jimenez style): if the baked thickness (G-buffer 1, `r4.x` in the sun shaders) is
+  below 1, profile colors at kernel columns 0.875 / 0.90625 / 0.9375 weighted by
+  exp2(-(4 t)^2 * (40.07, 10.30, 1.585)), times saturate(dot(N, -L) + 0.3), times BackScatterPower.
+  In the sun shaders that term is also multiplied by the sun shadow squared (`r12.x`), and the whole
+  lighting block is skipped for fully shadowed pixels, so the side facing away from the sun (always
+  in the character's own shadow) never transmits. 932 point lights have the same term times their
+  attenuation (no shadow map in the unshadowed variants).
+  Test switch "Skin Transmission Without Shadow (Test)" (`CUSTOM_TRANSMISSION_TEST`) in the three
+  sun shaders with the regular structure (`0x9DC59665`, `0xEFF706B6`, `0x0E4B9506`): forces the
+  block for shadowed pixels with a thickness and leaves the shadow out of the transmission (diffuse
+  and specular stay 0, they carry the shadow). Leaks into shade, comparison only.
+  Plan if it looks worth it: thickness from the sun shadow map (distance between the pixel and the
+  first caster along the sun direction, cascades and matrices as captured for the sky occlusion)
+  instead of the binary shadow, so a wall between sun and character still blocks it; then the
+  semi transparent and underwater suns (`0xABA675C4`, `0x5FA9D33C`, other register layout).
 - **VFX color clamp: tried and dropped (Dec 2026).** VFX particle shaders (about 2000 in the dump,
   `g_PS_InstanceExtraParameters` with BlendStateType, e.g. the Black Mage fire orbs `0xA6445174`,
   `0xAFEEED16`, `0xD7CC9D75`) clamp their premultiplied color per channel (`mov_sat` / `mul_sat`)
