@@ -442,7 +442,7 @@ Open, not changed:
   render resolution (less exact edges), and display linear instead of scene linear input. Revisit
   only if someone reports smearing with DLSS. Order would then be: RCAS, motion blur, ReShade, grain.
 - **Settings menu (Dec 2026, `menu.hpp`)**: pages instead of one long list (Info, HDR & Color,
-  Effects, Lighting, Characters; mapped from the setting's section in `menu::Configure`), a search
+  Effects, Lighting; Characters sits on Effects until it has more than the pupils; mapped from the setting's section in `menu::Configure`), a search
   over label, section, tooltip and key, flat section headings, and an info page (`DrawInfo` in
   addon.cpp: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
   values the shaders actually use, versions of the addon, ReShade, Dalamud and DLSS, "Copy all" for
@@ -451,6 +451,9 @@ Open, not changed:
   the overlay callback (`menu::Use` after `settings::Use`), drawing `settings::OnRegisterOverlay`
   twice: once for the header (presets + Settings Mode only), once with presets off for the page.
   A new section needs its page in `menu::Configure`, otherwise it lands on the Info page.
+  Selected preset: RenoDX's settings::Use always starts on preset 1. `OnPresetChanged` stores
+  `preset_index` as `SelectedPreset` in the `renodx` config section; DllMain restores it after
+  settings::Use (Off runs OnPresetOff, presets 2/3 are loaded), same as Rat's Endfield mod.
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the
   bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view

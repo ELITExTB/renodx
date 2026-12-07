@@ -6,10 +6,14 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Changed
-- **New settings menu**: pages (Info, HDR & Color, Effects, Lighting, Characters) instead of one
+- **New settings menu**: pages (Info, HDR & Color, Effects, Lighting) instead of one
   long list, a search field over all settings, and an **Info** page with your setup (GPU, driver,
   display, output, tone mapper, the brightness values in use, versions of the mod, ReShade,
   Dalamud and DLSS) and a "Copy all" button for bug reports. Layout after Rat's Endfield mod.
+
+### Fixed
+- The selected **preset** is remembered: after a restart the game starts on the preset that was
+  active when you quit, instead of always on preset 1 (RenoDX itself doesn't store it).
 
 ## 1.8.0
 

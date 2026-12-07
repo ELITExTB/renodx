@@ -1635,6 +1635,13 @@ bool initialized = false;
 bool use_hdr10 = false;
 HMODULE addon_module = nullptr;
 
+// RenoDX always starts on preset 1; the active preset is stored to be restored at the next start.
+void OnPresetChanged() {
+  ApplyDerivedSettings();
+  reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset",
+                            renodx::utils::settings::preset_index);
+}
+
 // Info page of the menu: what a bug report needs. Each value can be clicked to copy it, or all at once.
 void DrawInfo(reshade::api::effect_runtime* runtime) {
   std::vector<std::pair<std::string, std::string>> rows;
@@ -1985,9 +1992,17 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
 
   // ApplyDerivedSettings after the values are written: on load, on preset changes (settings::Use)
   // and on changes and resets in the menu (on_change_value, on_change runs before the write).
-  renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff, &ApplyDerivedSettings);
+  renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff, &OnPresetChanged);
   menu::Use(fdw_reason);
   if (fdw_reason == DLL_PROCESS_ATTACH) {
+    int selected_preset = 1;
+    reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset", selected_preset);
+    renodx::utils::settings::preset_index = std::clamp(selected_preset, 0, 3);
+    if (renodx::utils::settings::preset_index == 0) {
+      OnPresetOff();
+    } else if (renodx::utils::settings::preset_index != 1) {
+      renodx::utils::settings::LoadSettings(renodx::utils::settings::GetCurrentPresetName());
+    }
     ApplyDerivedSettings();
   }
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);

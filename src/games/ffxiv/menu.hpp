@@ -38,9 +38,8 @@ struct Page {
 inline constexpr Page kPages[] = {
     {"Info", "Your setup at a glance (click a value to copy it), links and credits.", 0xA6B1C2},
     {"HDR & Color", "Tone mapping, brightness, color grading and the output format.", 0xF2C14E},
-    {"Effects", "Vignette, sharpening, film grain, letterbox, bloom and motion blur.", 0xE63946},
+    {"Effects", "Vignette, sharpening, film grain, letterbox, bloom, motion blur and characters.", 0xE63946},
     {"Lighting", "Ambient occlusion, sky occlusion and the experimental lighting.", 0x4EA8DE},
-    {"Characters", "Character rendering.", 0x2A9D8F},
 };
 inline constexpr int kPageCount = static_cast<int>(std::size(kPages));
 
@@ -101,12 +100,11 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
     if (setting->section == "Tone Mapping" || setting->section == "Color Grading"
         || setting->section == "Display Output") {
       setting_page = 1;
-    } else if (setting->section == "Effects" || setting->section == "Bloom" || setting->section == "Motion Blur") {
+    } else if (setting->section == "Effects" || setting->section == "Bloom" || setting->section == "Motion Blur"
+               || setting->section == "Characters") {
       setting_page = 2;
     } else if (setting->section == "Ambient Occlusion" || setting->section == "Lighting (Experimental)") {
       setting_page = 3;
-    } else if (setting->section == "Characters") {
-      setting_page = 4;
     }
     setting->is_visible = [setting, section = setting->section, setting_page,
                            visible = std::move(setting->is_visible)]() {

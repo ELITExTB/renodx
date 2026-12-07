@@ -18,7 +18,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 4. In the game's graphics settings, turn on **ambient occlusion** (any setting): the mod's AO and
    the motion blur take their inputs from the game's AO passes.
 5. Open the ReShade overlay (Home key) and go to the RenoDX tab. The settings are split into pages
-   (Info, HDR & Color, Effects, Lighting, Characters), the search field finds any setting by name.
+   (Info, HDR & Color, Effects, Lighting), the search field finds any setting by name.
    For bug reports, the **Info** page has a "Copy all" button with your setup.
 
 **Settings Mode** at the top switches between *Simple* (the main settings) and *Advanced* (all
