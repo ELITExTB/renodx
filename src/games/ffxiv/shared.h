@@ -72,11 +72,11 @@ struct ShaderInjectData {
   float reno_drt_white_clip;
   float reno_drt_scaling_method;
   // Screen space global illumination (gi.hpp)
-  float custom_gi;            // 0 = off, 1 = on, 2 = debug (only the bounce light in the light buffer)
+  float custom_gi;            // 0 = off, 1 = on
+  float custom_gi_debug;      // 1 = only the bounce light in the light buffer
   float custom_gi_strength;   // 1 = physically scaled one bounce
   float custom_gi_radius;     // meters
   float custom_gi_quality;    // 0 Low, 1 Medium, 2 High
-  float padding1;
   float padding2;
   float padding3;
 };

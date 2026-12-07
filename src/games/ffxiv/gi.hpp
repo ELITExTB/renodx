@@ -12,7 +12,8 @@
  *     (t5) and camera constants (b0/b1, rebound to the compute stage) the half res passes
  *     gi_main (visibility bitmask, previous frame's color reprojected), gi_temporal,
  *     gi_spatial_a/b; then gi_composite adds the result into the light buffer (t3) with ONE + ONE
- *     blending (debug: replaces it). The caller saves and restores the pixel pipeline state.
+ *     blending (debug: replaces it). The caller saves and restores the pixel pipeline state
+ *     (D3D11StateBackup unbinds the light buffer as render target before rebinding it at t3).
  * The previous frame already holds last frame's bounce, so the light bounces more than once.
  */
 
@@ -317,7 +318,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   context->RSSetViewports(1u, &viewport);
   context->OMSetRenderTargets(1u, state.light_buffer_rtv.GetAddressOf(), nullptr);
   context->OMSetDepthStencilState(nullptr, 0u);
-  context->OMSetBlendState((injection->custom_gi >= 2.f ? nullptr : state.blend_add.Get()), nullptr, 0xFFFFFFFFu);
+  context->OMSetBlendState((injection->custom_gi_debug != 0.f ? nullptr : state.blend_add.Get()), nullptr, 0xFFFFFFFFu);
   context->PSSetShader(state.pixel_shader.Get(), nullptr, 0u);
   context->PSSetShaderResources(0u, static_cast<UINT>(pixel_srvs.size()), pixel_srvs.data());
   context->Draw(3u, 0u);

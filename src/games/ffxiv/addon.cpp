@@ -356,6 +356,10 @@ class D3D11StateBackup {
 
   ~D3D11StateBackup() {
     if (context_ == nullptr) return;
+    // Unbind the mod's render targets first: D3D11 silently drops a shader resource bind of a
+    // resource still bound as render target (the GI writes into the light buffer the composite
+    // then reads at t3; restored in the other order the composite saw no light at all).
+    context_->OMSetRenderTargets(0u, nullptr, nullptr);
     context_->IASetInputLayout(input_layout_);
     context_->IASetPrimitiveTopology(topology_);
     context_->IASetVertexBuffers(0u, kVertexBuffers, vertex_buffers_.data(), strides_.data(), offsets_.data());
@@ -1500,16 +1504,15 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
-        .key = "GIMode",
+        .key = "GIEnable",
         .binding = &shader_injection.custom_gi,
-        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Global Illumination",
         .section = "Global Illumination",
         .tooltip = "Screen space bounce light: surfaces light their surroundings in their own color\n"
                    "(sunlit walls brighten the ground in front of them, red cloth tints the floor red).\n"
-                   "Uses the previous frame's image. Debug: only the bounce light, without the sun and lamps.",
-        .labels = {"Off", "On", "Debug"},
+                   "Uses the previous frame's image.",
     },
     new renodx::utils::settings::Setting{
         .key = "GIStrength",
@@ -1543,6 +1546,16 @@ renodx::utils::settings::Settings settings = {
         .section = "Global Illumination",
         .tooltip = "Directions and steps per pixel: Low 1 x 6, Medium 2 x 9, High 3 x 12.",
         .labels = {"Low", "Medium", "High"},
+        .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "GIDebug",
+        .binding = &shader_injection.custom_gi_debug,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Debug View",
+        .section = "Global Illumination",
+        .tooltip = "Shows only the bounce light: the sun and lamps are left out of the lighting.",
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
     },
     new renodx::utils::settings::Setting{
@@ -1683,7 +1696,8 @@ void OnPresetOff() {
       {"BRDFLightsOff", 0.f},
       {"SSSEnable", 0.f},
       {"SSSPointLightsMask", 0.f},
-      {"GIMode", 0.f},
+      {"GIEnable", 0.f},
+      {"GIDebug", 0.f},
       {"AOResolution", 0.f},
       {"AODebug", 0.f},
       {"AOSkyOcclusionOn", 0.f},

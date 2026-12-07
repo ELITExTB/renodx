@@ -10,7 +10,7 @@ Before a release, `## Unreleased` is renamed to the version.
   light their surroundings in their own color, using the previous frame's image (visibility
   bitmask after Therrien et al., own implementation). Added to the game's light buffer before the
   composite, so every material gets it in its own color. Strength, radius, quality and a debug view
-  in the Lighting page.
+  on the Lighting page.
 
 ## 1.8.1
 

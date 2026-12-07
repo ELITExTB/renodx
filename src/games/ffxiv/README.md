@@ -143,10 +143,11 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 
 | Setting | Default | What it does |
 |---|---|---|
-| Global Illumination | Off | *On*: adds the bounce light to the game's light buffer, so every surface gets it in its own color. *Debug*: shows only the bounce light (sun and lamps removed). |
+| Global Illumination | Off | Adds the bounce light to the game's light buffer, so every surface gets it in its own color. |
 | Strength | 100 | Brightness of the bounce light (100 = physically scaled). |
 | Radius | 4.0 m | How far light bounces. Larger costs more and gets noisier. |
 | Quality | Medium | Directions and steps per pixel (Low 1 x 6, Medium 2 x 9, High 3 x 12). |
+| Debug View | Off | Shows only the bounce light (sun and lamps left out). |
 
 ### Characters
 
