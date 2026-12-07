@@ -147,7 +147,7 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 | Strength | 100 | Brightness of the bounce light (100 = physically scaled). |
 | Radius | 4.0 m | How far light bounces. Larger costs more and gets noisier. |
 | Quality | Medium | Directions and steps per pixel (Low 1 x 6, Medium 2 x 9, High 3 x 12). |
-| Debug View | Off | Shows only the bounce light (sun and lamps left out). |
+| Debug View | Off | Shows only the bounce light on screen (brightened; black = none). |
 
 ### Characters
 

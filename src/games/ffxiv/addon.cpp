@@ -83,10 +83,11 @@ void CaptureAoTexture(reshade::api::command_list* cmd_list) {
   }
 }
 
-void PushAoDebugView(reshade::api::command_list* cmd_list, reshade::api::resource_view view) {
+// Debug views of the tone map pass: AO at t10, GI at t11.
+void PushDebugView(reshade::api::command_list* cmd_list, uint32_t slot, reshade::api::resource_view view) {
   cmd_list->push_descriptors(
       reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
-      reshade::api::descriptor_table_update{{}, 10, 0, 1, reshade::api::descriptor_type::texture_shader_resource_view, &view});
+      reshade::api::descriptor_table_update{{}, slot, 0, 1, reshade::api::descriptor_type::texture_shader_resource_view, &view});
 }
 
 // Material G-buffers for the light pre-pass lights (not all of them bind them): captured at the
@@ -155,19 +156,29 @@ reshade::api::resource_view AoDebugSource() {
 bool OnAoDebugDraw(reshade::api::command_list* cmd_list) {
   if (shader_injection.custom_ao_debug != 0.f) {
     auto view = AoDebugSource();
-    if (view.handle != 0u) PushAoDebugView(cmd_list, view);
+    if (view.handle != 0u) PushDebugView(cmd_list, 10u, view);
   }
   return true;
 }
 
 void OnAoDebugDrawn(reshade::api::command_list* cmd_list) {
   if (shader_injection.custom_ao_debug != 0.f && AoDebugSource().handle != 0u) {
-    PushAoDebugView(cmd_list, {0u});
+    PushDebugView(cmd_list, 10u, {0u});
+  }
+}
+
+void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
+  OnAoDebugDrawn(cmd_list);
+  if (shader_injection.custom_gi_debug != 0.f) {
+    PushDebugView(cmd_list, 11u, {0u});
   }
 }
 
 bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
   OnAoDebugDraw(cmd_list);
+  if (shader_injection.custom_gi_debug != 0.f) {
+    PushDebugView(cmd_list, 11u, gi::DebugView());
+  }
   if (shader_injection.custom_motion_blur == 0.f) return true;
   // Always bind both slots: without captured inputs they are cleared (the shader then skips the
   // blur), otherwise the point lights' G-buffers could still be bound at t20/t21.
@@ -568,8 +579,8 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x85E777EF,
          .code = __0x85E777EF,
          .on_draw = &OnToneMapDraw,
-         .on_drawn = &OnAoDebugDrawn,
-     }},  // Tone map (luminance tint LUT), motion blur inputs at t20/t21, AO debug view at t10
+         .on_drawn = &OnToneMapDrawn,
+     }},  // Tone map (luminance tint LUT), motion blur inputs at t20/t21, AO / GI debug views at t10 / t11
     CustomShaderEntry(0xF8F57F0A),  // Saturate copy (SDR clip)
     {0x1F264D17,
      {
@@ -1555,7 +1566,7 @@ renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Debug View",
         .section = "Global Illumination",
-        .tooltip = "Shows only the bounce light: the sun and lamps are left out of the lighting.",
+        .tooltip = "Shows only the bounce light on screen (brightened, black = none).",
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
     },
     new renodx::utils::settings::Setting{

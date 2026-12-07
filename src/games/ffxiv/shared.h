@@ -166,6 +166,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SKY_OCCLUSION_QUALITY shader_injection.custom_sky_occlusion_quality
 #define CUSTOM_SHARPENING          shader_injection.custom_sharpening
 #define CUSTOM_GI                  shader_injection.custom_gi
+#define CUSTOM_GI_DEBUG            shader_injection.custom_gi_debug
 #define CUSTOM_GI_STRENGTH         shader_injection.custom_gi_strength
 #define CUSTOM_GI_RADIUS           shader_injection.custom_gi_radius
 #define CUSTOM_GI_QUALITY          shader_injection.custom_gi_quality
