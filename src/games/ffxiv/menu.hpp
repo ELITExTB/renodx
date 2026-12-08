@@ -44,6 +44,8 @@ inline constexpr Page kPages[] = {
 inline constexpr int kPageCount = static_cast<int>(std::size(kPages));
 
 static int page = 1;
+// Last time (GetTickCount64) a text field of the menu had the keyboard: hotkeys stay quiet while typing.
+static uint64_t text_input_tick = 0u;
 static bool drawing_header = false;
 static char search[128] = {};
 
@@ -219,6 +221,9 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   renodx::utils::settings::OnRegisterOverlay(runtime);
   renodx::utils::settings::use_presets = use_presets;
 
+  if (ImGui::GetIO().WantTextInput) {
+    text_input_tick = GetTickCount64();
+  }
   ImGui::PopID();
 }
 

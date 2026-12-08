@@ -1742,6 +1742,112 @@ void OnPresetChanged() {
                             renodx::utils::settings::preset_index);
 }
 
+
+// Preset hotkeys (global, unbound by default): one key per preset (Off, 1, 2, 3), optionally with
+// Ctrl / Shift / Alt. Stored as virtual key | 0x100 Ctrl | 0x200 Shift | 0x400 Alt in the renodx
+// config section (PresetHotkey0..3). Bound on the Info page; checked every frame, also with the
+// overlay closed, but not while a text field of the overlay has the keyboard.
+constexpr uint32_t kHotkeyCtrl = 0x100u;
+constexpr uint32_t kHotkeyShift = 0x200u;
+constexpr uint32_t kHotkeyAlt = 0x400u;
+std::array<uint32_t, 4> preset_hotkeys = {};
+int hotkey_capture = -1;  // preset whose key is being set, -1 = none
+
+std::string HotkeyName(uint32_t hotkey) {
+  if (hotkey == 0u) return "None";
+  std::string name;
+  if ((hotkey & kHotkeyCtrl) != 0u) name += "Ctrl + ";
+  if ((hotkey & kHotkeyShift) != 0u) name += "Shift + ";
+  if ((hotkey & kHotkeyAlt) != 0u) name += "Alt + ";
+  const UINT key = hotkey & 0xFFu;
+  LONG scan_code = static_cast<LONG>(MapVirtualKeyA(key, MAPVK_VK_TO_VSC)) << 16;
+  // Keys of the extended block (arrows, Insert ... Page Down, numpad divide) need the extended bit.
+  if ((key >= VK_PRIOR && key <= VK_DOWN) || key == VK_INSERT || key == VK_DELETE || key == VK_DIVIDE) {
+    scan_code |= 1 << 24;
+  }
+  std::array<char, 64> key_name = {};
+  if (GetKeyNameTextA(scan_code, key_name.data(), static_cast<int>(key_name.size())) > 0) {
+    name += key_name.data();
+  } else {
+    name += "Key " + std::to_string(key);
+  }
+  return name;
+}
+
+void SwitchPreset(int preset) {
+  if (preset == renodx::utils::settings::preset_index) return;
+  renodx::utils::settings::preset_index = preset;
+  if (preset == 0) {
+    OnPresetOff();
+  } else {
+    renodx::utils::settings::LoadSettings(renodx::utils::settings::GetCurrentPresetName());
+  }
+  OnPresetChanged();
+}
+
+uint32_t HeldModifiers(reshade::api::effect_runtime* runtime) {
+  return (runtime->is_key_down(VK_CONTROL) ? kHotkeyCtrl : 0u) | (runtime->is_key_down(VK_SHIFT) ? kHotkeyShift : 0u)
+         | (runtime->is_key_down(VK_MENU) ? kHotkeyAlt : 0u);
+}
+
+void OnReShadePresent(reshade::api::effect_runtime* runtime) {
+  if (hotkey_capture >= 0 || GetTickCount64() - menu::text_input_tick < 200u) return;
+  const uint32_t modifiers = HeldModifiers(runtime);
+  for (int preset = 0; preset < static_cast<int>(preset_hotkeys.size()); ++preset) {
+    const uint32_t hotkey = preset_hotkeys[preset];
+    if (hotkey != 0u && (hotkey & ~0xFFu) == modifiers && runtime->is_key_pressed(hotkey & 0xFFu)) {
+      SwitchPreset(preset);
+      return;
+    }
+  }
+}
+
+void DrawPresetHotkeys(reshade::api::effect_runtime* runtime) {
+  ImGui::SeparatorText("Preset Hotkeys");
+  if (hotkey_capture >= 0) {
+    // First key pressed that isn't a modifier or a mouse button; Escape cancels.
+    for (uint32_t key = 0x08u; key <= 0xFEu; ++key) {
+      if ((key >= VK_SHIFT && key <= VK_MENU) || (key >= VK_LSHIFT && key <= VK_RMENU) || key == VK_LWIN || key == VK_RWIN) {
+        continue;
+      }
+      if (!runtime->is_key_pressed(key)) continue;
+      if (key != VK_ESCAPE) {
+        preset_hotkeys[hotkey_capture] = key | HeldModifiers(runtime);
+        reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(),
+                                  ("PresetHotkey" + std::to_string(hotkey_capture)).c_str(), preset_hotkeys[hotkey_capture]);
+      }
+      hotkey_capture = -1;
+      break;
+    }
+  }
+  static constexpr std::array<const char*, 4> kPresetNames = {"Off", "Preset 1", "Preset 2", "Preset 3"};
+  for (int preset = 0; preset < static_cast<int>(preset_hotkeys.size()); ++preset) {
+    ImGui::PushID(preset);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(kPresetNames[preset]);
+    ImGui::SameLine(ImGui::GetFontSize() * 6.f);
+    const bool capturing = hotkey_capture == preset;
+    if (ImGui::Button((capturing ? "Press a key... (Esc: cancel)" : HotkeyName(preset_hotkeys[preset]).c_str()),
+                      ImVec2(ImGui::GetFontSize() * 14.f, 0.f))) {
+      hotkey_capture = capturing ? -1 : preset;
+    }
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("Click, then press a key (Ctrl, Shift and Alt can be held with it).\n"
+                        "The game sees the key too: prefer combinations like Ctrl + F1.");
+    }
+    if (preset_hotkeys[preset] != 0u) {
+      ImGui::SameLine();
+      if (ImGui::Button("Clear")) {
+        preset_hotkeys[preset] = 0u;
+        reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(),
+                                  ("PresetHotkey" + std::to_string(preset)).c_str(), 0u);
+      }
+    }
+    ImGui::PopID();
+  }
+  ImGui::Spacing();
+}
+
 // Info page of the menu: what a bug report needs. Each value can be clicked to copy it, or all at once.
 void DrawInfo(reshade::api::effect_runtime* runtime) {
   std::vector<std::pair<std::string, std::string>> rows;
@@ -1797,6 +1903,7 @@ void DrawInfo(reshade::api::effect_runtime* runtime) {
     ImGui::SetClipboardText(text.c_str());
   }
   ImGui::Spacing();
+  DrawPresetHotkeys(runtime);
 }
 
 }  // namespace
@@ -2106,6 +2213,13 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   }
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     ApplyDerivedSettings();
+    for (size_t preset = 0; preset < preset_hotkeys.size(); ++preset) {
+      reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(),
+                                ("PresetHotkey" + std::to_string(preset)).c_str(), preset_hotkeys[preset]);
+    }
+    reshade::register_event<reshade::addon_event::reshade_present>(OnReShadePresent);
+  } else if (fdw_reason == DLL_PROCESS_DETACH) {
+    reshade::unregister_event<reshade::addon_event::reshade_present>(OnReShadePresent);
   }
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
 

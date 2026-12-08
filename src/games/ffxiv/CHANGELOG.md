@@ -5,6 +5,10 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Added
+- **Preset hotkeys** (Info page, unbound by default): one key each for Off and presets 1 to 3,
+  optionally with Ctrl, Shift or Alt; switch presets without opening the overlay.
+
 ### Changed
 - **Remember Last Preset** (Info page, off by default): the game starts on preset 1 again, like
   other RenoDX mods; turn it on to restore the preset that was active when you quit (1.8.1

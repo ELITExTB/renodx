@@ -21,6 +21,8 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
    (Info, HDR & Color, Effects, Lighting), the search field finds any setting by name.
    For bug reports, the **Info** page has a "Copy all" button with your setup.
    The game starts on preset 1; turn on **Remember Last Preset** (Info page) to keep the last one.
+   **Preset Hotkeys** (Info page) switch presets without the overlay: click, then press a key
+   (Ctrl, Shift, Alt allowed). The game sees the key too, so prefer combinations like Ctrl + F1.
 
 **Settings Mode** at the top switches between *Simple* (the main settings) and *Advanced* (all
 fine tuning sliders, marked *Advanced* below). Hidden sliders keep their values. **Reset All** under

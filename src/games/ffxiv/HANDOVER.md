@@ -456,6 +456,10 @@ Open, not changed:
   settings::Use (Off runs OnPresetOff, presets 2/3 are loaded), same as Rat's Endfield mod.
   Only with the global setting Remember Last Preset (off by default since Dec 2026: users use preset
   1 as their everyday preset and 2/3 for special scenes, as in other RenoDX mods).
+  Preset hotkeys (addon.cpp, `DrawPresetHotkeys` on the Info page, `OnReShadePresent`): virtual
+  key | 0x100 Ctrl | 0x200 Shift | 0x400 Alt, stored as PresetHotkey0..3 in the renodx section;
+  `SwitchPreset` takes RenoDX's own path (Off callback or LoadSettings, then OnPresetChanged).
+  Quiet while the menu's text fields have the keyboard (`menu::text_input_tick`, 200 ms).
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the
   bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view
