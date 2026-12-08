@@ -4,21 +4,27 @@
 // from the pixel on both sides, every sample covers the sectors between its front and its back
 // (front - thickness) horizon. Sectors a sample covers first see that sample's surface: its
 // radiance (gi_prepass: previous frame's scene color, reprojected) is added, weighted by the
-// sector share and the cosine to the normal. Output: diffuse light in the units of the game's
-// light buffer (cosine weighted mean radiance), alpha = view distance of the pixel.
+// sector share, the cosine to the normal and the slice's solid angle factor |sin| of the angle to
+// the view vector. Output: diffuse light in the units of the game's light buffer (cosine weighted
+// mean radiance), alpha = view distance of the pixel.
 // Few directions per pixel and frame: the slice angle and the step offsets change every pixel and
 // frame (decorrelated), gi_temporal and gi_spatial_a/b average them.
 #include "./gi_common.hlsli"
 
-Texture2D<float4> geometry : register(t0);  // gi_prepass: view position, packed normal
+Texture2D<uint4> geometry : register(t0);   // gi_prepass: view position (float bits), packed normal
 Texture2D<float4> light : register(t1);     // gi_prepass: previous frame's color, linear
 RWTexture2D<float4> output : register(u0);
 
 static const float GI_THICKNESS = 0.5f;  // meters behind a sample's front that still occlude
 
+// Sectors between two horizons (0..1 across the hemisphere): both ends rounded, so neighboring
+// surfaces split the sectors between them without gaps or overlap and thin slivers don't count
+// as a whole sector.
 uint GiSectorBits(float horizon_min, float horizon_max) {
-  const uint start = min(uint(horizon_min * 32.f), 31u);
-  const uint count = uint(ceil(saturate(horizon_max - horizon_min) * 32.f));
+  const uint start = min(uint(round(horizon_min * 32.f)), 32u);
+  const uint end = min(uint(round(horizon_max * 32.f)), 32u);
+  if (end <= start) return 0u;
+  const uint count = end - start;
   const uint mask = (count >= 32u) ? 0xFFFFFFFFu : ((1u << count) - 1u);
   return mask << start;
 }
@@ -42,14 +48,16 @@ void main(uint3 id : SV_DispatchThreadID) {
   output.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
 
-  const float4 center = geometry.Load(int3(id.xy, 0));
-  const float3 position = center.xyz;
+  const uint4 center = geometry.Load(int3(id.xy, 0));
+  const float3 position = asfloat(center.xyz);
   if (!GiIsSurface(position)) {
     output[id.xy] = float4(0.f, 0.f, 0.f, 0.f);
     return;
   }
-  const float3 normal = GiUnpackNormal(asuint(center.w));
   const float3 view = normalize(-position);
+  float3 normal = GiUnpackNormal(center.w);
+  // Normals facing away from the camera (two sided foliage, normal maps): bent towards it, as in ao_full_main.
+  normal = normalize(normal + max(0.f, -dot(normal, view)) * view);
 
   const uint quality = uint(clamp(CUSTOM_GI_QUALITY, 0.f, 2.f));
   const uint slices = (quality == 2u) ? 2u : 1u;           // 1, 1, 2
@@ -86,7 +94,8 @@ void main(uint3 id : SV_DispatchThreadID) {
     const float projected_length = length(projected_normal);
     if (projected_length < 1e-4f) continue;
     const float cos_normal = saturate(dot(projected_normal, view) / projected_length);
-    const float normal_angle = sign(dot(projected_normal, ortho)) * acos(cos_normal);
+    // Positive towards side +1 (ortho points along +direction_view), like the horizons below.
+    const float normal_angle = (dot(projected_normal, ortho) < 0.f ? -1.f : 1.f) * acos(cos_normal);
 
     uint occlusion = 0u;
     [unroll]
@@ -101,33 +110,43 @@ void main(uint3 id : SV_DispatchThreadID) {
         const int2 sample_texel = int2(id.xy) + int2(round(direction * distance_texels * float(side)));
         if (any(sample_texel < 0) || any(sample_texel >= int2(size))) break;
 
-        const float4 hit = geometry.Load(int3(sample_texel, 0));
-        if (!GiIsSurface(hit.xyz)) continue;
-        const float3 delta = hit.xyz - position;
+        const uint4 hit = geometry.Load(int3(sample_texel, 0));
+        const float3 hit_position = asfloat(hit.xyz);
+        if (!GiIsSurface(hit_position)) continue;
+        const float3 delta = hit_position - position;
         const float distance_squared = dot(delta, delta);
         if (distance_squared < 1e-6f || distance_squared > radius * radius) continue;
         const float3 sample_direction = delta * rsqrt(distance_squared);
 
-        float2 horizons = float2(dot(sample_direction, view), dot(normalize(delta - view * GI_THICKNESS), view));
-        horizons = acos(clamp(horizons, -1.f, 1.f));
-        horizons = saturate((float(side) * -horizons - normal_angle + GI_PI * 0.5f) / GI_PI);
-        horizons = (side > 0) ? horizons.yx : horizons.xy;
+        // Front and back (thickness behind the sample) horizon, as angles from the view vector:
+        // positive on side +1, negative on side -1, mapped to 0..1 across the hemisphere around the
+        // normal. The back angle is the larger one, so the order flips on side -1.
+        const float front_cos = dot(sample_direction, view);
+        const float3 back = delta - view * GI_THICKNESS;
+        const float back_cos = dot(back * rsqrt(max(dot(back, back), 1e-8f)), view);
+        float2 horizons = float2(GiFastAcos(clamp(front_cos, -1.f, 1.f)), GiFastAcos(clamp(back_cos, -1.f, 1.f)));
+        horizons = saturate((float(side) * horizons - normal_angle + GI_PI * 0.5f) / GI_PI);
+        horizons = (side > 0) ? horizons.xy : horizons.yx;
         const uint bits = GiSectorBits(horizons.x, horizons.y);
         const uint fresh = bits & ~occlusion;
         occlusion |= bits;
         if (fresh == 0u) continue;
 
         // Only surfaces that face the pixel send light towards it.
-        const float3 sample_normal = GiUnpackNormal(asuint(hit.w));
+        const float3 sample_normal = GiUnpackNormal(hit.w);
         const float facing = saturate(dot(sample_normal, -sample_direction) * 4.f);
         const float cosine = saturate(dot(normal, sample_direction));
-        if (facing * cosine <= 0.f) continue;
-        sum += light.Load(int3(sample_texel, 0)).rgb * (float(countbits(fresh)) / 32.f * cosine * facing);
+        // Solid angle of the slice: |sin| of the angle to the view vector.
+        const float sine = sqrt(saturate(1.f - front_cos * front_cos));
+        const float weight = float(countbits(fresh)) / 32.f * cosine * facing * sine;
+        if (weight <= 0.f) continue;
+        sum += light.Load(int3(sample_texel, 0)).rgb * weight;
       }
     }
   }
 
-  // Sectors are uniform in angle, so a hemisphere of uniform radiance L sums to L * 2 / pi per slice.
-  sum *= GI_PI * 0.5f / float(slices);
+  // Sectors are uniform in angle (pi per slice); with cosine and |sin| a hemisphere of uniform
+  // radiance L sums to L / pi per slice at every normal (cosine weighted mean radiance).
+  sum *= GI_PI / float(slices);
   output[id.xy] = float4(sum, length(position));
 }

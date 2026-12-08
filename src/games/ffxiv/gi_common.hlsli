@@ -55,7 +55,15 @@ bool GiIsSurface(float3 position) {
   return distance > 0.001f && distance < GI_MAX_DISTANCE;
 }
 
-// View space normal <-> one uint (octahedral, 16 bits per axis) for the half res geometry buffer.
+// acos approximation (max error about 0.01 rad), as in ao_full_main.
+float GiFastAcos(float x) {
+  float result = -0.156583f * abs(x) + GI_PI * 0.5f;
+  result *= sqrt(1.f - abs(x));
+  return x >= 0.f ? result : GI_PI - result;
+}
+
+// View space normal <-> one uint (octahedral, 16 bits per axis) for the half res geometry buffer
+// (an integer texture: as float bits some normals would be NaN or denormal patterns).
 uint GiPackNormal(float3 n) {
   n /= abs(n.x) + abs(n.y) + abs(n.z);
   float2 e = n.xy;

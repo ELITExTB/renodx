@@ -167,18 +167,28 @@ void OnAoDebugDrawn(reshade::api::command_list* cmd_list) {
   }
 }
 
-void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
+// AO and GI debug views, for the tone map and the grading pass.
+void OnDebugViewsDrawn(reshade::api::command_list* cmd_list) {
   OnAoDebugDrawn(cmd_list);
   if (shader_injection.custom_gi_debug != 0.f) {
     PushDebugView(cmd_list, 11u, {0u});
   }
 }
 
-bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
+bool OnDebugViewsDraw(reshade::api::command_list* cmd_list) {
   OnAoDebugDraw(cmd_list);
   if (shader_injection.custom_gi_debug != 0.f) {
     PushDebugView(cmd_list, 11u, gi::DebugView());
   }
+  return true;
+}
+
+void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
+  OnDebugViewsDrawn(cmd_list);
+}
+
+bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
+  OnDebugViewsDraw(cmd_list);
   if (shader_injection.custom_motion_blur == 0.f) return true;
   // Always bind both slots: without captured inputs they are cleared (the shader then skips the
   // blur), otherwise the point lights' G-buffers could still be bound at t20/t21.
@@ -586,9 +596,9 @@ renodx::mods::shader::CustomShaders custom_shaders = {
      {
          .crc32 = 0x1F264D17,
          .code = __0x1F264D17,
-         .on_draw = &OnAoDebugDraw,
-         .on_drawn = &OnAoDebugDrawn,
-     }},  // Color grading LUT + filters (7.2+), AO debug view
+         .on_draw = &OnDebugViewsDraw,
+         .on_drawn = &OnDebugViewsDrawn,
+     }},  // Color grading LUT + filters (7.2+), AO / GI debug views
     {0xB88AE7DF,
      {
          .crc32 = 0xB88AE7DF,
@@ -1752,7 +1762,9 @@ constexpr uint32_t kHotkeyCtrl = 0x100u;
 constexpr uint32_t kHotkeyShift = 0x200u;
 constexpr uint32_t kHotkeyAlt = 0x400u;
 std::array<uint32_t, 4> preset_hotkeys = {};
-int hotkey_capture = -1;  // preset whose key is being set, -1 = none
+int hotkey_capture = -1;              // preset whose key is being set, -1 = none
+uint64_t hotkey_capture_tick = 0u;    // last frame the capture was drawn: left the page, closed: cancelled
+bool hotkey_capture_done = false;     // the key just bound must not also switch presets
 
 std::string HotkeyName(uint32_t hotkey) {
   if (hotkey == 0u) return "None";
@@ -1761,14 +1773,17 @@ std::string HotkeyName(uint32_t hotkey) {
   if ((hotkey & kHotkeyShift) != 0u) name += "Shift + ";
   if ((hotkey & kHotkeyAlt) != 0u) name += "Alt + ";
   const UINT key = hotkey & 0xFFu;
-  LONG scan_code = static_cast<LONG>(MapVirtualKeyA(key, MAPVK_VK_TO_VSC)) << 16;
+  LONG scan_code = static_cast<LONG>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC)) << 16;
   // Keys of the extended block (arrows, Insert ... Page Down, numpad divide) need the extended bit.
   if ((key >= VK_PRIOR && key <= VK_DOWN) || key == VK_INSERT || key == VK_DELETE || key == VK_DIVIDE) {
     scan_code |= 1 << 24;
   }
-  std::array<char, 64> key_name = {};
-  if (GetKeyNameTextA(scan_code, key_name.data(), static_cast<int>(key_name.size())) > 0) {
-    name += key_name.data();
+  // Wide name converted to UTF-8 for ImGui (the ANSI one breaks keys like Ä on German layouts).
+  std::array<wchar_t, 64> key_name = {};
+  std::array<char, 256> utf8 = {};
+  if (GetKeyNameTextW(scan_code, key_name.data(), static_cast<int>(key_name.size())) > 0
+      && WideCharToMultiByte(CP_UTF8, 0, key_name.data(), -1, utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr) > 0) {
+    name += utf8.data();
   } else {
     name += "Key " + std::to_string(key);
   }
@@ -1792,6 +1807,11 @@ uint32_t HeldModifiers(reshade::api::effect_runtime* runtime) {
 }
 
 void OnReShadePresent(reshade::api::effect_runtime* runtime) {
+  if (hotkey_capture >= 0 && GetTickCount64() - hotkey_capture_tick > 200u) hotkey_capture = -1;
+  if (hotkey_capture_done) {
+    hotkey_capture_done = false;
+    return;
+  }
   if (hotkey_capture >= 0 || GetTickCount64() - menu::text_input_tick < 200u) return;
   const uint32_t modifiers = HeldModifiers(runtime);
   for (int preset = 0; preset < static_cast<int>(preset_hotkeys.size()); ++preset) {
@@ -1803,8 +1823,14 @@ void OnReShadePresent(reshade::api::effect_runtime* runtime) {
   }
 }
 
+// Text fields anywhere in the ReShade overlay (its own search, other add-ons) keep the hotkeys quiet.
+void OnReShadeOverlay(reshade::api::effect_runtime*) {
+  if (ImGui::GetIO().WantTextInput) menu::text_input_tick = GetTickCount64();
+}
+
 void DrawPresetHotkeys(reshade::api::effect_runtime* runtime) {
   ImGui::SeparatorText("Preset Hotkeys");
+  hotkey_capture_tick = GetTickCount64();
   if (hotkey_capture >= 0) {
     // First key pressed that isn't a modifier or a mouse button; Escape cancels.
     for (uint32_t key = 0x08u; key <= 0xFEu; ++key) {
@@ -1818,6 +1844,7 @@ void DrawPresetHotkeys(reshade::api::effect_runtime* runtime) {
                                   ("PresetHotkey" + std::to_string(hotkey_capture)).c_str(), preset_hotkeys[hotkey_capture]);
       }
       hotkey_capture = -1;
+      hotkey_capture_done = true;
       break;
     }
   }
@@ -2211,6 +2238,11 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     } else if (renodx::utils::settings::preset_index != 1) {
       renodx::utils::settings::LoadSettings(renodx::utils::settings::GetCurrentPresetName());
     }
+  } else if (fdw_reason == DLL_PROCESS_ATTACH) {
+    // Off: the game starts on preset 1; stored as well, so turning the option on later doesn't
+    // bring back a preset from an older session.
+    reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset",
+                              renodx::utils::settings::preset_index);
   }
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     ApplyDerivedSettings();
@@ -2219,8 +2251,10 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
                                 ("PresetHotkey" + std::to_string(preset)).c_str(), preset_hotkeys[preset]);
     }
     reshade::register_event<reshade::addon_event::reshade_present>(OnReShadePresent);
+    reshade::register_event<reshade::addon_event::reshade_overlay>(OnReShadeOverlay);
   } else if (fdw_reason == DLL_PROCESS_DETACH) {
     reshade::unregister_event<reshade::addon_event::reshade_present>(OnReShadePresent);
+    reshade::unregister_event<reshade::addon_event::reshade_overlay>(OnReShadeOverlay);
   }
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
 

@@ -1,13 +1,13 @@
 // Screen space GI, prepass (half res): gathers per texel what the other passes read many times,
 // so they stay in small, cache friendly half res textures instead of the full res G-buffer:
-//   geometry: view position (xyz, 0 for sky) and the packed view space normal (w),
+//   geometry: view position (xyz as float bits, 0 for sky) and the packed view space normal (w),
 //   light: the previous frame's scene color at that position (reprojected, linear, capped).
 #include "./gi_common.hlsli"
 
 Texture2D<float4> view_position : register(t0);  // the game's g_SamplerViewPosition (full res)
 Texture2D<float4> gbuffer : register(t1);        // the game's G-buffer 0: world normal + 0.5
 Texture2D<float4> radiance : register(t2);       // previous frame's scene color (sqrt encoded)
-RWTexture2D<float4> geometry : register(u0);
+RWTexture2D<uint4> geometry : register(u0);
 RWTexture2D<float4> light : register(u1);
 
 [numthreads(8, 8, 1)]
@@ -21,12 +21,12 @@ void main(uint3 id : SV_DispatchThreadID) {
   const int2 pixel = min(GiFullPixel(id.xy), int2(full_size) - 1);
   const float3 position = view_position.Load(int3(pixel, 0)).xyz;
   if (!GiIsSurface(position)) {
-    geometry[id.xy] = 0.f;
+    geometry[id.xy] = 0u;
     light[id.xy] = 0.f;
     return;
   }
   const float3 normal = GiViewNormal(gbuffer.Load(int3(pixel, 0)));
-  geometry[id.xy] = float4(position, asfloat(GiPackNormal(normal)));
+  geometry[id.xy] = uint4(asuint(position), GiPackNormal(normal));
 
   float3 color = 0.f;
   const float4 clip = GiTransform(GI_PROJECTION_PREV, GiViewToPrevView(position));

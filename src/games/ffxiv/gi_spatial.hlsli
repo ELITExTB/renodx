@@ -3,7 +3,7 @@
 // (GI_SPATIAL_FINAL) applies the strength: the composite pixel shader has no mod constants.
 #include "./gi_common.hlsli"
 
-Texture2D<float4> geometry : register(t0);  // gi_prepass: view position, packed normal
+Texture2D<uint4> geometry : register(t0);  // gi_prepass: view position (float bits), packed normal
 Texture2D<float4> source : register(t1);
 RWTexture2D<float4> output : register(u0);
 
@@ -18,7 +18,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     output[id.xy] = center;
     return;
   }
-  const float3 normal = GiUnpackNormal(asuint(geometry.Load(int3(id.xy, 0)).w));
+  const float3 normal = GiUnpackNormal(geometry.Load(int3(id.xy, 0)).w);
 
   static const float kernel[3] = {0.375f, 0.25f, 0.0625f};
   float3 sum = 0.f;
@@ -30,9 +30,12 @@ void main(uint3 id : SV_DispatchThreadID) {
       const int2 texel = int2(id.xy) + int2(x, y) * GI_SPATIAL_STEP;
       if (any(texel < 0) || any(texel >= int2(size))) continue;
       const float4 value = source.Load(int3(texel, 0));
-      const float3 sample_normal = GiUnpackNormal(asuint(geometry.Load(int3(texel, 0)).w));
+      const float3 sample_normal = GiUnpackNormal(geometry.Load(int3(texel, 0)).w);
       const float depth_weight = exp(-abs(value.a - center.a) / (0.03f * center.a));
-      const float normal_weight = pow(saturate(dot(normal, sample_normal)), 8.f);
+      float normal_weight = saturate(dot(normal, sample_normal));  // ^8 as multiplies (fxc: pow = log + exp)
+      normal_weight *= normal_weight;
+      normal_weight *= normal_weight;
+      normal_weight *= normal_weight;
       const float weight = kernel[abs(x)] * kernel[abs(y)] * depth_weight * normal_weight;
       sum += value.rgb * weight;
       total += weight;

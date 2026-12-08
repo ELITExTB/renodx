@@ -496,7 +496,7 @@ Open, not changed:
   albedo * (light diffuse + SH ambient * AO) + specular and writes sqrt(color) * m_Misc2.x into the
   scene target; the character composites read the light buffer afterwards too. So the bounce light
   is added into the light buffer (t3) right before the first background composite (ONE + ONE
-  blend; Debug replaces it), no material shader changes. Light source: the scene target copied
+  blend), no material shader changes. Light source: the scene target copied
   at `0x749A1AA3` (adds the bloom, so the copy has none), decoded with the current m_Misc2.x.
   Passes at the composite (its b0/b1 rebound to the compute stage, t5 G-buffer world normal + 0.5,
   t10 view positions): gi_main (half res, visibility bitmask after Therrien et al. 2023: 32
@@ -520,6 +520,25 @@ Open, not changed:
   Test of the second version (Tom, same spot, defaults): about 87 -> 80 fps (~1.0 ms instead of
   ~1.7 ms), rings in the debug view gone, no visible regressions; effect similar (door +3 %,
   sunlit lamp base +12 %, ground unchanged).
+  Review (Gemini, Dec 2026), fixed: horizons had the opposite sign of the normal angle (side +1
+  must map +front, -1 -back, as ao_full_main; tilted normals lost up to ~90 % of the light, only
+  camera facing surfaces were right); missing slice Jacobian |sin| of the angle to the view and
+  pi/2 instead of pi (uniform light gave 0.64 L at grazing normals, now exactly L: checked
+  numerically); sector ends rounded instead of ceil; geometry as R32G32B32A32_UINT (normals packed
+  into float bits hit NaN/denormal patterns); temporal reprojection without the half pixel offset;
+  upsample falls back to the closest tap instead of black and weighs normals; sky pixels discard;
+  scene copy only from targets of last frame's composite size (the character preview's earlier
+  draws reallocated it every frame and the GI never started while the window was open); composite
+  SRVs unbound before the light buffer becomes the render target; RTV retried after a failure;
+  CS shader and t0-t2 restored; textures and the light buffer reference freed when GI is off;
+  CopyResource only for single mip/slice/sample targets; GI debug view also in the grading pass
+  (LUT); normal^8 as multiplies; FastAcos for the horizons; back facing normals bent to the view.
+  Hotkeys: capture cancelled when its page isn't drawn, the bound key doesn't also switch,
+  UTF-8 key names, quiet while any overlay text field is active (reshade_overlay); SelectedPreset
+  also written at start with Remember off. Not done (ideas): neighborhood clamp / normal check in
+  the temporal pass, disocclusion test for the reprojected light, 3x3 a-trous, mips for long
+  steps, slice direction without the unprojection (assumes the view space axes). The strength
+  default (500) was tuned before the energy fixes: floors and oblique walls now get much more.
   First test (Tom, Dec 2026, house interior with fireplace, strength 200, radius 10 m): works,
   debug view plausible, but in the image barely visible (mean +0.1 of 255 on vs off). Estimated
   from the screenshots: bounce light about 0.005 in light buffer units at the walls, times dark

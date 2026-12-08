@@ -74,6 +74,14 @@ struct State {
   // copied behind a frame's GI run (or after two frames without one: start, resize).
   bool ran_this_frame = false;
   uint32_t frames_without_run = 2u;
+
+  // Largest view position size of a background composite this frame and the last frame. The scene
+  // color is only copied from targets of last frame's size: the preview's earlier draws would
+  // otherwise replace the main scene's copy every frame (and the GI never start).
+  uint32_t scene_width = 0u;
+  uint32_t scene_height = 0u;
+  uint32_t last_scene_width = 0u;
+  uint32_t last_scene_height = 0u;
 };
 
 inline State state;
@@ -99,7 +107,8 @@ inline bool EnsureTextures(reshade::api::device* device, uint32_t width, uint32_
   if (width == state.width && height == state.height && state.traced.resource.handle != 0u) return true;
   DestroyTextures(device);
   constexpr auto kFormat = reshade::api::format::r16g16b16a16_float;
-  const bool ok = ao_full::CreateTexture(device, width, height, reshade::api::format::r32g32b32a32_float, state.geometry)
+  // Geometry as integers: position as float bits plus the packed normal (no float rules on the bits).
+  const bool ok = ao_full::CreateTexture(device, width, height, reshade::api::format::r32g32b32a32_uint, state.geometry)
                   && ao_full::CreateTexture(device, width, height, kFormat, state.light)
                   && ao_full::CreateTexture(device, width, height, kFormat, state.traced)
                   && ao_full::CreateTexture(device, width, height, kFormat, state.filtered_a)
@@ -177,6 +186,11 @@ inline bool OnBloomCompositeDraw(reshade::api::command_list* cmd_list) {
 
   D3D11_TEXTURE2D_DESC desc;
   scene->GetDesc(&desc);
+  // CopyResource needs identical layouts: single mip, single slice, no MSAA (the game's scene target).
+  if (desc.MipLevels != 1u || desc.ArraySize != 1u || desc.SampleDesc.Count != 1u) return true;
+  if (state.last_scene_width != 0u && (desc.Width != state.last_scene_width || desc.Height != state.last_scene_height)) {
+    return true;
+  }
   D3D11_TEXTURE2D_DESC copy_desc = {};
   if (state.radiance != nullptr) state.radiance->GetDesc(&copy_desc);
   if (state.radiance == nullptr || copy_desc.Width != desc.Width || copy_desc.Height != desc.Height
@@ -212,11 +226,26 @@ inline bool OnBloomCompositeDraw(reshade::api::command_list* cmd_list) {
 // Before the first background composite of the frame (0x3ED01E99). The caller saves and restores
 // the pixel pipeline state around this (render targets, shaders, views, blend).
 inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
-  if (state.ran_this_frame || !Enabled() || !Ready() || !state.radiance_valid) return;
-  if (cmd_list->get_device() != state.device) return;
-
+  if (!Enabled() || cmd_list->get_device() != state.device) return;
   auto* device = cmd_list->get_device();
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  {
+    ComPtr<ID3D11ShaderResourceView> view;
+    context->PSGetShaderResources(10u, 1u, &view);
+    ComPtr<ID3D11Resource> resource;
+    if (view != nullptr) view->GetResource(&resource);
+    ComPtr<ID3D11Texture2D> texture;
+    if (resource != nullptr && SUCCEEDED(resource.As(&texture))) {
+      D3D11_TEXTURE2D_DESC desc;
+      texture->GetDesc(&desc);
+      if (static_cast<uint64_t>(desc.Width) * desc.Height > static_cast<uint64_t>(state.scene_width) * state.scene_height) {
+        state.scene_width = desc.Width;
+        state.scene_height = desc.Height;
+      }
+    }
+  }
+  if (state.ran_this_frame || !Ready() || !state.radiance_valid) return;
+
   std::array<ID3D11ShaderResourceView*, 11> composite_srvs = {};
   context->PSGetShaderResources(0u, static_cast<UINT>(composite_srvs.size()), composite_srvs.data());
   std::array<ID3D11Buffer*, 2> composite_constants = {};
@@ -258,8 +287,8 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
   ComPtr<ID3D11Resource> light_buffer;
   light_buffer_srv->GetResource(&light_buffer);
-  if (light_buffer != state.light_buffer) {
-    state.light_buffer = light_buffer;
+  if (light_buffer != state.light_buffer || state.light_buffer_rtv == nullptr) {
+    state.light_buffer.Reset();
     state.light_buffer_rtv.Reset();
     D3D11_SHADER_RESOURCE_VIEW_DESC srv_desc;
     light_buffer_srv->GetDesc(&srv_desc);
@@ -268,7 +297,10 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     rtv_desc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
     ComPtr<ID3D11Device> native;
     context->GetDevice(&native);
-    native->CreateRenderTargetView(light_buffer.Get(), &rtv_desc, &state.light_buffer_rtv);
+    // Kept only with a view: a failed creation is retried at the next frame.
+    if (SUCCEEDED(native->CreateRenderTargetView(light_buffer.Get(), &rtv_desc, &state.light_buffer_rtv))) {
+      state.light_buffer = light_buffer;
+    }
   }
   if (state.light_buffer_rtv == nullptr) {
     release();
@@ -278,6 +310,12 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   // Compute passes with the composite's constants at b0/b1 (the game's own bindings restored after).
   std::array<ID3D11Buffer*, 2> compute_constants = {};
   context->CSGetConstantBuffers(0u, 2u, compute_constants.data());
+  ComPtr<ID3D11ComputeShader> compute_shader;
+  std::array<ID3D11ClassInstance*, 256> compute_instances = {};
+  UINT compute_instance_count = static_cast<UINT>(compute_instances.size());
+  context->CSGetShader(&compute_shader, compute_instances.data(), &compute_instance_count);
+  std::array<ID3D11ShaderResourceView*, 3> compute_srvs = {};
+  context->CSGetShaderResources(0u, static_cast<UINT>(compute_srvs.size()), compute_srvs.data());
   context->CSSetConstantBuffers(0u, 2u, composite_constants.data());
   const auto saved_uavs = ao_full::SaveUavs(cmd_list);
   const reshade::api::resource_view view_position = {reinterpret_cast<uint64_t>(view_position_srv)};
@@ -315,18 +353,31 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
   ao_full::RestoreUavs(cmd_list, saved_uavs);
   context->CSSetConstantBuffers(0u, 2u, compute_constants.data());
+  context->CSSetShader(compute_shader.Get(), compute_instances.data(), compute_instance_count);
+  context->CSSetShaderResources(0u, static_cast<UINT>(compute_srvs.size()), compute_srvs.data());
   for (auto* buffer : compute_constants) {
     if (buffer != nullptr) buffer->Release();
   }
+  for (UINT i = 0u; i < compute_instance_count; ++i) {
+    if (compute_instances[i] != nullptr) compute_instances[i]->Release();
+  }
+  for (auto* view : compute_srvs) {
+    if (view != nullptr) view->Release();
+  }
 
-  // Into the light buffer: full screen triangle, no depth, additive (debug: replace).
+  // Into the light buffer: full screen triangle, no depth, additive.
   ComPtr<ID3D11Texture2D> light_texture;
   light_buffer.As(&light_texture);
   D3D11_TEXTURE2D_DESC light_desc;
   light_texture->GetDesc(&light_desc);
   const D3D11_VIEWPORT viewport = {0.f, 0.f, static_cast<float>(light_desc.Width), static_cast<float>(light_desc.Height), 0.f, 1.f};
   auto* filtered_srv = reinterpret_cast<ID3D11ShaderResourceView*>(state.filtered_b.srv.handle);
-  std::array<ID3D11ShaderResourceView*, 2> pixel_srvs = {filtered_srv, view_position_srv};
+  auto* geometry_srv = reinterpret_cast<ID3D11ShaderResourceView*>(state.geometry.srv.handle);
+  std::array<ID3D11ShaderResourceView*, 4> pixel_srvs = {filtered_srv, view_position_srv, geometry_srv, gbuffer_srv};
+  // The composite's views off first (t3 is the light buffer, about to be the render target); the
+  // caller restores them after the render target is unbound again.
+  const std::array<ID3D11ShaderResourceView*, 11> no_srvs = {};
+  context->PSSetShaderResources(0u, static_cast<UINT>(no_srvs.size()), no_srvs.data());
   context->IASetInputLayout(nullptr);
   context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context->VSSetShader(state.vertex_shader.Get(), nullptr, 0u);
@@ -347,6 +398,10 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
+  state.last_scene_width = state.scene_width;
+  state.last_scene_height = state.scene_height;
+  state.scene_width = 0u;
+  state.scene_height = 0u;
   if (state.ran_this_frame) {
     state.current ^= 1u;
     state.history_valid = true;
@@ -355,7 +410,15 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
     state.history_valid = false;
     state.frames_without_run = std::min(state.frames_without_run + 1u, 2u);
   }
-  if (!Enabled()) state.radiance_valid = false;
+  if (!Enabled()) {
+    // Off: free the textures (about 100 MB at 3440x1440) and let go of the game's light buffer.
+    state.radiance_valid = false;
+    if (state.device != nullptr && state.width != 0u) DestroyTextures(state.device);
+    state.radiance.Reset();
+    state.radiance_srv.Reset();
+    state.light_buffer_rtv.Reset();
+    state.light_buffer.Reset();
+  }
   state.ran_this_frame = false;
 }
 

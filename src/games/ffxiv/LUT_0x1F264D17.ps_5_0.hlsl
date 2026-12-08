@@ -24,6 +24,7 @@ SamplerState sLutS_s : register(s1);
 Texture2D<float4> sInputT : register(t0);
 Texture2D<float4> sLutT : register(t1);
 Texture2D<float> sAODebugT : register(t10);  // bound by the addon for the AO debug view
+Texture2D<float4> sGIDebugT : register(t11);  // bound by the addon for the GI debug view (half res)
 
 // Vanilla grading on an SDR encoded color, identical math to the original shader.
 float3 VanillaGrade(float3 input_color, bool fix_black_floor) {
@@ -89,6 +90,19 @@ void main(
       int2 ao_pixel = int2(v0.xy * float2(ao_size) / float2(screen_size));
       float ao = saturate(sAODebugT.Load(int3(ao_pixel, 0)));
       o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(ao.xxx));
+      return;
+    }
+  }
+
+  if (CUSTOM_GI_DEBUG != 0.f) {
+    uint2 gi_size, screen_size;
+    sGIDebugT.GetDimensions(gi_size.x, gi_size.y);
+    sInputT.GetDimensions(screen_size.x, screen_size.y);
+    if (gi_size.x != 0u) {
+      // As in the tone map: the zone's grading would tint the bounce light.
+      int2 gi_pixel = int2(v0.xy * float2(gi_size) / float2(screen_size));
+      float3 gi = max(sGIDebugT.Load(int3(gi_pixel, 0)).rgb, 0.f) * 4.f;
+      o0.xyz = renodx::draw::RenderIntermediatePass(gi / (1.f + gi));
       return;
     }
   }
