@@ -1,7 +1,9 @@
 # Changelog – RenoDX Final Fantasy XIV (modernize)
 
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
-Before a release, `## 1.9.0
+Before a release, `## Unreleased` is renamed to the version.
+
+## 1.9.0
 
 ### Added
 - **Global illumination (experimental, off by default)**: screen space bounce light. Lit surfaces
