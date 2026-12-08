@@ -115,7 +115,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float pixel_z = center_z * 0.9992f;
   float3 position = ViewPosition(uv, pixel_z);
   float3 view_vec = normalize(-position);
-  normal = normalize(normal + max(0.f, -dot(normal, view_vec)) * view_vec);
+  // Back facing normals bent towards the view; the bias keeps one exactly opposite from becoming zero.
+  const float normal_dot_view = dot(normal, view_vec);
+  if (normal_dot_view < 0.f) normal = normalize(normal + (1e-3f - normal_dot_view) * view_vec);
 
   // Radius: the game blends its multiplier from 0.25 (near) to [0].y (far).
   float radius_blend = saturate(0.5f * (center_z * 0.9992f - 0.5f));

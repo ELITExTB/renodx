@@ -3,7 +3,7 @@
 Technical state of the `ffxiv-modernize` branch (fork `ELITExTB/renodx`) for whoever picks the work
 up next, human or AI. Read this, `CHANGELOG.md` and the repo's `AGENTS.md` files first.
 
-State: release 1.8.1 (tag `ffxiv-v1.8.1`, created by hand).
+State: release 1.9.0 (tag `ffxiv-v1.9.0`, created by hand).
 
 ## Workflow
 
@@ -536,7 +536,10 @@ Open, not changed:
   Hotkeys: capture cancelled when its page isn't drawn, the bound key doesn't also switch,
   UTF-8 key names, quiet while any overlay text field is active (reshade_overlay); SelectedPreset
   also written at start with Remember off. Escape cancels a hotkey capture, but ReShade closes its overlay
-  on Escape too: a Cancel button next to the capture keeps the menu open. Not done (ideas): neighborhood clamp / normal check in
+  on Escape too: a Cancel button next to the capture keeps the menu open.
+  Second review round (Gemini): all fixes confirmed; fixed two more: sky texels are skipped in the
+  upsample fallback (alpha 0 could beat a far surface), and back facing normals are bent with a
+  small bias (exactly opposite the view gave normalize(0); same fix in both AO main passes). Not done (ideas): neighborhood clamp / normal check in
   the temporal pass, disocclusion test for the reprojected light, 3x3 a-trous, mips for long
   steps, slice direction without the unprojection (assumes the view space axes).
   Test after the fixes (Tom, garden, Medium, 4 m): door / steps / wall +3 to 5 % at strength 150,

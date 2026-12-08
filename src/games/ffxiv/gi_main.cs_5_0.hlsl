@@ -56,8 +56,10 @@ void main(uint3 id : SV_DispatchThreadID) {
   }
   const float3 view = normalize(-position);
   float3 normal = GiUnpackNormal(center.w);
-  // Normals facing away from the camera (two sided foliage, normal maps): bent towards it, as in ao_full_main.
-  normal = normalize(normal + max(0.f, -dot(normal, view)) * view);
+  // Normals facing away from the camera (two sided foliage, normal maps): bent towards it, as in
+  // ao_full_main; the small bias keeps a normal exactly opposite the view from becoming zero.
+  const float normal_dot_view = dot(normal, view);
+  if (normal_dot_view < 0.f) normal = normalize(normal + (1e-3f - normal_dot_view) * view);
 
   const uint quality = uint(clamp(CUSTOM_GI_QUALITY, 0.f, 2.f));
   const uint slices = (quality == 2u) ? 2u : 1u;           // 1, 1, 2

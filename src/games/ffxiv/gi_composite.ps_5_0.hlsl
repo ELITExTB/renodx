@@ -31,6 +31,8 @@ void main(float4 vpos : SV_Position, float2 texcoord : TEXCOORD0, out float4 out
     const int2 offset = int2(i & 1, i >> 1);
     const int2 texel = clamp(base + offset, int2(0, 0), int2(size) - 1);
     const float4 value = gi.Load(int3(texel, 0));
+    // Sky texels (alpha 0) carry no light and must not win the closest fallback.
+    if (value.a <= 0.f || value.a >= GI_MAX_DISTANCE) continue;
     const float difference = abs(value.a - view_distance);
     if (difference < closest_difference) {
       closest_difference = difference;

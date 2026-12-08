@@ -1,11 +1,15 @@
 # Changelog – RenoDX Final Fantasy XIV (modernize)
 
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
-Before a release, `## Unreleased` is renamed to the version.
-
-## Unreleased
+Before a release, `## 1.9.0
 
 ### Added
+- **Global illumination (experimental, off by default)**: screen space bounce light. Lit surfaces
+  light their surroundings in their own color (a fireplace tints the wall behind it, sunlit ground
+  brightens doors and walls), using the previous frame's image (visibility bitmask after
+  Therrien et al., own implementation). Added to the game's light buffer before the composite, so
+  every material gets it in its own color. Strength (default 200), radius, quality and a debug
+  view on the Lighting page; about 1 ms at 3440x1440 with the defaults.
 - **Preset hotkeys** (Info page, unbound by default): one key each for Off and presets 1 to 3,
   optionally with Ctrl, Shift or Alt; switch presets without opening the overlay.
 
@@ -13,13 +17,6 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Remember Last Preset** (Info page, off by default): the game starts on preset 1 again, like
   other RenoDX mods; turn it on to restore the preset that was active when you quit (1.8.1
   always restored it).
-
-### Added
-- **Global illumination (experimental, off by default)**: screen space bounce light. Lit surfaces
-  light their surroundings in their own color, using the previous frame's image (visibility
-  bitmask after Therrien et al., own implementation). Added to the game's light buffer before the
-  composite, so every material gets it in its own color. Strength (default 200), radius, quality
-  and a debug view on the Lighting page.
 
 ## 1.8.1
 
