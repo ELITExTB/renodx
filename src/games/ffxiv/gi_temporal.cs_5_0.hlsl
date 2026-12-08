@@ -3,23 +3,22 @@
 // distance matches the reprojected one (no disocclusion). Alpha keeps the view distance.
 #include "./gi_common.hlsli"
 
-Texture2D<float4> view_position : register(t0);
+Texture2D<float4> geometry : register(t0);  // gi_prepass: view position, packed normal
 Texture2D<float4> current : register(t1);  // gi_main's output
 Texture2D<float4> history : register(t2);  // last frame's accumulated result (unbound: none)
 RWTexture2D<float4> output : register(u0);
 
-static const float GI_HISTORY_WEIGHT = 0.9f;
+// Few directions per frame in gi_main: about 15 frames averaged where the history holds.
+static const float GI_HISTORY_WEIGHT = 0.93f;
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
   uint2 size;
   output.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
-  uint2 full_size;
-  view_position.GetDimensions(full_size.x, full_size.y);
 
   const float4 now = current.Load(int3(id.xy, 0));
-  const float3 position = view_position.Load(int3(min(GiFullPixel(id.xy), int2(full_size) - 1), 0)).xyz;
+  const float3 position = geometry.Load(int3(id.xy, 0)).xyz;
   if (!GiIsSurface(position)) {
     output[id.xy] = now;
     return;

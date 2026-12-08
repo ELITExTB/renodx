@@ -507,6 +507,16 @@ Open, not changed:
   within 5 %, weight 0.9), gi_spatial_a/b (5x5 a-trous steps 1 and 2, distance and normal weights,
   b applies the strength), gi_composite (bilateral upsample). The character preview's own
   composites are skipped by the size check against the scene copy.
+  Second version (Dec 2026, after outdoor tests): gi_prepass gathers per half res texel the view
+  position + octahedral packed view normal (R32G32B32A32) and the reprojected previous color
+  (R16G16B16A16), so gi_main, gi_temporal and gi_spatial read only small half res textures (before:
+  full res view positions, G-buffer and the scene copy with a reprojection per sample). gi_main
+  marches in half res texels; slices per frame 1/1/2, steps per side 6/10/12; step offsets from an
+  R2 sequence (+ golden ratio per side and frame) instead of a second IGN: both from IGN tied the
+  step offsets to the slice angle and gave rings around objects in the debug view. Temporal
+  weight 0.93. Outdoor results before (strength 500, Medium, 4 m): walls and doors facing the sunlit
+  ground +3 to 8 %, slightly warm/green; ground under open sky unchanged (sky gives no GI, the
+  game's ambient covers it); about 81 -> 71 fps.
   First test (Tom, Dec 2026, house interior with fireplace, strength 200, radius 10 m): works,
   debug view plausible, but in the image barely visible (mean +0.1 of 255 on vs off). Estimated
   from the screenshots: bounce light about 0.005 in light buffer units at the walls, times dark

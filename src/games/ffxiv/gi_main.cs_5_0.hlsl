@@ -3,14 +3,15 @@
 // Per slice the hemisphere around the projected normal is split into 32 sectors; marching away
 // from the pixel on both sides, every sample covers the sectors between its front and its back
 // (front - thickness) horizon. Sectors a sample covers first see that sample's surface: its
-// radiance (previous frame's scene color, reprojected) is added, weighted by the sector share and
-// the cosine to the normal. Output: diffuse light in the units of the game's light buffer
-// (cosine weighted mean radiance), alpha = view distance of the pixel.
+// radiance (gi_prepass: previous frame's scene color, reprojected) is added, weighted by the
+// sector share and the cosine to the normal. Output: diffuse light in the units of the game's
+// light buffer (cosine weighted mean radiance), alpha = view distance of the pixel.
+// Few directions per pixel and frame: the slice angle and the step offsets change every pixel and
+// frame (decorrelated), gi_temporal and gi_spatial_a/b average them.
 #include "./gi_common.hlsli"
 
-Texture2D<float4> view_position : register(t0);  // the game's g_SamplerViewPosition (full res)
-Texture2D<float4> gbuffer : register(t1);        // the game's G-buffer 0: world normal + 0.5
-Texture2D<float4> radiance : register(t2);       // previous frame's scene color (sqrt encoded)
+Texture2D<float4> geometry : register(t0);  // gi_prepass: view position, packed normal
+Texture2D<float4> light : register(t1);     // gi_prepass: previous frame's color, linear
 RWTexture2D<float4> output : register(u0);
 
 static const float GI_THICKNESS = 0.5f;  // meters behind a sample's front that still occlude
@@ -22,21 +23,17 @@ uint GiSectorBits(float horizon_min, float horizon_max) {
   return mask << start;
 }
 
-float GiNoise(uint2 pixel, float frame) {
-  // Interleaved gradient noise, moved per frame for the temporal filter.
+// Slice angle: interleaved gradient noise, moved per frame.
+float GiNoiseAngle(uint2 pixel, float frame) {
   const float2 p = float2(pixel) + 5.588238f * frame;
   return frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
 }
 
-float3 GiRadiance(float3 view_pos, uint2 radiance_size) {
-  const float4 clip = GiTransform(GI_PROJECTION_PREV, GiViewToPrevView(view_pos));
-  if (clip.w <= 0.f) return 0.f;
-  const float2 pixel = GiClipToPixel(clip);
-  if (any(pixel < 0.f) || any(pixel >= float2(radiance_size))) return 0.f;
-  const float3 encoded = max(radiance.Load(int3(int2(pixel), 0)).rgb, 0.f);
-  const float3 color = encoded / max(gi_common[3].x, 1e-4f);
-  // Squared back to linear; capped so single bright texels (sun glints, lamps) don't sparkle.
-  return min(color * color, 16.f);
+// Step offset: R2 sequence over the pixels plus the golden ratio per frame. Not derived from the
+// angle noise: with both from the same pattern every direction got the same step offsets and the
+// bounce light formed rings around objects.
+float GiNoiseStep(uint2 pixel, float frame) {
+  return frac(0.5f + dot(float2(pixel), float2(0.7548776662f, 0.5698402910f)) + 0.6180339887f * frame);
 }
 
 [numthreads(8, 8, 1)]
@@ -44,36 +41,32 @@ void main(uint3 id : SV_DispatchThreadID) {
   uint2 size;
   output.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
-  uint2 full_size;
-  view_position.GetDimensions(full_size.x, full_size.y);
-  uint2 radiance_size;
-  radiance.GetDimensions(radiance_size.x, radiance_size.y);
 
-  const int2 pixel = min(GiFullPixel(id.xy), int2(full_size) - 1);
-  const float3 position = view_position.Load(int3(pixel, 0)).xyz;
+  const float4 center = geometry.Load(int3(id.xy, 0));
+  const float3 position = center.xyz;
   if (!GiIsSurface(position)) {
     output[id.xy] = float4(0.f, 0.f, 0.f, 0.f);
     return;
   }
-  const float3 normal = GiViewNormal(gbuffer.Load(int3(pixel, 0)));
+  const float3 normal = GiUnpackNormal(asuint(center.w));
   const float3 view = normalize(-position);
 
   const uint quality = uint(clamp(CUSTOM_GI_QUALITY, 0.f, 2.f));
-  const uint slices = quality + 1u;           // 1, 2, 3
-  const uint steps = 6u + quality * 3u;       // 6, 9, 12 per side
+  const uint slices = (quality == 2u) ? 2u : 1u;           // 1, 1, 2
+  const uint steps = (quality == 0u) ? 6u : (quality == 1u ? 10u : 12u);  // per side
   const float radius = max(CUSTOM_GI_RADIUS, 0.25f);
 
-  // On screen radius: projected size of the world radius at this distance (pixels).
+  // On screen radius: projected size of the world radius at this distance (half res texels).
   const float4 clip = GiTransform(GI_PROJECTION, position);
-  const float radius_pixels = radius * abs(gi_camera[GI_PROJECTION + 1u].y) / max(clip.w, 1e-3f) / abs(gi_common[1].y);
-  if (radius_pixels < 1.f) {
+  const float radius_texels = 0.5f * radius * abs(gi_camera[GI_PROJECTION + 1u].y) / max(clip.w, 1e-3f) / abs(gi_common[1].y);
+  if (radius_texels < 1.f) {
     output[id.xy] = float4(0.f, 0.f, 0.f, length(position));
     return;
   }
 
-  const float noise_angle = GiNoise(id.xy, CUSTOM_FRAME_INDEX);
-  const float noise_step = GiNoise(id.xy + 17u, CUSTOM_FRAME_INDEX + 7.f);
-  float3 light = 0.f;
+  const float noise_angle = GiNoiseAngle(id.xy, CUSTOM_FRAME_INDEX);
+  const float noise_step = GiNoiseStep(id.xy, CUSTOM_FRAME_INDEX);
+  float3 sum = 0.f;
 
   [loop]
   for (uint slice = 0u; slice < slices; ++slice) {
@@ -98,16 +91,19 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint occlusion = 0u;
     [unroll]
     for (int side = -1; side <= 1; side += 2) {
+      // Each side its own offset (golden ratio apart), so the two halves don't step in lockstep.
+      const float side_offset = frac(noise_step + (side > 0 ? 0.6180339887f : 0.f));
       [loop]
       for (uint step_index = 0u; step_index < steps; ++step_index) {
-        float t = (float(step_index) + noise_step) / float(steps);
+        float t = (float(step_index) + side_offset) / float(steps);
         t *= t;
-        const float distance_pixels = max(t * radius_pixels, float(step_index) + 1.f);
-        const int2 sample_pixel = pixel + int2(round(direction * distance_pixels * float(side)));
-        if (any(sample_pixel < 0) || any(sample_pixel >= int2(full_size))) break;
+        const float distance_texels = max(t * radius_texels, float(step_index) + 1.f);
+        const int2 sample_texel = int2(id.xy) + int2(round(direction * distance_texels * float(side)));
+        if (any(sample_texel < 0) || any(sample_texel >= int2(size))) break;
 
-        const float3 sample_position = view_position.Load(int3(sample_pixel, 0)).xyz;
-        const float3 delta = sample_position - position;
+        const float4 hit = geometry.Load(int3(sample_texel, 0));
+        if (!GiIsSurface(hit.xyz)) continue;
+        const float3 delta = hit.xyz - position;
         const float distance_squared = dot(delta, delta);
         if (distance_squared < 1e-6f || distance_squared > radius * radius) continue;
         const float3 sample_direction = delta * rsqrt(distance_squared);
@@ -122,16 +118,16 @@ void main(uint3 id : SV_DispatchThreadID) {
         if (fresh == 0u) continue;
 
         // Only surfaces that face the pixel send light towards it.
-        const float3 sample_normal = GiViewNormal(gbuffer.Load(int3(sample_pixel, 0)));
+        const float3 sample_normal = GiUnpackNormal(asuint(hit.w));
         const float facing = saturate(dot(sample_normal, -sample_direction) * 4.f);
         const float cosine = saturate(dot(normal, sample_direction));
         if (facing * cosine <= 0.f) continue;
-        light += GiRadiance(sample_position, radiance_size) * (float(countbits(fresh)) / 32.f * cosine * facing);
+        sum += light.Load(int3(sample_texel, 0)).rgb * (float(countbits(fresh)) / 32.f * cosine * facing);
       }
     }
   }
 
   // Sectors are uniform in angle, so a hemisphere of uniform radiance L sums to L * 2 / pi per slice.
-  light *= GI_PI * 0.5f / float(slices);
-  output[id.xy] = float4(light, length(position));
+  sum *= GI_PI * 0.5f / float(slices);
+  output[id.xy] = float4(sum, length(position));
 }

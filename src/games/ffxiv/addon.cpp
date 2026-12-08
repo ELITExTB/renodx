@@ -1557,7 +1557,8 @@ renodx::utils::settings::Settings settings = {
         .default_value = 1.f,
         .label = "Quality",
         .section = "Global Illumination",
-        .tooltip = "Directions and steps per pixel: Low 1 x 6, Medium 2 x 9, High 3 x 12.",
+        .tooltip = "Directions and steps per pixel and frame: Low 1 x 6, Medium 1 x 10, High 2 x 12.\n"
+                   "The directions change every frame and are averaged over time.",
         .labels = {"Low", "Medium", "High"},
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
     },

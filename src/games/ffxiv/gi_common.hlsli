@@ -55,6 +55,24 @@ bool GiIsSurface(float3 position) {
   return distance > 0.001f && distance < GI_MAX_DISTANCE;
 }
 
+// View space normal <-> one uint (octahedral, 16 bits per axis) for the half res geometry buffer.
+uint GiPackNormal(float3 n) {
+  n /= abs(n.x) + abs(n.y) + abs(n.z);
+  float2 e = n.xy;
+  if (n.z < 0.f) e = (1.f - abs(n.yx)) * float2(n.x >= 0.f ? 1.f : -1.f, n.y >= 0.f ? 1.f : -1.f);
+  const uint2 q = uint2(round(saturate(e * 0.5f + 0.5f) * 65535.f));
+  return q.x | (q.y << 16u);
+}
+
+float3 GiUnpackNormal(uint packed) {
+  const float2 e = float2(packed & 0xFFFFu, packed >> 16u) / 65535.f * 2.f - 1.f;
+  float3 n = float3(e, 1.f - abs(e.x) - abs(e.y));
+  const float t = saturate(-n.z);
+  n.x += (n.x >= 0.f) ? -t : t;
+  n.y += (n.y >= 0.f) ? -t : t;
+  return normalize(n);
+}
+
 // Full res pixel a half res texel stands for (its lower right one, fixed: the history and the
 // upsample need the same position every frame).
 int2 GiFullPixel(uint2 half_pixel) {

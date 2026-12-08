@@ -1,0 +1,44 @@
+// Screen space GI, prepass (half res): gathers per texel what the other passes read many times,
+// so they stay in small, cache friendly half res textures instead of the full res G-buffer:
+//   geometry: view position (xyz, 0 for sky) and the packed view space normal (w),
+//   light: the previous frame's scene color at that position (reprojected, linear, capped).
+#include "./gi_common.hlsli"
+
+Texture2D<float4> view_position : register(t0);  // the game's g_SamplerViewPosition (full res)
+Texture2D<float4> gbuffer : register(t1);        // the game's G-buffer 0: world normal + 0.5
+Texture2D<float4> radiance : register(t2);       // previous frame's scene color (sqrt encoded)
+RWTexture2D<float4> geometry : register(u0);
+RWTexture2D<float4> light : register(u1);
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+  uint2 size;
+  geometry.GetDimensions(size.x, size.y);
+  if (any(id.xy >= size)) return;
+  uint2 full_size;
+  view_position.GetDimensions(full_size.x, full_size.y);
+
+  const int2 pixel = min(GiFullPixel(id.xy), int2(full_size) - 1);
+  const float3 position = view_position.Load(int3(pixel, 0)).xyz;
+  if (!GiIsSurface(position)) {
+    geometry[id.xy] = 0.f;
+    light[id.xy] = 0.f;
+    return;
+  }
+  const float3 normal = GiViewNormal(gbuffer.Load(int3(pixel, 0)));
+  geometry[id.xy] = float4(position, asfloat(GiPackNormal(normal)));
+
+  float3 color = 0.f;
+  const float4 clip = GiTransform(GI_PROJECTION_PREV, GiViewToPrevView(position));
+  if (clip.w > 0.f) {
+    uint2 radiance_size;
+    radiance.GetDimensions(radiance_size.x, radiance_size.y);
+    const float2 previous = GiClipToPixel(clip);
+    if (all(previous >= 0.f) && all(previous < float2(radiance_size))) {
+      const float3 encoded = max(radiance.Load(int3(int2(previous), 0)).rgb, 0.f) / max(gi_common[3].x, 1e-4f);
+      // Squared back to linear; capped so single bright texels (sun glints, lamps) don't sparkle.
+      color = min(encoded * encoded, 16.f);
+    }
+  }
+  light[id.xy] = float4(color, 0.f);
+}
