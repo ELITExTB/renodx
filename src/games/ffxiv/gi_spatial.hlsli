@@ -1,4 +1,4 @@
-// Screen space GI, spatial filter (half res): 5x5 a-trous step GI_SPATIAL_STEP, weighted by
+// Screen space GI, spatial filter (half res): 3x3 a-trous step GI_SPATIAL_STEP, weighted by
 // view distance and normal similarity (normals from gi_prepass). The last pass
 // (GI_SPATIAL_FINAL) applies the strength: the composite pixel shader has no mod constants.
 #include "./gi_common.hlsli"
@@ -20,13 +20,13 @@ void main(uint3 id : SV_DispatchThreadID) {
   }
   const float3 normal = GiUnpackNormal(geometry.Load(int3(id.xy, 0)).w);
 
-  static const float kernel[3] = {0.375f, 0.25f, 0.0625f};
+  static const float kernel[2] = {0.5f, 0.25f};  // 1 2 1 / 4
   float3 sum = 0.f;
   float total = 0.f;
   [unroll]
-  for (int y = -2; y <= 2; ++y) {
+  for (int y = -1; y <= 1; ++y) {
     [unroll]
-    for (int x = -2; x <= 2; ++x) {
+    for (int x = -1; x <= 1; ++x) {
       const int2 texel = int2(id.xy) + int2(x, y) * GI_SPATIAL_STEP;
       if (any(texel < 0) || any(texel >= int2(size))) continue;
       const float4 value = source.Load(int3(texel, 0));

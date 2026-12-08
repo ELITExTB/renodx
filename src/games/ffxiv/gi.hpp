@@ -11,7 +11,7 @@
  *   - at the first background composite: from its bound view positions (t10), G-buffer normals
  *     (t5) and camera constants (b0/b1, rebound to the compute stage) the half res passes
  *     gi_prepass (position, normal and previous frame's color per texel), gi_main (visibility
- *     bitmask), gi_temporal, gi_spatial_a/b; then gi_composite adds the result into the light buffer (t3) with ONE + ONE
+ *     bitmask), gi_temporal, gi_spatial_a/b/c (3x3 a-trous, steps 1, 2, 4); then gi_composite adds the result into the light buffer (t3) with ONE + ONE
  *     blending. The caller saves and restores the pixel pipeline state
  *     (D3D11StateBackup unbinds the light buffer as render target before rebinding it at t3).
  * The previous frame already holds last frame's bounce, so the light bounces more than once.
@@ -43,6 +43,7 @@ struct State {
   reshade::api::pipeline temporal = {0u};
   reshade::api::pipeline spatial_a = {0u};
   reshade::api::pipeline spatial_b = {0u};
+  reshade::api::pipeline spatial_c = {0u};
   ComPtr<ID3D11VertexShader> vertex_shader;
   ComPtr<ID3D11PixelShader> pixel_shader;
   ComPtr<ID3D11BlendState> blend_add;
@@ -132,6 +133,7 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.temporal = ao_full::CreateComputePipeline(device, __gi_temporal);
   state.spatial_a = ao_full::CreateComputePipeline(device, __gi_spatial_a);
   state.spatial_b = ao_full::CreateComputePipeline(device, __gi_spatial_b);
+  state.spatial_c = ao_full::CreateComputePipeline(device, __gi_spatial_c);
 
   auto* native = reinterpret_cast<ID3D11Device*>(device->get_native());
   native->CreateVertexShader(__final_vertex_shader.data(), __final_vertex_shader.size(), nullptr, &state.vertex_shader);
@@ -153,7 +155,7 @@ inline void OnInitDevice(reshade::api::device* device) {
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (device != state.device) return;
   DestroyTextures(device);
-  for (auto* pipeline : {&state.prepass, &state.main, &state.temporal, &state.spatial_a, &state.spatial_b}) {
+  for (auto* pipeline : {&state.prepass, &state.main, &state.temporal, &state.spatial_a, &state.spatial_b, &state.spatial_c}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
   }
   state = {};
@@ -161,7 +163,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 
 inline bool Ready() {
   return state.prepass.handle != 0u && state.main.handle != 0u && state.temporal.handle != 0u && state.spatial_a.handle != 0u
-         && state.spatial_b.handle != 0u && state.vertex_shader != nullptr && state.pixel_shader != nullptr
+         && state.spatial_b.handle != 0u && state.spatial_c.handle != 0u && state.vertex_shader != nullptr && state.pixel_shader != nullptr
          && state.blend_add != nullptr && ao_full::state.constants_layout.handle != 0u;
 }
 
@@ -340,14 +342,21 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   ao_full::Dispatch(cmd_list, state.temporal, state.width, state.height);
   ao_full::PushUavs(cmd_list, 0u, {{0u}});
 
+  // Spatial: history -> b (step 1) -> a (step 2) -> b (step 4, strength applied; read by the
+  // composite and the debug view).
   ao_full::PushSrvs(cmd_list, 0u, {state.geometry.srv, history_current.srv, {0u}});
-  ao_full::PushUavs(cmd_list, 0u, {state.filtered_a.uav});
+  ao_full::PushUavs(cmd_list, 0u, {state.filtered_b.uav});
   ao_full::Dispatch(cmd_list, state.spatial_a, state.width, state.height);
+  ao_full::PushUavs(cmd_list, 0u, {{0u}});
+
+  ao_full::PushSrvs(cmd_list, 0u, {state.geometry.srv, state.filtered_b.srv, {0u}});
+  ao_full::PushUavs(cmd_list, 0u, {state.filtered_a.uav});
+  ao_full::Dispatch(cmd_list, state.spatial_b, state.width, state.height);
   ao_full::PushUavs(cmd_list, 0u, {{0u}});
 
   ao_full::PushSrvs(cmd_list, 0u, {state.geometry.srv, state.filtered_a.srv, {0u}});
   ao_full::PushUavs(cmd_list, 0u, {state.filtered_b.uav});
-  ao_full::Dispatch(cmd_list, state.spatial_b, state.width, state.height);
+  ao_full::Dispatch(cmd_list, state.spatial_c, state.width, state.height);
   ao_full::PushUavs(cmd_list, 0u, {{0u}});
   ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}});
 

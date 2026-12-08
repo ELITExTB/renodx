@@ -541,6 +541,10 @@ Open, not changed:
   Test after the fixes (Tom, garden, Medium, 4 m): door / steps / wall +3 to 5 % at strength 150,
   +6 to 11 % at 300, +9 to 18 % at 500; lawn under open sky unchanged; fireplace now visibly
   tints its surroundings red. Default strength 200. Cost unchanged (~1 ms).
+  Spatial filter since then: three 3x3 a-trous passes (steps 1, 2, 4; kernel 1 2 1) instead of two
+  5x5 (27 instead of 50 taps per texel, radius 7 instead of 4 texels). Temporal ghosting checked by
+  Tom (walking past a sunlit wall, spells): barely visible in the debug view only, so the temporal
+  ideas stay open.
   First test (Tom, Dec 2026, house interior with fireplace, strength 200, radius 10 m): works,
   debug view plausible, but in the image barely visible (mean +0.1 of 255 on vs off). Estimated
   from the screenshots: bounce light about 0.005 in light buffer units at the walls, times dark
