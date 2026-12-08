@@ -701,6 +701,7 @@ float brdf_diffuse = 3.f;
 float brdf_lights_off = 0.f;
 float sss_point_lights = 1.f;
 float sss_point_lights_mask = 0.f;
+float remember_preset = 0.f;  // global setting: restore the last active preset at start
 
 void ApplyDerivedSettings() {
   const auto& values = AoValues(shader_injection.custom_ao_mode);
@@ -1622,6 +1623,17 @@ renodx::utils::settings::Settings settings = {
         .is_sticky = true,
     },
     new renodx::utils::settings::Setting{
+        .key = "RememberPreset",
+        .binding = &remember_preset,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Remember Last Preset",
+        .section = "Options",
+        .tooltip = "Off: the game always starts on preset 1, like other RenoDX mods.\n"
+                   "On: the preset that was active when you quit is restored at the next start.",
+        .is_global = true,
+    },
+    new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,
         .label = "Reset All",
         .section = "Options",
@@ -1722,7 +1734,8 @@ bool initialized = false;
 bool use_hdr10 = false;
 HMODULE addon_module = nullptr;
 
-// RenoDX always starts on preset 1; the active preset is stored to be restored at the next start.
+// RenoDX always starts on preset 1; the active preset is stored and, with Remember Last Preset
+// (global setting, off by default like other RenoDX mods), restored at the next start.
 void OnPresetChanged() {
   ApplyDerivedSettings();
   reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset",
@@ -2081,7 +2094,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   // and on changes and resets in the menu (on_change_value, on_change runs before the write).
   renodx::utils::settings::Use(fdw_reason, &settings, &OnPresetOff, &OnPresetChanged);
   menu::Use(fdw_reason);
-  if (fdw_reason == DLL_PROCESS_ATTACH) {
+  if (fdw_reason == DLL_PROCESS_ATTACH && remember_preset != 0.f) {
     int selected_preset = 1;
     reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset", selected_preset);
     renodx::utils::settings::preset_index = std::clamp(selected_preset, 0, 3);
@@ -2090,6 +2103,8 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     } else if (renodx::utils::settings::preset_index != 1) {
       renodx::utils::settings::LoadSettings(renodx::utils::settings::GetCurrentPresetName());
     }
+  }
+  if (fdw_reason == DLL_PROCESS_ATTACH) {
     ApplyDerivedSettings();
   }
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);

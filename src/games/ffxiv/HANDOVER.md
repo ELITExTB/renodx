@@ -454,6 +454,8 @@ Open, not changed:
   Selected preset: RenoDX's settings::Use always starts on preset 1. `OnPresetChanged` stores
   `preset_index` as `SelectedPreset` in the `renodx` config section; DllMain restores it after
   settings::Use (Off runs OnPresetOff, presets 2/3 are loaded), same as Rat's Endfield mod.
+  Only with the global setting Remember Last Preset (off by default since Dec 2026: users use preset
+  1 as their everyday preset and 2/3 for special scenes, as in other RenoDX mods).
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the
   bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view

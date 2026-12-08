@@ -5,6 +5,11 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Changed
+- **Remember Last Preset** (Info page, off by default): the game starts on preset 1 again, like
+  other RenoDX mods; turn it on to restore the preset that was active when you quit (1.8.1
+  always restored it).
+
 ### Added
 - **Global illumination (experimental, off by default)**: screen space bounce light. Lit surfaces
   light their surroundings in their own color, using the previous frame's image (visibility

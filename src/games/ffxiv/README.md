@@ -20,6 +20,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 5. Open the ReShade overlay (Home key) and go to the RenoDX tab. The settings are split into pages
    (Info, HDR & Color, Effects, Lighting), the search field finds any setting by name.
    For bug reports, the **Info** page has a "Copy all" button with your setup.
+   The game starts on preset 1; turn on **Remember Last Preset** (Info page) to keep the last one.
 
 **Settings Mode** at the top switches between *Simple* (the main settings) and *Advanced* (all
 fine tuning sliders, marked *Advanced* below). Hidden sliders keep their values. **Reset All** under
