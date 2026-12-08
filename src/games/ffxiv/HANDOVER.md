@@ -490,7 +490,7 @@ Open, not changed:
   only its range may change, not its start; DXP 0.11.1 emits float env variables in
   `immediates_f32` as 64-bit integers, so values must be literals. Result with 16/64 steps and cutoff
   4.5: works, but the gain is minimal; the POM quality is limited by the height data itself.
-- **GI (in progress, Dec 2026, `gi.hpp`, `gi_*.hlsl`)**: first version, not yet tested in game.
+- **GI (experimental, Dec 2026, `gi.hpp`, `gi_*.hlsl`)**: working, off by default.
   Where: the game gathers all diffuse light in one buffer (`g_SamplerLightDiffuse`); the background
   composite `0x3ED01E99` (fullscreen, every frame in all traces, drawn twice) computes
   albedo * (light diffuse + SH ambient * AO) + specular and writes sqrt(color) * m_Misc2.x into the
@@ -517,6 +517,9 @@ Open, not changed:
   weight 0.93. Outdoor results before (strength 500, Medium, 4 m): walls and doors facing the sunlit
   ground +3 to 8 %, slightly warm/green; ground under open sky unchanged (sky gives no GI, the
   game's ambient covers it); about 81 -> 71 fps.
+  Test of the second version (Tom, same spot, defaults): about 87 -> 80 fps (~1.0 ms instead of
+  ~1.7 ms), rings in the debug view gone, no visible regressions; effect similar (door +3 %,
+  sunlit lamp base +12 %, ground unchanged).
   First test (Tom, Dec 2026, house interior with fireplace, strength 200, radius 10 m): works,
   debug view plausible, but in the image barely visible (mean +0.1 of 255 on vs off). Estimated
   from the screenshots: bounce light about 0.005 in light buffer units at the walls, times dark
