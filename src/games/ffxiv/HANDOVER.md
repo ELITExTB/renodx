@@ -537,8 +537,10 @@ Open, not changed:
   UTF-8 key names, quiet while any overlay text field is active (reshade_overlay); SelectedPreset
   also written at start with Remember off. Not done (ideas): neighborhood clamp / normal check in
   the temporal pass, disocclusion test for the reprojected light, 3x3 a-trous, mips for long
-  steps, slice direction without the unprojection (assumes the view space axes). The strength
-  default (500) was tuned before the energy fixes: floors and oblique walls now get much more.
+  steps, slice direction without the unprojection (assumes the view space axes).
+  Test after the fixes (Tom, garden, Medium, 4 m): door / steps / wall +3 to 5 % at strength 150,
+  +6 to 11 % at 300, +9 to 18 % at 500; lawn under open sky unchanged; fireplace now visibly
+  tints its surroundings red. Default strength 200. Cost unchanged (~1 ms).
   First test (Tom, Dec 2026, house interior with fireplace, strength 200, radius 10 m): works,
   debug view plausible, but in the image barely visible (mean +0.1 of 255 on vs off). Estimated
   from the screenshots: bounce light about 0.005 in light buffer units at the walls, times dark

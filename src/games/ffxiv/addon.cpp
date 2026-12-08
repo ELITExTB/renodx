@@ -1539,7 +1539,7 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "GIStrength",
         .binding = &shader_injection.custom_gi_strength,
-        .default_value = 500.f,
+        .default_value = 200.f,
         .label = "Strength",
         .section = "Global Illumination",
         .tooltip = "Brightness of the bounce light. 100 = physically scaled (subtle: the game's ambient\n"
