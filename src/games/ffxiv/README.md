@@ -147,7 +147,7 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 | Setting | Default | What it does |
 |---|---|---|
 | Global Illumination | Off | Adds the bounce light to the game's light buffer, so every surface gets it in its own color. |
-| Strength | 100 | Brightness of the bounce light, up to 1000. 100 = physically scaled, which is subtle (the game's ambient light is strong and most surfaces are dark). |
+| Strength | 500 | Brightness of the bounce light, up to 1000. 100 = physically scaled, which is barely visible (the game's ambient light is strong and most surfaces are dark). |
 | Radius | 4.0 m | How far light bounces. Larger costs more and gets noisier. |
 | Quality | Medium | Directions and steps per pixel (Low 1 x 6, Medium 2 x 9, High 3 x 12). |
 | Debug View | Off | Shows only the bounce light on screen, 4x brightened (black = none). In the image it is multiplied by the surface color. |
