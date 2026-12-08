@@ -1832,7 +1832,8 @@ void DrawPresetHotkeys(reshade::api::effect_runtime* runtime) {
   ImGui::SeparatorText("Preset Hotkeys");
   hotkey_capture_tick = GetTickCount64();
   if (hotkey_capture >= 0) {
-    // First key pressed that isn't a modifier or a mouse button; Escape cancels.
+    // First key pressed that isn't a modifier or a mouse button. Escape cancels (ReShade also closes
+    // its overlay on Escape, so the Cancel button is the way to stay in the menu).
     for (uint32_t key = 0x08u; key <= 0xFEu; ++key) {
       if ((key >= VK_SHIFT && key <= VK_MENU) || (key >= VK_LSHIFT && key <= VK_RMENU) || key == VK_LWIN || key == VK_RWIN) {
         continue;
@@ -1855,7 +1856,7 @@ void DrawPresetHotkeys(reshade::api::effect_runtime* runtime) {
     ImGui::TextUnformatted(kPresetNames[preset]);
     ImGui::SameLine(ImGui::GetFontSize() * 6.f);
     const bool capturing = hotkey_capture == preset;
-    if (ImGui::Button((capturing ? "Press a key... (Esc: cancel)" : HotkeyName(preset_hotkeys[preset]).c_str()),
+    if (ImGui::Button((capturing ? "Press a key..." : HotkeyName(preset_hotkeys[preset]).c_str()),
                       ImVec2(ImGui::GetFontSize() * 14.f, 0.f))) {
       hotkey_capture = capturing ? -1 : preset;
     }
@@ -1863,7 +1864,10 @@ void DrawPresetHotkeys(reshade::api::effect_runtime* runtime) {
       ImGui::SetTooltip("Click, then press a key (Ctrl, Shift and Alt can be held with it).\n"
                         "The game sees the key too: prefer combinations like Ctrl + F1.");
     }
-    if (preset_hotkeys[preset] != 0u) {
+    if (capturing) {
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel")) hotkey_capture = -1;
+    } else if (preset_hotkeys[preset] != 0u) {
       ImGui::SameLine();
       if (ImGui::Button("Clear")) {
         preset_hotkeys[preset] = 0u;

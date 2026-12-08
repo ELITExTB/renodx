@@ -535,7 +535,8 @@ Open, not changed:
   (LUT); normal^8 as multiplies; FastAcos for the horizons; back facing normals bent to the view.
   Hotkeys: capture cancelled when its page isn't drawn, the bound key doesn't also switch,
   UTF-8 key names, quiet while any overlay text field is active (reshade_overlay); SelectedPreset
-  also written at start with Remember off. Not done (ideas): neighborhood clamp / normal check in
+  also written at start with Remember off. Escape cancels a hotkey capture, but ReShade closes its overlay
+  on Escape too: a Cancel button next to the capture keeps the menu open. Not done (ideas): neighborhood clamp / normal check in
   the temporal pass, disocclusion test for the reprojected light, 3x3 a-trous, mips for long
   steps, slice direction without the unprojection (assumes the view space axes).
   Test after the fixes (Tom, garden, Medium, 4 m): door / steps / wall +3 to 5 % at strength 150,
