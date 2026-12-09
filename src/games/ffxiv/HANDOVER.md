@@ -5,6 +5,18 @@ up next, human or AI. Read this, `CHANGELOG.md` and the repo's `AGENTS.md` files
 
 State: release 1.9.0 (tag `ffxiv-v1.9.0`, created by hand).
 
+
+## Hue Shift and PsychoV (Dec 2026)
+
+Feedback after 1.9.0: Solution Nine neon nearly white with PsychoV, fine with RenoDRT. Cause,
+checked numerically in OKLab: since the 1.8.0 Hue Shift fix the shifted color has the vanilla
+saturation (chroma per lightness of the clip; e.g. HDR (3, 0.3, 6): chroma 0.49 -> 0.26, i.e.
+vanilla pink (1, 0.3, 1) scaled up), before it kept the full HDR chroma. RenoDRT keeps that
+saturation; PsychoV (cone response) desaturates bright colors towards its peak, so the now
+vanilla level pink went towards white. Fix in the tone map: after PsychoV the saturation of the
+shifted color is restored (only up, never beyond it), weighted by Hue Shift strength x how far
+the game clips the color (saturate(max channel - 1)); then scaled under the peak if the strongest
+channel exceeds it. Unclipped colors keep PsychoV's look.
 ## Workflow
 
 - **Build:** Windows with fxc (Shader Model 5.0). fxc is stricter than other compilers: declare

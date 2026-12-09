@@ -81,6 +81,13 @@ void main(
   // Where the clip went (nearly) white, its hue carries no information and full strength would
   // turn colored light cores grey: the shift fades out below an OKLab chroma of 0.1 of the clipped
   // color (0 - 1 range, saturated colors are 0.15 - 0.3).
+  // PsychoV desaturates bright colors on its way to the peak (cone response), RenoDRT keeps them
+  // (highlight saturation). With the vanilla saturation as input that turned clipped neon nearly
+  // white under PsychoV. So for PsychoV the saturation (chroma per lightness) of the shifted color
+  // is restored after the tone map, as far as the game clips the color (0 unclipped, full from
+  // twice the clip point): PsychoV's look stays for everything vanilla shows unclipped.
+  float restore_strength = 0.f;
+  float shifted_saturation = 0.f;
   if (CUSTOM_HUE_SHIFT > 0.f) {
     float3 vanilla = DecodeGame(saturate(encoded));
     float3 vanilla_lab = renodx::color::oklab::from::BT709(vanilla);
@@ -88,10 +95,25 @@ void main(
     float hue_strength = CUSTOM_HUE_SHIFT * saturate(length(vanilla_lab.yz) * 10.f);
     float2 vanilla_ab = vanilla_lab.yz * renodx::math::DivideSafe(hdr_lab.x, vanilla_lab.x, 1.f);
     hdr_lab.yz = lerp(hdr_lab.yz, vanilla_ab, hue_strength);
+    shifted_saturation = renodx::math::DivideSafe(length(hdr_lab.yz), hdr_lab.x, 0.f);
+    restore_strength = hue_strength * saturate(max(hdr.r, max(hdr.g, hdr.b)) - 1.f);
     hdr = renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(hdr_lab));
   }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
     hdr = ApplyPsychoV(hdr);
+    if (restore_strength > 0.f) {
+      float3 mapped_lab = renodx::color::oklab::from::BT709(hdr);
+      float chroma = length(mapped_lab.yz);
+      float mapped_saturation = renodx::math::DivideSafe(chroma, mapped_lab.x, 0.f);
+      // Only back up to the shifted saturation, never beyond, and never desaturate further.
+      float target = lerp(mapped_saturation, max(mapped_saturation, shifted_saturation), restore_strength);
+      mapped_lab.yz *= renodx::math::DivideSafe(target, mapped_saturation, 1.f);
+      float3 restored = renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(mapped_lab));
+      // More saturation at the same lightness raises the strongest channel: keep it under the peak.
+      float strongest = max(restored.r, max(restored.g, restored.b));
+      if (strongest > PeakRatio()) restored *= PeakRatio() / strongest;
+      hdr = SanitizeColor(restored, hdr);
+    }
   } else if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_RENODRT) {
     hdr = ApplyRenoDRT(hdr);
   } else {
