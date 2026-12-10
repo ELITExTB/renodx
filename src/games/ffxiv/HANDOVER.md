@@ -713,7 +713,9 @@ Open, not changed:
   surface (~1 / N.V). Applied: 5 tap stretch in ssr_sample.hlsli along the view normal's screen
   direction (graze = saturate(1 - 2.5 |N.V|), 120 r^2 px, level >= 1; no depth weights), G-buffer 4
   normal also rejected when cleared (0, 0, 0), ray skipped when its start is at the near plane.
-  Backups audited clean. Stage 2 notes from the review:
+  Backups audited clean. Tom's test of the stretch: the wooden floor now shows the long soft
+  fireplace glow, the character and the aquarium ("einfach gestört"); cost 79 -> 74 fps (High,
+  3440x1440, house). Stage 2 notes from the review:
   (a) Hi-Z: mip 0 = surface ? 1 / max(depth, 1e-4) : 0 (max over 2x2 = closest, sky ignored),
       R16_FLOAT, plain dispatches; odd sizes conservative (3440x1440: mip 4 215x90, mip 5 107x45:
       fold in p + 2 at the last column / row / corner); R16 rounding: keep the origin bias and
