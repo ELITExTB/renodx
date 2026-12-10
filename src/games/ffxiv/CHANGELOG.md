@@ -15,6 +15,12 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Slider ranges**: Film Grain now goes up to 100 (was 200), GI Strength up to 500 (was 1000),
   the higher values were leftovers from testing.
 
+### Fixed
+- **Back buffer detection after depth only passes**: binding only a depth buffer (no render
+  target) kept the previous render targets as "current", so a following draw could be taken for
+  a draw into the back buffer (scene copy hook for film grain/sharpening/ReShade before UI,
+  cutscene letterbox removal). Framework fix taken from upstream RenoDX (`38d52962`).
+
 ## 1.9.0
 
 ### Added
