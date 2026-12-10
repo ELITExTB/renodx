@@ -687,6 +687,10 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .on_draw = &fog::OnDraw,
          .on_drawn = &fog::OnDrawn,
      }},
+    // The game's own screen space reflections ("Real-time Reflections"): its result is blended onto
+    // the scene after the background composite. Skipped while the mod's SSR ran this frame (it
+    // replaces the cubemap there, both would reflect twice); the game's water keeps its own.
+    {0x79367196, {.crc32 = 0x79367196, .on_draw = [](reshade::api::command_list*) { return !ssr::Ran(); }}},
     {0x3ED01E99,
      {
          .crc32 = 0x3ED01E99,
@@ -1734,7 +1738,8 @@ renodx::utils::settings::Settings settings = {
         .section = "Screen Space Reflections",
         .tooltip = "Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars,\n"
                    "neon) instead of the game's baked environment map, which stays where a ray finds nothing.\n"
-                   "Uses the previous frame's image. Water has its own reflections and is unchanged.",
+                   "Replaces the game's Real-time Reflections on the world. Uses the previous frame's image.\n"
+                   "Water has its own reflections and is unchanged.",
     },
     new renodx::utils::settings::Setting{
         .key = "SSRStrength",

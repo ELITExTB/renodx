@@ -13,6 +13,9 @@
  *     confidence) and the blur level (cone of the roughness at the hit distance),
  *   - ssr_downsample: mips 1 to 5,
  * and the composite reads the pyramid at t21 and the blur level at t22, bound by composite.hpp.
+ * The game's own screen space reflections ("Real-time Reflections", traced and blurred after the
+ * composite and blended onto the scene by 0x79367196) are skipped at that blend while these ran,
+ * else the world would reflect twice. Its water passes don't read that result.
  */
 
 #pragma once
@@ -159,9 +162,14 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   scene_color::state.used_this_frame = true;
 }
 
+// The mod's reflections were traced this frame (the game's own are skipped then, addon.cpp).
+inline bool Ran() {
+  return Enabled() && state.ran_this_frame;
+}
+
 // Pyramid and blur level for the composite being drawn (null without a trace of its size).
 inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(ID3D11DeviceContext* context) {
-  if (!Enabled() || !state.ran_this_frame) return {};
+  if (!Ran()) return {};
   ComPtr<ID3D11ShaderResourceView> view;
   context->PSGetShaderResources(10u, 1u, &view);
   ComPtr<ID3D11Resource> resource;

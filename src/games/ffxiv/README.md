@@ -171,7 +171,8 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars, neon signs)
 instead of the game's baked environment map, which stays wherever a ray finds nothing (off screen,
 behind objects, the sky). One ray per pixel in the mirror direction, blurred by the surface's
-roughness; it reuses the previous frame's image. The world's surfaces only: characters, water and
+roughness; it reuses the previous frame's image. It replaces the game's own Real-time Reflections on
+the world (both together would reflect twice). The world's surfaces only: characters, water and
 glass keep their own reflections. Off by default.
 
 | Setting | Default | What it does |
