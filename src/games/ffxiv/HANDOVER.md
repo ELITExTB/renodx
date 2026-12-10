@@ -677,6 +677,11 @@ Open, not changed:
   (0x5F3C7F36, 0x5901A900, 0x9A2EEC52, 0x264796FF, 0x8DBE0BBF, 0xC2857DD3 tessellated) reads only
   the normal buffer. With the mod's SSR run this frame the blend 0x79367196 is skipped (else double
   reflections); the game's trace still runs (could be skipped too for performance, untested).
+  Tom's comparison: the mod's SSR looks better in Solution Nine and on metal (cubemap -> real
+  reflection), the game's only at grazing angles on floors (softer, more complete). Grazing fix:
+  every crossing behind a surface is bisected (6 steps) and accepted if within the thickness there
+  (one long step used to overshoot the thickness and count as passing behind); steps spaced
+  squared (denser near the start).
   Stage 2 ideas: GGX sampled rays + temporal
   and spatial denoise (SSSR), Hi-Z tracing with the AO pyramid, half res.
   The select chain also explains
