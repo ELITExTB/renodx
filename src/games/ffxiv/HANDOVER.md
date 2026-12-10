@@ -748,6 +748,14 @@ Open, not changed:
   48/96/160. Checked in a Python simulation against a per pixel march (random boxes on a floor,
   odd sizes, 107x45 to 860x360): no hit differs; mean 14-24 iterations, p95 40-70; with cap 64
   about 6 % of rays ran out (hence 96 on Medium); 8 levels instead of 6 did not help.
+  Tom's test (3440x1440, log clean): Solution Nine 78 -> 72 fps with SSR High (before Hi-Z
+  73 -> 64 at a similar spot: ~1.9 ms -> ~1.1 ms); house 85 -> 79 (~0.9 ms, unchanged: short
+  rays); Low / Medium / High within 1 fps of each other (cap rarely reached). Question: GI light
+  not in the reflections? Measured on his screenshots (GI on / off, SSR on): reflections of the
+  fireplace and the chest get 18-50 % brighter with GI, the plain floor 6-12 %; the fireplace's
+  stone itself only 1-4 % (faces away from the fire). So GI does reach the reflections (they are
+  the finished previous frame); the glow GI puts on the floor itself is not mirrored by that floor
+  (correct), misses fall back to the cubemap (no GI there).
   Hi-Z for the other effects: no. AO, GI, sky occlusion and contact shadows are horizon searches
   (every sample at a fixed distance counts, nothing to skip) or short rays of a few steps.
   Stage 2 ideas: GGX sampled rays + temporal
