@@ -666,7 +666,10 @@ Open, not changed:
   to 0.2 by wetness (.w), as the composite. Refactors: the previous frame's scene copy moved from
   gi.hpp to scene_color.hpp (shared by GI and SSR), the compute state save/restore to
   compute_backup.hpp. Settings: SSREnable, SSRStrength, SSRQuality (16/32/64 steps),
-  SSRMaxRoughness (0.5), SSRDebug (only the reflection). Stage 2 ideas: GGX sampled rays + temporal
+  SSRMaxRoughness (0.5), SSRDebug (only the reflection). First test (Tom): works, reflections
+  visible on the neon tiles, the rainy hall and the wooden floor; about 5 to 10 fps on Medium. Bug:
+  with GI on no reflections: the GI's light buffer draw unbinds the composite's PS views before
+  SSR read them; fixed by running SSR before the GI. Stage 2 ideas: GGX sampled rays + temporal
   and spatial denoise (SSSR), Hi-Z tracing with the AO pyramid, half res.
   The select chain also explains
   the image difference: it blends rows with float mads, so the uint envSpaceType (1, 3) is a

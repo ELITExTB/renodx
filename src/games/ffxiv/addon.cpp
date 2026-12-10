@@ -598,8 +598,10 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   scene_color::OnBackgroundCompositeDraw(context);
   if (gi::Enabled() || ssr::Enabled()) {
     const D3D11StateBackup state_backup(context);
-    gi::OnBackgroundCompositeDraw(cmd_list);
+    // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
+    // buffer replaces (restored only by the backup).
     ssr::OnBackgroundCompositeDraw(cmd_list);
+    gi::OnBackgroundCompositeDraw(cmd_list);
   }
   composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(context));
   return true;
