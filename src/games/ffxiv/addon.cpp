@@ -1791,7 +1791,7 @@ renodx::utils::settings::Settings settings = {
         .default_value = 1.f,
         .label = "Quality",
         .section = "Screen Space Reflections",
-        .tooltip = "Steps per ray: Low 16, Medium 32, High 64. More steps find thin objects and far hits.",
+        .tooltip = "Search limit per ray (Hi-Z cells): Low 48, Medium 96, High 160. Higher finds far hits behind busy scenes; most rays end early, so it costs little.",
         .labels = {"Low", "Medium", "High"},
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
     },

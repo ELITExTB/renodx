@@ -1,7 +1,9 @@
-// Screen space reflections, trace (full res). Per pixel one ray in the mirror direction, marched
-// across the screen (perspective correct between its projected ends) against the game's view
-// positions; each crossing behind a surface is refined by bisection. A hit takes the previous
-// frame's scene color at the hit surface (reprojected, scene_color.hpp). Output:
+// Screen space reflections, trace (full res). Per pixel one ray in the mirror direction across the
+// screen (perspective correct between its projected ends), traversed through the Hi-Z pyramid
+// (ssr_hiz_*, ideas from AMD FidelityFX SSSR): cells entirely in front of their closest surface
+// or entirely behind their farthest surface's thickness are skipped whole, at the pixel level the
+// ray is tested exactly against the game's view positions. A hit takes the previous frame's scene
+// color at the hit surface (reprojected, scene_color.hpp). Output:
 //   traced (mip 0 of the pyramid): rgb = color * confidence, a = confidence (premultiplied, so the
 //     downsampled mips average the hits and their coverage),
 //   blur: the pyramid level the composite reads here: the footprint of the roughness' reflection
@@ -16,21 +18,11 @@ Texture2D<float4> gbuffer : register(t1);        // the game's G-buffer 0: world
 Texture2D<float4> gbuffer1 : register(t2);       // the game's G-buffer 1: .x specular, .y roughness, .w wetness
 Texture2D<float4> radiance : register(t3);       // previous frame's scene color (sqrt encoded)
 Texture2D<float4> gbuffer4 : register(t4);       // the game's G-buffer 4: reflection normal (see main)
+Texture2D<float2> hiz : register(t5);            // Hi-Z levels 1.. (ssr_common.hlsli)
 RWTexture2D<float4> traced : register(u0);
 RWTexture2D<float> blur : register(u1);
 
 static const float SSR_MAX_LENGTH = 200.f;   // meters along the ray
-static const uint SSR_REFINE_STEPS = 6u;
-
-// Interleaved gradient noise: start offset of the steps (fixed per pixel, no flicker).
-float SsrNoise(uint2 pixel) {
-  return frac(52.9829189f * frac(dot(float2(pixel), float2(0.06711056f, 0.00583715f))));
-}
-
-float SsrDepth(float3 view_position) {
-  return dot(gi_camera[GI_PROJECTION + 3u], float4(view_position, 1.f));
-}
-
 // Surface thickness behind the depth seen in a pixel, growing with the distance the ray travelled
 // (as the game's trace 0xD6B8B50C): full up to the first value, fading out at the second.
 float2 SsrThickness(float scene_depth, float start_depth) {
@@ -38,15 +30,6 @@ float2 SsrThickness(float scene_depth, float start_depth) {
   return float2(0.15f + 0.04f * travel, 0.45f + 0.08f * travel);
 }
 
-// Ray point against the scene in its pixel: 0 in front of it (or sky), 1 behind it within its
-// thickness (a hit), -1 farther behind (passed behind the object).
-int SsrTest(float ray_depth, float3 scene, float start_depth) {
-  if (!GiIsSurface(scene)) return 0;
-  const float scene_depth = SsrDepth(scene);
-  const float behind = ray_depth - scene_depth;
-  if (behind <= 0.f) return 0;
-  return behind < SsrThickness(scene_depth, start_depth).y ? 1 : -1;
-}
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -100,62 +83,92 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (pixel_delta[axis] < 0.f) on_screen = min(on_screen, (0.5f - pixel_start[axis]) / pixel_delta[axis]);
   }
   on_screen = max(on_screen, 0.f);
-  const uint steps = (CUSTOM_SSR_QUALITY >= 2.f) ? 64u : ((CUSTOM_SSR_QUALITY >= 1.f) ? 32u : 16u);
+  // Iteration limit (cells visited); most rays end far earlier.
+  const uint max_iterations = (CUSTOM_SSR_QUALITY >= 2.f) ? 160u : ((CUSTOM_SSR_QUALITY >= 1.f) ? 96u : 48u);
   // The first 2 pixels are skipped: there the ray still sees its own surface.
   const float first_s = 2.f / max(length(pixel_delta), 1e-3f);
   if (first_s >= on_screen) return;
 
-  // Perspective correct: 1 / w is linear across the screen, w is the ray's depth.
+  // Perspective correct: 1 / w (k) is linear across the screen, w is the ray's depth.
   const float start_k = 1.f / clip_start.w;
-  const float end_k = 1.f / clip_end.w;
+  const float delta_k = 1.f / clip_end.w - start_k;
   const float start_depth = clip_start.w;
+  // Past a cell's edge: 0.01 pixel along the major axis.
+  const float s_epsilon = 0.01f / max(max(abs(pixel_delta.x), abs(pixel_delta.y)), 1e-3f);
 
-  // Steps a little denser near the start (t^1.5; screen space is already compressed with depth).
-  const float jitter = SsrNoise(id.xy);
-  float front_s = first_s;
-  bool was_front = true;
+  uint level = 0u;
+  float s = first_s;
   float hit_s = -1.f;
+  int2 hit_pixel = 0;
   [loop]
-  for (uint i = 0u; i < steps; ++i) {
-    const float t = (float(i) + jitter) / float(steps);
-    const float s = lerp(first_s, on_screen, t * sqrt(t));
-    const int test = SsrTest(1.f / lerp(start_k, end_k, s), view_position.Load(int3(int2(pixel_start + pixel_delta * s), 0)).xyz, start_depth);
-    if (test == 0) {
-      front_s = s;
-      was_front = true;
-      continue;
+  for (uint i = 0u; i < max_iterations; ++i) {
+    if (s >= on_screen) break;
+    const float cell_size = float(1u << level);
+    const float2 cell = floor((pixel_start + pixel_delta * s) / cell_size);
+    // Where the ray leaves the cell.
+    float s_exit = on_screen;
+    [unroll]
+    for (uint axis = 0u; axis < 2u; ++axis) {
+      if (pixel_delta[axis] > 0.f) s_exit = min(s_exit, ((cell[axis] + 1.f) * cell_size - pixel_start[axis]) / pixel_delta[axis]);
+      if (pixel_delta[axis] < 0.f) s_exit = min(s_exit, (cell[axis] * cell_size - pixel_start[axis]) / pixel_delta[axis]);
     }
-    if (test > 0 && !was_front) {
-      // Came out behind an object straight into a hit: nothing in front to bisect against.
-      hit_s = s;
-      break;
-    }
-    // The ray went behind a surface since the last step in front: bisect the crossing (behind
-    // counts as the far side), then accept it if the ray is within the surface's thickness there.
-    // At grazing angles one step can overshoot a hit by more than the thickness, which a plain
-    // per step test would take for passing behind an object.
-    [branch] if (was_front) {
-      float near_s = front_s;
-      float far_s = s;
-      [loop]
-      for (uint j = 0u; j < SSR_REFINE_STEPS; ++j) {
-        const float mid_s = 0.5f * (near_s + far_s);
-        if (SsrTest(1.f / lerp(start_k, end_k, mid_s), view_position.Load(int3(int2(pixel_start + pixel_delta * mid_s), 0)).xyz, start_depth) != 0) {
-          far_s = mid_s;
+    s_exit = max(s_exit, s);
+
+    [branch] if (level == 0u) {
+      // A pixel: the part of the ray inside it that lies between the surface and its thickness
+      // behind (1 / w between k_back and k_front) is a hit, its start the hit point.
+      const int2 pixel = clamp(int2(cell), 0, int2(size) - 1);
+      const float3 scene = view_position.Load(int3(pixel, 0)).xyz;
+      [branch] if (GiIsSurface(scene)) {
+        const float scene_depth = SsrDepth(scene);
+        const float k_front = 1.f / scene_depth;
+        const float k_back = 1.f / (scene_depth + SsrThickness(scene_depth, start_depth).y);
+        float band_start = s;
+        float band_end = s_exit;
+        if (delta_k != 0.f) {
+          const float s_front = (k_front - start_k) / delta_k;
+          const float s_back = (k_back - start_k) / delta_k;
+          band_start = max(band_start, min(s_front, s_back));
+          band_end = min(band_end, max(s_front, s_back));
         } else {
-          near_s = mid_s;
+          const float k = start_k;
+          if (k >= k_front || k <= k_back) band_end = -1.f;
+        }
+        if (band_start <= band_end) {
+          hit_s = band_start;
+          hit_pixel = pixel;
+          break;
         }
       }
-      [branch] if (SsrTest(1.f / lerp(start_k, end_k, far_s), view_position.Load(int3(int2(pixel_start + pixel_delta * far_s), 0)).xyz, start_depth) > 0) {
-        hit_s = far_s;
-        break;
-      }
+      // In front of it, sky or passed behind it: on to the next pixel, try coarser again.
+      s = s_exit + s_epsilon;
+      level = 1u;
+      continue;
     }
-    was_front = false;  // behind a thin object: march on until in front again
+
+    // A cell of the pyramid: skipped whole if the ray stays in front of its closest surface (or
+    // it is sky only) or behind its farthest surface's thickness (thickness grows with depth, so
+    // the farthest bounds them all); else finer.
+    const uint2 level_size = max(size >> level, 1u);
+    const float2 bounds = hiz.Load(int3(min(uint2(cell), level_size - 1u), level - 1u));
+    const float k_enter = start_k + delta_k * s;
+    const float k_exit = start_k + delta_k * s_exit;
+    bool skip = min(k_enter, k_exit) > bounds.x;
+    if (!skip && bounds.y < 1e30f) {
+      const float far_depth = 1.f / bounds.y;
+      skip = max(k_enter, k_exit) < 1.f / (far_depth + SsrThickness(far_depth, start_depth).y);
+    }
+    if (skip) {
+      s = s_exit + s_epsilon;
+      level = min(level + 1u, SSR_HIZ_LEVELS);
+      continue;
+    }
+    // Going away and still in front: on to the closest surface's depth first.
+    if (delta_k < 0.f && k_enter > bounds.x) s = max(s, (bounds.x - start_k) / delta_k);
+    --level;
   }
   if (hit_s < 0.f) return;
 
-  const int2 hit_pixel = int2(pixel_start + pixel_delta * hit_s);
   const float3 hit = view_position.Load(int3(hit_pixel, 0)).xyz;
   // Back faces (the ray entered a surface from behind): no hit.
   if (dot(GiViewNormal(gbuffer.Load(int3(hit_pixel, 0))), direction) > 0.05f) return;
@@ -173,7 +186,7 @@ void main(uint3 id : SV_DispatchThreadID) {
   const float ray_distance = length(hit - position);
   const float hit_depth = SsrDepth(hit);
   const float2 thickness = SsrThickness(hit_depth, start_depth);
-  float confidence = saturate((thickness.y - (1.f / lerp(start_k, end_k, hit_s) - hit_depth)) / (thickness.y - thickness.x));
+  float confidence = saturate((thickness.y - (1.f / (start_k + delta_k * hit_s) - hit_depth)) / (thickness.y - thickness.x));
   const float2 uv = (float2(hit_pixel) + 0.5f) / float2(size);
   const float2 edge = min(uv, 1.f - uv);
   confidence *= saturate(min(edge.x, edge.y) / 0.05f);

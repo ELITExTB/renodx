@@ -733,8 +733,25 @@ Open, not changed:
   Next per review: own R16 max-1/w Hi-Z pyramid (conservative at odd sizes; the AO pyramid is
   not conservative and not always there) with SSSR style cell stepping; then half res GGX VNDF
   rays + BRDF weighted spatial resolve + temporal with virtual depth reprojection.
+  Stage 2a done (Hi-Z, Dec 2026): own pyramid ssr.hpp state.hiz, r32g32_float at half size (6
+  mips = levels 1-6, cells 2 to 64 px), x = closest surface's 1 / w (max), y = farthest's (min),
+  sky in neither (EMPTY 0 / 3e38); built from the view positions (ssr_hiz_build) and level by level
+  (ssr_hiz_downsample); the last column / row folds in the third source texel at odd sizes
+  (SsrHizLast), so cell min(p >> L, size_L - 1) always covers p. R32 instead of the review's R16:
+  no rounding, so no bias or first cell special case (+13 MB). Level 0 is the view position
+  texture itself (exact). ssr_trace walks cells: skip a cell if the ray's 1 / w over it stays
+  above the closest (in front) or below the farthest surface plus its thickness (thickness grows
+  monotonically with depth, so the farthest bounds all); a ray going away first advances to the
+  closest plane; then finer. At a pixel the part of the ray between the surface and its thickness
+  is the hit (its start); else the next pixel at level 1 (thin foreground objects: the ray passes
+  behind and marches on). Replaces the linear steps, bisection and jitter. Quality = iteration cap
+  48/96/160. Checked in a Python simulation against a per pixel march (random boxes on a floor,
+  odd sizes, 107x45 to 860x360): no hit differs; mean 14-24 iterations, p95 40-70; with cap 64
+  about 6 % of rays ran out (hence 96 on Medium); 8 levels instead of 6 did not help.
+  Hi-Z for the other effects: no. AO, GI, sky occlusion and contact shadows are horizon searches
+  (every sample at a fixed distance counts, nothing to skip) or short rays of a few steps.
   Stage 2 ideas: GGX sampled rays + temporal
-  and spatial denoise (SSSR), Hi-Z tracing with the AO pyramid, half res.
+  and spatial denoise (SSSR), half res.
   The select chain also explains
   the image difference: it blends rows with float mads, so the uint envSpaceType (1, 3) is a
   denormal and flushes to 0. Lesson for asm_to_hlsl.py output in general: a dynamically indexed
