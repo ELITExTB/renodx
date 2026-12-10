@@ -804,6 +804,16 @@ Open, not changed:
 - **Per feature GPU cost** in the menu: D3D11 timestamp queries (disjoint query per frame, read a
   few frames later, no stall) around the mod's passes for AO, Sky Occlusion, GI, SSR, bloom and
   motion blur; shown as ms, averaged. Replaces fps comparisons with screenshots on/off.
+- **Water reflections (planned, Dec 2026)**: water is the only place left with the game's own
+  reflections (its passes don't read the mod's SSR result). Traced water shaders: 0x5F3C7F36,
+  0x5901A900, 0x9A2EEC52, 0x264796FF, 0x8DBE0BBF, 0xC2857DD3 (tessellated). Plan: replace the water
+  pixel shader(s) and trace inline from the water surface (wave normal) against the SSR Hi-Z and
+  the previous frame's scene color (scene_color.hpp), both ready when water draws (after the opaque
+  composite); a hit replaces the game's reflection term, a miss keeps vanilla (as in the
+  composite). Step 0 before deciding: Tom uploads the .asm of these hashes from the dump (where does
+  the reflection come from: cubemap, inline SSR, planar?) and counts the pixel shaders in the dump
+  sharing the water cbuffer (hand port with asm_to_hlsl.py vs generator). Out of scope: wave
+  simulation, foam, caustics, refraction rework. Expect new hashes with the February 2027 expansion.
 - **Watch list from the reviews** (do only once Tom sees the problem in game):
   - SSR grazing stretch (ssr_sample.hlsli, 5 taps) has no depth weights: possible bleeding of
     long streaks across object edges (Melchior and Balthasar).
