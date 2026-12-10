@@ -51,8 +51,8 @@ float3 GiViewToPrevView(float3 position) {
 }
 
 bool GiIsSurface(float3 position) {
-  const float distance = length(position);
-  return distance > 0.001f && distance < GI_MAX_DISTANCE;
+  const float distance_squared = dot(position, position);  // no square root (SSR calls it per pixel visited)
+  return distance_squared > 1e-6f && distance_squared < GI_MAX_DISTANCE * GI_MAX_DISTANCE;
 }
 
 // acos approximation (max error about 0.01 rad), as in ao_full_main.

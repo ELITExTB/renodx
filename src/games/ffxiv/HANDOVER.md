@@ -756,6 +756,26 @@ Open, not changed:
   stone itself only 1-4 % (faces away from the fire). So GI does reach the reflections (they are
   the finished previous frame); the glow GI puts on the floor itself is not mirrored by that floor
   (correct), misses fall back to the cubemap (no GI there).
+  Review of the Hi-Z (Melchior, Dec 2026), applied:
+  - cell stall: a ray nearly parallel to an axis crossing an edge against the minor axis landed
+    exactly on the edge after s_exit, floor() kept the old cell and s_epsilon (0.01 px along the
+    major axis) moved the minor coordinate by less than an ulp: tens to all 160 iterations lost.
+    Now a point on an edge counts to the cell the ray enters (ceil - 1 for negative deltas) with a
+    0.001 px tolerance (covers rounding either side; misassigns at most 0.001 px), no s_epsilon.
+    Float32 simulation of edge crossings (3440x1440, sky only): old 739 / 3000 rays hit the cap,
+    new 0 (mean 56 -> 19 iterations),
+  - rays coming closer (delta_k > 0): the hit took the band's back end (confidence 0); now the
+    frontmost end, a touch of the back edge alone is no hit; delta_k == 0 accepts k == k_front,
+  - the advance to the closest plane is clamped to the cell (tiny delta_k),
+  - both ends of the ray clipped to the screen (a start biased off screen near the borders),
+  - divisions out of the loop (inv_delta, inv_delta_k, 2^-level by asfloat), the thickness only
+    when the ray reaches the pixel's depth, GiIsSurface without the square root (also GI).
+  Re-verified in a float32 simulation (3440x1440, random boxes, axis aligned rays of both signs,
+  1200 rays, unlimited cap): no hit differs from a float64 per pixel march, no stall; mean 30
+  iterations, 0.7 % of the rays would reach High's 160. Not taken: 2x2 core in the Hi-Z build
+  (the build is a tiny part of the cost). Confirmed by the review: the farthest surface skip
+  (monotonic thickness; closest-only Hi-Z: mean 23 -> 102 iterations behind characters), odd size
+  coverage (all sizes 1..199 and up to 3840), the bind order, lifetime and resize handling.
   Hi-Z for the other effects: no. AO, GI, sky occlusion and contact shadows are horizon searches
   (every sample at a fixed distance counts, nothing to skip) or short rays of a few steps.
   Stage 2 ideas: GGX sampled rays + temporal

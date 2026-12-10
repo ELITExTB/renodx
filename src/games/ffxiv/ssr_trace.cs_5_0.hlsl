@@ -75,26 +75,37 @@ void main(uint3 id : SV_DispatchThreadID) {
   const float2 pixel_start = GiClipToPixel(clip_start);
   const float2 pixel_delta = GiClipToPixel(clip_end) - pixel_start;
 
-  // Part of the segment on screen (the start is on screen).
+  // Part of the segment on screen, both ends clipped (the start biased along the normal can lie
+  // off screen near the borders).
+  const float2 inv_delta = float2(pixel_delta.x != 0.f ? 1.f / pixel_delta.x : 0.f,
+                                  pixel_delta.y != 0.f ? 1.f / pixel_delta.y : 0.f);
+  float enter_screen = 0.f;
   float on_screen = 1.f;
   [unroll]
   for (uint axis = 0u; axis < 2u; ++axis) {
-    if (pixel_delta[axis] > 0.f) on_screen = min(on_screen, (float(size[axis]) - 0.5f - pixel_start[axis]) / pixel_delta[axis]);
-    if (pixel_delta[axis] < 0.f) on_screen = min(on_screen, (0.5f - pixel_start[axis]) / pixel_delta[axis]);
+    const float low = 0.5f;
+    const float high = float(size[axis]) - 0.5f;
+    if (pixel_delta[axis] > 0.f) {
+      enter_screen = max(enter_screen, (low - pixel_start[axis]) * inv_delta[axis]);
+      on_screen = min(on_screen, (high - pixel_start[axis]) * inv_delta[axis]);
+    } else if (pixel_delta[axis] < 0.f) {
+      enter_screen = max(enter_screen, (high - pixel_start[axis]) * inv_delta[axis]);
+      on_screen = min(on_screen, (low - pixel_start[axis]) * inv_delta[axis]);
+    } else if (pixel_start[axis] < low || pixel_start[axis] > high) {
+      on_screen = 0.f;
+    }
   }
-  on_screen = max(on_screen, 0.f);
   // Iteration limit (cells visited); most rays end far earlier.
   const uint max_iterations = (CUSTOM_SSR_QUALITY >= 2.f) ? 160u : ((CUSTOM_SSR_QUALITY >= 1.f) ? 96u : 48u);
   // The first 2 pixels are skipped: there the ray still sees its own surface.
-  const float first_s = 2.f / max(length(pixel_delta), 1e-3f);
+  const float first_s = max(enter_screen, 2.f / max(length(pixel_delta), 1e-3f));
   if (first_s >= on_screen) return;
 
   // Perspective correct: 1 / w (k) is linear across the screen, w is the ray's depth.
   const float start_k = 1.f / clip_start.w;
   const float delta_k = 1.f / clip_end.w - start_k;
+  const float inv_delta_k = delta_k != 0.f ? 1.f / delta_k : 0.f;
   const float start_depth = clip_start.w;
-  // Past a cell's edge: 0.01 pixel along the major axis.
-  const float s_epsilon = 0.01f / max(max(abs(pixel_delta.x), abs(pixel_delta.y)), 1e-3f);
 
   uint level = 0u;
   float s = first_s;
@@ -104,44 +115,58 @@ void main(uint3 id : SV_DispatchThreadID) {
   for (uint i = 0u; i < max_iterations; ++i) {
     if (s >= on_screen) break;
     const float cell_size = float(1u << level);
-    const float2 cell = floor((pixel_start + pixel_delta * s) / cell_size);
+    const float inv_cell_size = asfloat((127u - level) << 23u);  // 2^-level, exact
+    // The cell the ray is in, a point on an edge counting to the cell it enters; within 0.001 px
+    // of an edge it already counts as entered, so float rounding at s_exit (a ray nearly parallel
+    // to an axis moves less than an ulp per step there) can't keep it in the old cell.
+    const float2 scaled = (pixel_start + pixel_delta * s) * inv_cell_size;
+    const float tolerance = 1e-3f * inv_cell_size;
+    const float2 cell = float2(pixel_delta.x < 0.f ? ceil(scaled.x - tolerance) - 1.f : floor(scaled.x + tolerance),
+                               pixel_delta.y < 0.f ? ceil(scaled.y - tolerance) - 1.f : floor(scaled.y + tolerance));
     // Where the ray leaves the cell.
     float s_exit = on_screen;
     [unroll]
     for (uint axis = 0u; axis < 2u; ++axis) {
-      if (pixel_delta[axis] > 0.f) s_exit = min(s_exit, ((cell[axis] + 1.f) * cell_size - pixel_start[axis]) / pixel_delta[axis]);
-      if (pixel_delta[axis] < 0.f) s_exit = min(s_exit, (cell[axis] * cell_size - pixel_start[axis]) / pixel_delta[axis]);
+      if (pixel_delta[axis] > 0.f) s_exit = min(s_exit, ((cell[axis] + 1.f) * cell_size - pixel_start[axis]) * inv_delta[axis]);
+      if (pixel_delta[axis] < 0.f) s_exit = min(s_exit, (cell[axis] * cell_size - pixel_start[axis]) * inv_delta[axis]);
     }
     s_exit = max(s_exit, s);
+    const float k_enter = start_k + delta_k * s;
+    const float k_exit = start_k + delta_k * s_exit;
 
     [branch] if (level == 0u) {
       // A pixel: the part of the ray inside it that lies between the surface and its thickness
-      // behind (1 / w between k_back and k_front) is a hit, its start the hit point.
+      // behind (1 / w between k_back and k_front) is a hit; the hit point is its frontmost end
+      // (where a ray going away enters it, a ray coming closer leaves it).
       const int2 pixel = clamp(int2(cell), 0, int2(size) - 1);
       const float3 scene = view_position.Load(int3(pixel, 0)).xyz;
       [branch] if (GiIsSurface(scene)) {
         const float scene_depth = SsrDepth(scene);
         const float k_front = 1.f / scene_depth;
-        const float k_back = 1.f / (scene_depth + SsrThickness(scene_depth, start_depth).y);
-        float band_start = s;
-        float band_end = s_exit;
-        if (delta_k != 0.f) {
-          const float s_front = (k_front - start_k) / delta_k;
-          const float s_back = (k_back - start_k) / delta_k;
-          band_start = max(band_start, min(s_front, s_back));
-          band_end = min(band_end, max(s_front, s_back));
-        } else {
-          const float k = start_k;
-          if (k >= k_front || k <= k_back) band_end = -1.f;
-        }
-        if (band_start <= band_end) {
-          hit_s = band_start;
-          hit_pixel = pixel;
-          break;
+        [branch] if (min(k_enter, k_exit) <= k_front) {  // else in front of it across the whole pixel
+          const float k_back = 1.f / (scene_depth + SsrThickness(scene_depth, start_depth).y);
+          float band_start = s;
+          float band_end = s_exit;
+          if (delta_k != 0.f) {
+            const float s_front = (k_front - start_k) * inv_delta_k;
+            const float s_back = (k_back - start_k) * inv_delta_k;
+            band_start = max(band_start, min(s_front, s_back));
+            band_end = min(band_end, max(s_front, s_back));
+          } else if (start_k > k_front || start_k <= k_back) {
+            band_end = -1.f;
+          }
+          if (band_start <= band_end) {
+            const float candidate_s = (delta_k > 0.f) ? band_end : band_start;
+            if (start_k + delta_k * candidate_s > k_back) {  // not just touching the band's back
+              hit_s = candidate_s;
+              hit_pixel = pixel;
+              break;
+            }
+          }
         }
       }
       // In front of it, sky or passed behind it: on to the next pixel, try coarser again.
-      s = s_exit + s_epsilon;
+      s = s_exit;
       level = 1u;
       continue;
     }
@@ -151,20 +176,19 @@ void main(uint3 id : SV_DispatchThreadID) {
     // the farthest bounds them all); else finer.
     const uint2 level_size = max(size >> level, 1u);
     const float2 bounds = hiz.Load(int3(min(uint2(cell), level_size - 1u), level - 1u));
-    const float k_enter = start_k + delta_k * s;
-    const float k_exit = start_k + delta_k * s_exit;
     bool skip = min(k_enter, k_exit) > bounds.x;
     if (!skip && bounds.y < 1e30f) {
       const float far_depth = 1.f / bounds.y;
       skip = max(k_enter, k_exit) < 1.f / (far_depth + SsrThickness(far_depth, start_depth).y);
     }
     if (skip) {
-      s = s_exit + s_epsilon;
+      s = s_exit;
       level = min(level + 1u, SSR_HIZ_LEVELS);
       continue;
     }
     // Going away and still in front: on to the closest surface's depth first.
-    if (delta_k < 0.f && k_enter > bounds.x) s = max(s, (bounds.x - start_k) / delta_k);
+    // (Clamped to the cell: with a tiny delta_k the rounded plane crossing can lie far behind it.)
+    if (delta_k < 0.f && k_enter > bounds.x) s = clamp((bounds.x - start_k) * inv_delta_k, s, s_exit);
     --level;
   }
   if (hit_s < 0.f) return;
