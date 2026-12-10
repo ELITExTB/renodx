@@ -187,7 +187,7 @@ CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF 
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
 inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),
 inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty:
-Advanced Warfare, SIGGRAPH 2014). PsychoV and RenoDRT by ShortFuse. Menu layout after Rat's Endfield mod (MIT). Sharpening: AMD FidelityFX RCAS (MIT).
+Advanced Warfare, SIGGRAPH 2014). PsychoV and RenoDRT by ShortFuse. Hue Shift after the hue correction of Ersh's original mod. Menu layout after Rat's Endfield mod (MIT). Sharpening: AMD FidelityFX RCAS (MIT).
 
 Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).
 
