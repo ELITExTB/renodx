@@ -1,6 +1,6 @@
 // Screen space reflections, trace (full res). Per pixel one ray in the mirror direction, marched
 // across the screen (perspective correct between its projected ends) against the game's view
-// positions, then refined by bisection. A hit takes the previous frame's scene color at the hit
+// positions; each crossing behind a surface is refined by bisection. A hit takes the previous frame's scene color at the hit
 // surface (reprojected, scene_color.hpp). Output:
 //   traced (mip 0 of the pyramid): rgb = color * confidence, a = confidence (premultiplied, so the
 //     downsampled mips average the hits and their coverage),
@@ -17,7 +17,7 @@ RWTexture2D<float4> traced : register(u0);
 RWTexture2D<float> blur : register(u1);
 
 static const float SSR_MAX_LENGTH = 200.f;   // meters along the ray
-static const uint SSR_REFINE_STEPS = 5u;
+static const uint SSR_REFINE_STEPS = 6u;
 
 // Interleaved gradient noise: start offset of the steps (fixed per pixel, no flicker).
 float SsrNoise(uint2 pixel) {
@@ -84,36 +84,53 @@ void main(uint3 id : SV_DispatchThreadID) {
   const float3 start_q = position * start_k;
   const float3 end_q = end * end_k;
 
+  // Steps denser near the start (squared spacing): close reflections need the detail, far hits are
+  // found by the crossing test below even with long steps.
   const float jitter = SsrNoise(id.xy);
-  float previous_s = first_s;
+  float front_s = first_s;
+  bool was_front = true;
   float hit_s = -1.f;
   [loop]
   for (uint i = 0u; i < steps; ++i) {
-    const float s = lerp(first_s, on_screen, (float(i) + jitter) / float(steps));
+    const float t = (float(i) + jitter) / float(steps);
+    const float s = lerp(first_s, on_screen, t * t);
     const int2 pixel = int2(pixel_start + pixel_delta * s);
     const float3 ray = lerp(start_q, end_q, s) / lerp(start_k, end_k, s);
     const int test = SsrTest(ray, view_position.Load(int3(pixel, 0)).xyz);
-    [branch] if (test > 0) {
-      hit_s = s;
-      break;
+    if (test == 0) {
+      front_s = s;
+      was_front = true;
+      continue;
     }
-    if (test == 0) previous_s = s;
+    // The ray went behind a surface since the last step in front: bisect the crossing (behind
+    // counts as the far side), then accept it if the ray is within the surface's thickness there.
+    // At grazing angles one step can overshoot a hit by more than the thickness, which a plain
+    // per step test would take for passing behind an object.
+    [branch] if (was_front) {
+      float near_s = front_s;
+      float far_s = s;
+      [loop]
+      for (uint j = 0u; j < SSR_REFINE_STEPS; ++j) {
+        const float mid_s = 0.5f * (near_s + far_s);
+        const int2 mid_pixel = int2(pixel_start + pixel_delta * mid_s);
+        const float3 mid_ray = lerp(start_q, end_q, mid_s) / lerp(start_k, end_k, mid_s);
+        if (SsrTest(mid_ray, view_position.Load(int3(mid_pixel, 0)).xyz) != 0) {
+          far_s = mid_s;
+        } else {
+          near_s = mid_s;
+        }
+      }
+      const int2 far_pixel = int2(pixel_start + pixel_delta * far_s);
+      const float3 far_ray = lerp(start_q, end_q, far_s) / lerp(start_k, end_k, far_s);
+      [branch] if (SsrTest(far_ray, view_position.Load(int3(far_pixel, 0)).xyz) > 0) {
+        hit_s = far_s;
+        break;
+      }
+    }
+    was_front = false;  // behind a thin object: march on until in front again
   }
   if (hit_s < 0.f) return;
 
-  // Bisection between the last step in front and the hit (behind the surface counts as hit side).
-  float front_s = previous_s;
-  [unroll]
-  for (uint j = 0u; j < SSR_REFINE_STEPS; ++j) {
-    const float s = 0.5f * (front_s + hit_s);
-    const int2 pixel = int2(pixel_start + pixel_delta * s);
-    const float3 ray = lerp(start_q, end_q, s) / lerp(start_k, end_k, s);
-    if (SsrTest(ray, view_position.Load(int3(pixel, 0)).xyz) != 0) {
-      hit_s = s;
-    } else {
-      front_s = s;
-    }
-  }
   const int2 hit_pixel = int2(pixel_start + pixel_delta * hit_s);
   const float3 hit = view_position.Load(int3(hit_pixel, 0)).xyz;
   // Back faces (the ray entered a surface from behind): no hit.
