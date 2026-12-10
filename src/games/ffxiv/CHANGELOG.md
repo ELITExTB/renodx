@@ -3,6 +3,13 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Added
+- **Replace Composite (Debug)** (Lighting, Advanced): test switch for the upcoming screen space
+  reflections. Runs the mod's copy of the game's world composite shader; the image must look
+  exactly the same on and off.
+
 ## 1.10.0
 
 ### Added

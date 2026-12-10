@@ -589,6 +589,9 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
+// A/B test of the mod's copy of the background composite (Composite_0x3ED01E99, groundwork for SSR).
+float replace_composite = 0.f;
+
 renodx::mods::shader::CustomShaders custom_shaders = {
     {0x85E777EF,
      {
@@ -669,7 +672,13 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .on_draw = &fog::OnDraw,
          .on_drawn = &fog::OnDrawn,
      }},
-    {0x3ED01E99, {.crc32 = 0x3ED01E99, .on_draw = &OnBackgroundCompositeDraw}},
+    {0x3ED01E99,
+     {
+         .crc32 = 0x3ED01E99,
+         .code = __0x3ED01E99,
+         .on_replace = [](reshade::api::command_list*) { return replace_composite != 0.f; },
+         .on_draw = &OnBackgroundCompositeDraw,
+     }},  // Background composite (GI before it); the mod's copy only for the A/B test (SSR groundwork)
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
@@ -1519,6 +1528,17 @@ renodx::utils::settings::Settings settings = {
                    "next frame with sun shadows). The last cascade shows how far Sky Occlusion Range is useful.",
         .is_enabled = &sky_occlusion::Enabled,
         .on_change = []() { sky_occlusion::state.log_requested = true; },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ReplaceComposite",
+        .binding = &replace_composite,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Replace Composite (Debug)",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Test switch for the upcoming screen space reflections: runs the mod's copy of the game's world\n"
+                   "composite shader instead of the game's. The image must look exactly the same on and off.",
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{

@@ -302,6 +302,20 @@ class Operand:
         raise TranslateError(f"index {text}")
       self.swizzle = match.group(3) or "xyzw"
       return
+    match = re.fullmatch(r"x(\d+)\[([^\]]+)\](?:\.([xyzw]+))?", text)
+    if match:  # indexable temp: x<n>[<register> + <constant>] or x<n>[<constant>]
+      self.kind = "x"
+      self.number = int(match.group(1))
+      inner = match.group(2).replace(" ", "")
+      index_match = re.fullmatch(r"(r\d+\.[xyzw])(?:\+(-?\d+))?", inner)
+      if index_match:
+        self.index = (index_match.group(1), int(index_match.group(2) or 0))
+      elif re.fullmatch(r"-?\d+", inner):
+        self.index = (None, int(inner))
+      else:
+        raise TranslateError(f"index {text}")
+      self.swizzle = match.group(3) or "xyzw"
+      return
     match = re.fullmatch(r"([rvots])(\d+)(?:\.([xyzw]+))?", text)
     if match:
       self.kind = match.group(1)
@@ -366,6 +380,9 @@ class Translator:
 
     if operand.kind in "rvo":
       expr = f"{operand.kind}{operand.number}.{components}"
+      stored = "f"
+    elif operand.kind == "x":
+      expr = f"x{operand.number}[{self.Index(operand.index)}].{components}"
       stored = "f"
     elif operand.kind == "icb":
       expr = f"icb[{self.Index(operand.index)}].{components}"
@@ -441,6 +458,9 @@ class Translator:
       expr = f"saturate({expr})"
     if kind != "f":
       expr = f"asfloat({expr})"
+    if dest.kind == "x":
+      self.Emit(f"x{dest.number}[{self.Index(dest.index)}].{dest.swizzle} = {expr};")
+      return
     self.Emit(f"{dest.kind}{dest.number}.{dest.swizzle} = {expr};")
 
   def Emit(self, line):
@@ -463,6 +483,11 @@ class Translator:
     match = re.match(r"dcl_temps (\d+)", line)
     if match:
       self.temps = int(match.group(1))
+      return
+    match = re.match(r"dcl_indexableTemp x(\d+)\[(\d+)\], \d+", line)
+    if match:
+      self.indexable_temps = getattr(self, "indexable_temps", {})
+      self.indexable_temps[int(match.group(1))] = int(match.group(2))
       return
     if line.startswith(("dcl_sampler", "dcl_resource", "dcl_input", "dcl_output")):
       return  # from the reflection
@@ -573,6 +598,9 @@ class Translator:
     if base_name == "break":
       self.Emit("break;")
       return
+    if base_name == "continue":
+      self.Emit("continue;")
+      return
 
     dest = operands[0]
     mask = dest.swizzle if dest.kind != "null" else "x"
@@ -615,6 +643,13 @@ class Translator:
       self.Write(dest, f"~{Src(1, 'u')}", "u")
     elif base_name == "iadd":
       self.Write(dest, f"{Src(1, 'i')} + {Src(2, 'i')}", "i")
+    elif base_name == "imul":
+      # imul dst_hi, dst_lo, a, b: only the low 32 bits are supported.
+      if dest.kind != "null":
+        raise TranslateError("imul high result")
+      low = operands[1]
+      self.Write(low, f"{self.Read(operands[2], self.Components(operands[2], low.swizzle), 'i')} * "
+                      f"{self.Read(operands[3], self.Components(operands[3], low.swizzle), 'i')}", "i")
     elif base_name == "ishl":
       self.Write(dest, f"{Src(1, 'i')} << ({Src(2, 'u')} & 31u)", "i")
     elif base_name == "ushr":
@@ -754,6 +789,8 @@ class Translator:
                + "void main(\n" + ",\n".join(params) + ")\n{\n")
     if self.temps:
       out.append("  float4 " + ", ".join(f"r{i} = 0" for i in range(self.temps)) + ";\n")
+    for number, size in sorted(getattr(self, "indexable_temps", {}).items()):
+      out.append(f"  float4 x{number}[{size}];\n")
     for name, semantic_index, register in reflection.outputs:
       out.append(f"  o{register} = 0;\n")
     out.append("\n".join(self.code) + "\n}\n")

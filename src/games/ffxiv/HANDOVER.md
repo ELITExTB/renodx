@@ -624,7 +624,14 @@ Open, not changed:
   g_SamplerOcclusion .x, plus 1 - .w). Only conceivable knob: that 0.35 floor; would need the
   550 line composite translated from the asm (3Dmigoto breaks its indexed cbuffer loops). Tom: not
   worth it unless reflections in shade show up as a problem.
-- **SSR** (AMD SSSR, MIT).
+- **SSR** (after AMD FidelityFX SSSR, MIT; in progress, Dec 2026). Plan: hit the world's specular
+  in the background composite `0x3ED01E99` (where the cubemap reflection is formed, see the
+  cubemap ambient link note above) and replace the cubemap term where the SSR ray hits; SSSR's
+  wave intrinsics/denoiser need an SM5 rewrite (fxc, D3D11). Step 1 done: `Composite_0x3ED01E99`
+  translated from the asm with `asm_to_hlsl.py` (extended: indexable temps `x0[...]`, `continue`,
+  `imul` low result; 3Dmigoto mangles its dynamically indexed g_AmbientParamArray loop), two
+  6 decimal literals restored from the 3Dmigoto text (2.3561945, 0.333333343). Replaced only with
+  the A/B switch "Replace Composite (Debug)" until SSR drives it; must look identical.
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
 
