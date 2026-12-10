@@ -706,6 +706,28 @@ Open, not changed:
   - scene_color invalid after a frame without the bloom draw (loading screens), composite copies
     a smaller b2 partially, ssr::CompositeViews checks the device.
   Not taken: 3-frame resize recovery tweak (rare), tent filtered pyramid (stage 2 replaces it).
+  Tom's test: clearly better (Solution Nine, metal, rainy hall); at steep grazing angles vanilla's
+  fireplace glow on the wooden floor is still longer and softer. Review round 2 (final): vanilla
+  traces one mirror ray too, but blurs with 5 cascaded Gaussians and mips up to 6 for long rays;
+  our grazing narrowing shrank both axes, a real lobe narrows across and stretches along the
+  surface (~1 / N.V). Applied: 5 tap stretch in ssr_sample.hlsli along the view normal's screen
+  direction (graze = saturate(1 - 2.5 |N.V|), 120 r^2 px, level >= 1; no depth weights), G-buffer 4
+  normal also rejected when cleared (0, 0, 0), ray skipped when its start is at the near plane.
+  Backups audited clean. Stage 2 notes from the review:
+  (a) Hi-Z: mip 0 = surface ? 1 / max(depth, 1e-4) : 0 (max over 2x2 = closest, sky ignored),
+      R16_FLOAT, plain dispatches; odd sizes conservative (3440x1440: mip 4 215x90, mip 5 107x45:
+      fold in p + 2 at the last column / row / corner); R16 rounding: keep the origin bias and
+      cross the first mip 0 cell before testing; a mip 0 hit beyond the thickness steps past the
+      cell and marches on (else thin foreground objects punch holes). Verify with mirror rays first.
+  (b) half res 1 spp GGX VNDF (trim the grazing tail u2 *= 0.85-0.9, reject rays below the
+      geometric normal); outputs (hit radiance * conf, conf) and (ray dir view, hit distance, 0 on
+      miss); full res resolve: neighbors' hit points -> L, H, weight D_GGX(N, H, a) / pdf x
+      bilateral depth / normal; tight 2x2 below roughness 0.08; output a hit distance for (c).
+      Judge the look only after (c).
+  (c) temporal: reproject the surface and the virtual image (position + dir * hit distance),
+      prefer virtual on smooth planar hits or the tap closer to the 3x3 mean, variance clamp as
+      gi_temporal; history invalid on resize, off, frames without SSR. Then delete the pyramid,
+      ssr_blur (t22) and s10; the composite Loads one full res t21.
   Next per review: own R16 max-1/w Hi-Z pyramid (conservative at odd sizes; the AO pyramid is
   not conservative and not always there) with SSSR style cell stepping; then half res GGX VNDF
   rays + BRDF weighted spatial resolve + temporal with virtual depth reprojection.

@@ -65,7 +65,9 @@ void main(uint3 id : SV_DispatchThreadID) {
   // emissive (.w <= 0) and G-buffer 1 no specular color (.x < 1): there it is a second, smoother
   // normal (the composite lights with G-buffer 0's, wood grain and all).
   const float4 gbuffer4_value = gbuffer4.Load(int3(id.xy, 0));
-  const bool reflection_normal = gbuffer4_value.w <= 0.f && material.x < 1.f && any(abs(gbuffer4_value.xyz - 0.5f) > 0.01f);
+  const bool reflection_normal = gbuffer4_value.w <= 0.f && material.x < 1.f
+                                 && dot(gbuffer4_value.xyz, gbuffer4_value.xyz) > 0.01f  // not cleared
+                                 && any(abs(gbuffer4_value.xyz - 0.5f) > 0.01f);         // not a zero normal
   const float3 normal = GiViewNormal(reflection_normal ? gbuffer4_value : gbuffer.Load(int3(id.xy, 0)));
   const float3 view = normalize(-position);
   const float n_dot_v = dot(normal, view);
@@ -79,9 +81,10 @@ void main(uint3 id : SV_DispatchThreadID) {
   // both ends projected to pixels.
   const float3 origin = position + normal * (0.02f + length(position) * 0.002f);
   const float4 clip_start = GiTransform(GI_PROJECTION, origin);
+  const float min_w = 0.05f;
+  if (clip_start.w <= min_w) return;  // at the near plane (camera in a wall): the clip below would invert
   float ray_length = SSR_MAX_LENGTH;
   float4 clip_end = GiTransform(GI_PROJECTION, origin + direction * ray_length);
-  const float min_w = 0.05f;
   if (clip_end.w < min_w) {
     ray_length *= (clip_start.w - min_w) / (clip_start.w - clip_end.w);
     clip_end = GiTransform(GI_PROJECTION, origin + direction * ray_length);
