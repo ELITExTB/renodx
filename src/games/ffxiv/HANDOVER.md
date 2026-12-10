@@ -314,9 +314,9 @@ The six shadowless fake specular suns don't read the AO (dumps).
   (default 0), GT-VBAO the old key `AOResolution` (default 1, users' values stay), CORTAO always 1.
   Vanilla's sky occlusion keys end in "Vanilla"; Vanilla has no Quality/Strength/Radius sliders
   (`ao_vanilla_values`: strength 1, radius 1). Half res Vanilla is untouched (the game's chain).
-- Verified in game (Tom, Dec 2026, Dravanian sand steps, Debug View): builds with fxc, Full looks like
+- Verified in game (Tom, Dec 2026, outdoor stairs on sand, Debug View): builds with fxc, Full looks like
   Half with finer detail at the same brightness, sky occlusion on top as with the other modes, clean
-  log. Overlay fps (3440x1440, 7900 XTX): Vanilla Half 121, Vanilla Full 106, Vanilla Full + sky
+  log. Fps read from the overlay in his screenshots (7900 XTX): Vanilla Half 121, Vanilla Full 106, Vanilla Full + sky
   occlusion (1024 m) 95; GT-VBAO Full Medium + sky occlusion at the same spot 74.
 
 ### AO settings per mode (Dec 2026)
