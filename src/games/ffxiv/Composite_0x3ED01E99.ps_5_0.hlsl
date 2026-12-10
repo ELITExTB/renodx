@@ -61,9 +61,10 @@ cbuffer g_CameraParameter : register(b1)
   } g_CameraParameter;
 }
 
-// Ambient probes. Declared with their real types instead of the decompiler's float4 cb2[772]:
-// fxc reads a dynamically indexed cbuffer value through asuint()/asint() with a compare/select chain
-// over every row (12k instructions instead of ~600, see HANDOVER.md), so env_space_type is a uint.
+// Ambient probes (g_AmbientParamArray after its header). fxc reads a dynamically indexed cbuffer
+// with a compare/select chain over every row as soon as one read is an integer (12k instructions
+// instead of ~600, uint fields read as 0, see HANDOVER.md), so composite.hpp copies them into a
+// structured buffer at t20 and the loop reads that one.
 struct AmbientProbe
 {
   float4 sh[3];            // SH ambient, dotted with the normal
@@ -83,8 +84,9 @@ cbuffer g_AmbientParamArray : register(b2)
   float sky_sh_recip_scale;
   float2 ambient_header_unused;
   float4 sky_sh[3];
-  AmbientProbe probes[64];
 }
+
+StructuredBuffer<AmbientProbe> probes : register(t20);
 
 cbuffer g_BGAmbientParameter : register(b3)
 {
@@ -191,8 +193,7 @@ void main(
   r5.xyz = r0.zzz * r5.xyz + (float3)(0.0399999991);
   // Probe selection, up to three probes (slot: probe index; x0[slot * 4 + 1..3]: weight, sky
   // visibility, sky visibility scale term). Probe indices live in int variables here, not in the
-  // float registers of the translation, and the probes are read through their typed struct (see
-  // g_AmbientParamArray): otherwise fxc reads them with a select chain over every row.
+  // float registers of the translation (fxc flushes small integers stored as floats to 0).
   const int probe_last = (int)param_num - 1;
   int probe_of_slot[3] = { probe_last, probe_last, probe_last };
   x0[1].x = 1.0;

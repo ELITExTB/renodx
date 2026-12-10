@@ -42,6 +42,7 @@ ShaderInjectData shader_injection;
 #include "./ao_full.hpp"
 #include "./ao_masks.hpp"
 #include "./bloom.hpp"
+#include "./composite.hpp"
 #include "./fog.hpp"
 #include "./gi.hpp"
 #include "./motion_blur.hpp"
@@ -582,15 +583,18 @@ void OnDestroyDeviceAoDebug(reshade::api::device* device) {
 
 // Bounce light into the game's light buffer before the background composite (gi.hpp); the
 // composite's pipeline state is restored before its own draw.
+// A/B test of the mod's copy of the background composite (Composite_0x3ED01E99, groundwork for SSR;
+// composite.hpp binds its ambient probes).
+float replace_composite = 0.f;
+
 bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
-  if (!gi::Enabled()) return true;
-  const D3D11StateBackup state_backup(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
-  gi::OnBackgroundCompositeDraw(cmd_list);
+  if (gi::Enabled()) {
+    const D3D11StateBackup state_backup(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
+    gi::OnBackgroundCompositeDraw(cmd_list);
+  }
+  composite::OnDraw(cmd_list, replace_composite != 0.f);
   return true;
 }
-
-// A/B test of the mod's copy of the background composite (Composite_0x3ED01E99, groundwork for SSR).
-float replace_composite = 0.f;
 
 renodx::mods::shader::CustomShaders custom_shaders = {
     {0x85E777EF,
@@ -678,6 +682,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .code = __0x3ED01E99,
          .on_replace = [](reshade::api::command_list*) { return replace_composite != 0.f; },
          .on_draw = &OnBackgroundCompositeDraw,
+         .on_drawn = &composite::OnDrawn,
      }},  // Background composite (GI before it); the mod's copy only for the A/B test (SSR groundwork)
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
@@ -2451,6 +2456,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
   ao_full::Use(fdw_reason, &shader_injection);
+  composite::Use(fdw_reason);
   fog::Use(fdw_reason, &shader_injection);
   gi::Use(fdw_reason, &shader_injection);
   motion_blur::Use(fdw_reason, &shader_injection);

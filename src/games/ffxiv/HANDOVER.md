@@ -647,7 +647,12 @@ Open, not changed:
   dynamically indexed cbuffer value. The same loop without the bitcast compiled to 16 slots with
   `cb2[r0.z + 14]`; masking/min on the index, a struct of float4 rows: no help. Fix: the cbuffer is
   declared with its real types (AmbientProbe struct, env_space_type uint, param_num uint), so no
-  bitcast is needed; plus int probe indices and the material index. The select chain also explains
+  bitcast is needed; plus int probe indices and the material index. Result: still 6203 slots, a
+  typed uint read of a dynamically indexed cbuffer chains just the same (float reads alone are
+  fine). Final fix: composite.hpp copies the probe part of b2 (64 x 192 bytes after the 64-byte
+  header, honoring a D3D11.1 constant offset) into a structured buffer at PS t20 before the draw;
+  the shader loops over that (loads are always dynamic), the header stays in the cbuffer.
+  The select chain also explains
   the image difference: it blends rows with float mads, so the uint envSpaceType (1, 3) is a
   denormal and flushes to 0. Lesson for asm_to_hlsl.py output in general: a dynamically indexed
   cbuffer read must not go through asuint/asint, and indices must not pass through float registers.
