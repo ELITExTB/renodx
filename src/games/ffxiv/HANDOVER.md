@@ -570,4 +570,6 @@ saturation; PsychoV (cone response) desaturates bright colors towards its peak, 
 vanilla level pink went towards white. Fix in the tone map: after PsychoV the saturation of the
 shifted color is restored (only up, never beyond it), weighted by Hue Shift strength x how far
 the game clips the color (saturate(max channel - 1)); then scaled under the peak if the strongest
-channel exceeds it. Unclipped colors keep PsychoV's look.
+channel exceeds it. Unclipped colors keep PsychoV's look. Test screenshots (Solution Nine pillars)
+showed PsychoV also turning the bright purple cores towards blue (hue ~229 deg vs 250-277 with
+None / RenoDRT), so the hue of the shifted color is restored the same way.

@@ -9,7 +9,7 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Hue Shift with PsychoV**: bright neon (Solution Nine) turned nearly white since 1.8.0. PsychoV
   desaturates bright colors towards its peak, and since the Hue Shift fix its input carries the
   vanilla saturation instead of the (too strong) HDR one. For colors the game clips, PsychoV now
-  keeps the saturation of the hue shifted color; unclipped colors keep PsychoV's own look.
+  keeps the hue and saturation of the hue shifted color; unclipped colors keep PsychoV's own look.
   RenoDRT is unchanged.
 
 ## 1.9.0
