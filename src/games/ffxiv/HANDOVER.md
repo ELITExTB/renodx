@@ -784,7 +784,10 @@ Open, not changed:
   max difference 5e-7); gi_temporal clamps the history to the current 3x3 neighborhood (mean +- 2
   sigma, wide for gi_main's noise). Not taken from that review: runtime DXBC patching instead of
   the 1580 light wrappers, splitting addon.cpp, ComputeBackup in bloom / motion blur / AO (work as
-  is); contact shadow strength squared on the sun not found in the code. AO, GI, sky occlusion and contact shadows are horizon searches
+  is); contact shadow strength squared on the sun not found in the code. Tom's test: GT-VBAO Ultra +3 fps at
+  the same spot, GI debug view much calmer. Release 1.11.0 and its tag were deleted and redone
+  with these two changes folded in (no 1.11.1); Replace Composite (Debug) moved to the Screen
+  Space Reflections section, above its Debug View. AO, GI, sky occlusion and contact shadows are horizon searches
   (every sample at a fixed distance counts, nothing to skip) or short rays of a few steps.
   Stage 2 ideas: GGX sampled rays + temporal
   and spatial denoise (SSSR), half res.

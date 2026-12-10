@@ -1583,17 +1583,6 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
-        .key = "ReplaceComposite",
-        .binding = &replace_composite,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 0.f,
-        .label = "Replace Composite (Debug)",
-        .section = "Lighting (Experimental)",
-        .tooltip = "Test switch for the upcoming screen space reflections: runs the mod's copy of the game's world\n"
-                   "composite shader instead of the game's. The image must look exactly the same on and off.",
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
         .key = "BRDFDiffuse",
         .binding = &brdf_diffuse,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
@@ -1806,6 +1795,17 @@ renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ReplaceComposite",
+        .binding = &replace_composite,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Replace Composite (Debug)",
+        .section = "Screen Space Reflections",
+        .tooltip = "Runs the mod's copy of the game's world composite shader (the one the reflections are built\n"
+                   "into) even with Screen Space Reflections off. The image must look exactly the same on and off.",
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "SSRDebug",

@@ -3,15 +3,6 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
-
-### Changed
-- **GT-VBAO faster**: the open part of each slice is integrated per run of open sectors instead of
-  sector by sector (same result, about 2 to 6 instead of 33 evaluations per slice).
-- **Global Illumination reacts faster**: the accumulated bounce light is clamped to the current
-  frame's neighborhood, so it no longer trails behind lights switching on or off and moving
-  characters.
-
 ## 1.11.0
 
 ### Added
@@ -21,8 +12,15 @@ Before a release, `## Unreleased` is renamed to the version.
   (cheap long reflections, no missed thin objects between steps). Strength, Quality (search limit
   48/96/160), Max Roughness and a Debug View. Replaces the game's own Real-time Reflections on the
   world while on (water keeps them) and skips their passes. About 1 ms at 3440x1440.
-- **Replace Composite (Debug)** (Lighting, Advanced): test switch that runs the mod's copy of the
-  game's world composite shader; the image must look exactly the same on and off.
+- **Replace Composite (Debug)** (Screen Space Reflections, Advanced): test switch that runs the
+  mod's copy of the game's world composite shader; the image must look exactly the same on and off.
+
+### Changed
+- **GT-VBAO faster**: the open part of each slice is integrated per run of open sectors instead of
+  sector by sector (same result, about 2 to 6 instead of 33 evaluations per slice).
+- **Global Illumination reacts faster**: the accumulated bounce light is clamped to the current
+  frame's neighborhood, so it no longer trails behind lights switching on or off and moving
+  characters.
 
 ## 1.10.0
 
