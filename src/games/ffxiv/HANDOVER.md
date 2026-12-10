@@ -488,9 +488,9 @@ Open, not changed:
   Checked against the .asm. Behind it the mod writes the camera reprojection for every pixel into
   its own r16g16_float texture (game buffer untouched), pushed to the tone map at t22 (unbound in
   on_drawn). Blur vector = camera * Camera + (velocity - camera) * Object; static pixels give exactly
-  0 object part. Assumption to verify in game: the object velocities in G-buffer 4 include the
-  camera's motion (TAA/AO temporal reproject with them alone, so they should): with Camera 0 a
-  standing character must stay sharp while the camera turns. ShaderInjectData grew to 68 floats.
+  0 object part. The object velocities in G-buffer 4 include the camera's motion (TAA/AO temporal
+  reproject with them alone): verified in game (Tom, Dec 2026), with Camera 0 a standing character
+  stays sharp while the camera turns, moving objects still blur. ShaderInjectData grew to 68 floats.
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
   the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no
