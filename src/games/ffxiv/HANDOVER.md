@@ -669,7 +669,15 @@ Open, not changed:
   SSRMaxRoughness (0.5), SSRDebug (only the reflection). First test (Tom): works, reflections
   visible on the neon tiles, the rainy hall and the wooden floor; about 5 to 10 fps on Medium. Bug:
   with GI on no reflections: the GI's light buffer draw unbinds the composite's PS views before
-  SSR read them; fixed by running SSR before the GI. Stage 2 ideas: GGX sampled rays + temporal
+  SSR read them; fixed by running SSR before the GI. Tom: the game has its own SSR ("Real-time
+  Reflections"; the wooden floor's fireplace reflection vanishes with it off). Traces (indoor and
+  water, option on/off): after the composite 0x9BDF8B36 (normal + roughness), 0xDA88B885,
+  0xD6B8B50C (Hi-Z trace), 5x 0x3F769FD2 / 0x1EEB542F (blur mips), 0x047B47EE (clear), 0xBE761260
+  (resolve by roughness), then 0x79367196 blends the result onto the scene target; water
+  (0x5F3C7F36, 0x5901A900, 0x9A2EEC52, 0x264796FF, 0x8DBE0BBF, 0xC2857DD3 tessellated) reads only
+  the normal buffer. With the mod's SSR run this frame the blend 0x79367196 is skipped (else double
+  reflections); the game's trace still runs (could be skipped too for performance, untested).
+  Stage 2 ideas: GGX sampled rays + temporal
   and spatial denoise (SSSR), Hi-Z tracing with the AO pyramid, half res.
   The select chain also explains
   the image difference: it blends rows with float mads, so the uint envSpaceType (1, 3) is a
