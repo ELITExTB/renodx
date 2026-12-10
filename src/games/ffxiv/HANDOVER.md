@@ -635,8 +635,18 @@ Open, not changed:
   First A/B test (Tom, rainy plaza with an aetheryte): 69 -> 36 fps with the copy; the visible
   differences in the screenshot diff were rain, the animated aetheryte and the steps it lights
   (no proof of a translation error yet). Suspected fxc flattening the ifs (the asm has real
-  if_nz branches): the translator now emits [branch] on every if. Next: retest; if still slow,
-  compare fxc's listing of the copy (/Fc) with the game's asm.
+  if_nz branches): the translator now emits [branch] on every if. Retest: still slow, and a calm
+  A/B showed walls/steps (not floors) differing. fxc's listing (/Fc, Tom) had ~12k instructions:
+  every dynamic read of g_AmbientParamArray (cb2) became a compare/mad select chain over all rows,
+  CB2 declared immediateIndexed. Test series compiled by Tom (fxc 10.1, /O3 /Gec): a plain int
+  index -> dynamic `cb2[r0.x + 14]`; an index that passed through a float register
+  (asfloat(int) ... asint) was even constant-folded to 0 (fxc treats the small int as a denormal
+  float and flushes it); a loop counter kept in a float register -> select chain. So integers in
+  the translator's float4 registers are not safe for indices: the probe loop, the probe slots and
+  the material index (ShaderTypeParameter) are rewritten by hand with int variables. The select
+  chain also explains the image difference: integer fields (envSpaceType) read through float mads
+  are denormals and flush to 0. Lesson for asm_to_hlsl.py output in general: check fxc's listing
+  of anything that indexes with a computed integer.
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
 

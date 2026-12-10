@@ -3,7 +3,8 @@
 // ambient probes (g_AmbientParamArray, up to 64, three blended per pixel) and their cubemap
 // reflections (g_SamplerReflectionArray), written as sqrt(color) * m_Misc2.x.
 // Translated from the Dec 2026 dump's disassembly with scripts/asm_to_hlsl.py (3Dmigoto breaks its
-// dynamically indexed cbuffer loop); unchanged so far. Groundwork for screen space reflections,
+// dynamically indexed cbuffer loop); the probe selection and the material index rewritten by hand
+// with int variables (see there). Otherwise unchanged so far. Groundwork for screen space reflections,
 // which will replace the cubemap reflection where they hit. Replaced only while the A/B setting
 // "Replace Composite (Debug)" is on (addon.cpp).
 
@@ -99,7 +100,7 @@ void main(
   out float4 o0 : SV_TARGET0)
 {
   float4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0, r7 = 0, r8 = 0, r9 = 0, r10 = 0, r11 = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 0, r16 = 0;
-  float4 x0[12] = (float4[12])0;
+  float4 x0[12] = (float4[12])0;  // x.y.z.w: only .x used
   o0 = 0;
   r0.xy = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
   r1.xyz = g_SamplerViewPosition_T.Sample(g_SamplerViewPosition_S_s, r0.xy).xyz;
@@ -113,11 +114,11 @@ void main(
   r7.xyzw = g_SamplerGBuffer4_T.Sample(g_SamplerGBuffer4_S_s, r0.xy).xyzw;
   r8.xyz = r5.xyz * r5.xyz;
   r7.xyz = r7.xyz * r7.xyz;
-  r0.z = r3.w * 255.0 + 0.5;
-  r0.z = asfloat((uint)(r0.z));
-  r9.xyzw = asfloat(uint4(asuint(g_ShaderTypeParameter[asuint(r0.z)].BackScatterPower), asuint(g_ShaderTypeParameter[asuint(r0.z)].SheenRate), asuint(g_ShaderTypeParameter[asuint(r0.z)].SheenTintRate), asuint(g_ShaderTypeParameter[asuint(r0.z)].SheenAperture)));
-  r0.w = asfloat(asuint(g_ShaderTypeParameter[asuint(r0.z)].UseSubSurfaceRate));
-  r0.z = asfloat(asuint(g_ShaderTypeParameter[asuint(r0.z)].FurLength));
+  const uint shader_type = (uint)(r3.w * 255.0 + 0.5);  // int variable, see the probe selection
+  r9.xyzw = float4(g_ShaderTypeParameter[shader_type].BackScatterPower, g_ShaderTypeParameter[shader_type].SheenRate,
+                   g_ShaderTypeParameter[shader_type].SheenTintRate, g_ShaderTypeParameter[shader_type].SheenAperture);
+  r0.w = g_ShaderTypeParameter[shader_type].UseSubSurfaceRate;
+  r0.z = g_ShaderTypeParameter[shader_type].FurLength;
   r3.xyz = r3.xyz + (float3)(-0.5);
   r10.x = dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, r3.xyz);
   r10.y = dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, r3.xyz);
@@ -168,16 +169,18 @@ void main(
   r8.xyz = r2.www * r8.xyz;
   r5.xyz = r5.xyz * r5.xyz + (float3)(-0.0399999991);
   r5.xyz = r0.zzz * r5.xyz + (float3)(0.0399999991);
-  r0.z = asfloat(asint(cb2[0].x) + (int)0xffffffff);
-  x0[0].x = r0.z;
+  // Probe selection, up to three probes (slot: probe index; x0[slot * 4 + 1..3]: weight, sky
+  // visibility, sky visibility scale term). Integers live in int variables here, not in the float
+  // registers of the translation: there fxc treated them as denormals and read the probe array with
+  // a select chain over all 772 rows (12k instructions, integer fields like envSpaceType read as 0).
+  const int probe_last = asint(cb2[0].x) - 1;
+  int probe_of_slot[3] = { probe_last, probe_last, probe_last };
   x0[1].x = 1.0;
   x0[3].x = r6.z;
   x0[2].x = 1.0;
-  x0[4].x = r0.z;
   x0[5].x = 1.0;
   x0[6].x = 1.0;
   x0[7].x = r6.z;
-  x0[8].x = r0.z;
   x0[10].x = 1.0;
   x0[11].x = r6.z;
   r2.w = r6.z * r6.z;
@@ -186,45 +189,28 @@ void main(
   r9.w = 1.0;
   r10.x = asfloat(0x00000000);
   r6.y = 1.0;
-  r11.xy = (float2)(asfloat(0x00000000));
-  [loop] while (true) {
-    r8.w = asfloat(-(int)(asuint(r11.x) >= 64u));
-    [branch] if (asuint(r8.w) != 0u) break;
-    r8.w = asfloat(-(int)(asuint(r11.x) >= asuint(r0.z)));
-    [branch] if (asuint(r8.w) != 0u) {
-      break;
-    }
-    r8.w = asfloat(asint(r11.x) * 12);
-    [branch] if (asuint(cb2[asint(r8.w) + 14].w) != 0u) {
-      r12.x = dot(cb2[asint(r8.w) + 10].xyzw, r1.xyzw);
-      r12.y = dot(cb2[asint(r8.w) + 11].xyzw, r1.xyzw);
-      r12.z = dot(cb2[asint(r8.w) + 12].xyzw, r1.xyzw);
+  int slot = 0;
+  [loop] for (int probe = 0; probe < 64; ++probe) {
+    [branch] if ((uint)probe >= (uint)probe_last) break;
+    const int base = probe * 12;
+    [branch] if (asuint(cb2[base + 14].w) != 0u) {
+      r12.x = dot(cb2[base + 10].xyzw, r1.xyzw);
+      r12.y = dot(cb2[base + 11].xyzw, r1.xyzw);
+      r12.z = dot(cb2[base + 12].xyzw, r1.xyzw);
       r13.xyz = asfloat(-(int3)(r12.xyz >= (float3)(0.0)));
       r13.xyz = asfloat(asuint(r13.xyz) & (uint3)(0x3f800000u));
-      r14.x = -cb2[asint(r8.w) + 13].x + cb2[asint(r8.w) + 13].w;
-      r14.yz = -cb2[asint(r8.w) + 13].yz + cb2[asint(r8.w) + 14].xy;
-      r13.xyz = r14.xyz * r13.xyz + cb2[asint(r8.w) + 13].xyz;
+      r14.x = -cb2[base + 13].x + cb2[base + 13].w;
+      r14.yz = -cb2[base + 13].yz + cb2[base + 14].xy;
+      r13.xyz = r14.xyz * r13.xyz + cb2[base + 13].xyz;
       r14.xyz = -abs(r12.xyz) + (float3)(1.0);
       r9.xyz = r13.xyz * r14.xyz;
       r9.xy = min(r9.zw, r9.xy);
       r6.x = min(r9.y, r9.x);
-      r9.x = asfloat(-(int)(0.0 >= r6.x));
-      [branch] if (asuint(r9.x) != 0u) {
-        r14.y = asfloat(asint(r11.x) + 1);
-        r14.x = r11.y;
-        r11.xy = r14.yx;
-        continue;
-      }
-      r9.x = asfloat(-(int)(asint(cb2[asint(r8.w) + 14].w) == 1));
-      [branch] if (asuint(r9.x) != 0u) {
+      [branch] if (0.0 >= r6.x) continue;
+      const int env_space_type = asint(cb2[base + 14].w);
+      [branch] if (env_space_type == 1) {
         r9.x = dot(abs(r12.xyz), abs(r12.xyz));
-        r9.z = asfloat(-(int)(r9.x >= 1.0));
-        [branch] if (asuint(r9.z) != 0u) {
-          r14.y = asfloat(asint(r11.x) + 1);
-          r14.x = r11.y;
-          r11.xy = r14.yx;
-          continue;
-        }
+        [branch] if (r9.x >= 1.0) continue;
         r9.x = sqrt(r9.x);
         r14.xyz = abs(r12.xyz) / r9.xxx;
         r15.xyz = (float3)(1.0) / r13.xyz;
@@ -232,16 +218,9 @@ void main(
         r9.x = -r9.x + 1.0;
         r6.x = saturate(r9.x / r9.z);
       } else {
-        r9.x = asfloat(-(int)(asint(cb2[asint(r8.w) + 14].w) == 3));
-        [branch] if (asuint(r9.x) != 0u) {
+        [branch] if (env_space_type == 3) {
           r9.x = dot(abs(r12.xz), abs(r12.xz));
-          r9.z = asfloat(-(int)(r9.x >= 1.0));
-          [branch] if (asuint(r9.z) != 0u) {
-            r14.y = asfloat(asint(r11.x) + 1);
-            r14.x = r11.y;
-            r11.xy = r14.yx;
-            continue;
-          }
+          [branch] if (r9.x >= 1.0) continue;
           r9.x = sqrt(r9.x);
           r11.zw = abs(r12.xz) / r9.xx;
           r12.xy = (float2)(1.0) / r13.xz;
@@ -254,37 +233,24 @@ void main(
     } else {
       r6.x = 1.0;
     }
-    r9.x = 1.0 + -cb2[asint(r8.w) + 9].z;
-    r9.x = r9.x * cb2[asint(r8.w) + 8].w;
-    r9.x = asfloat(-(int)(r9.x < 0.5));
-    r9.y = -r2.w * cb2[asint(r8.w) + 15].x + 1.0;
+    r9.x = 1.0 + -cb2[base + 9].z;
+    r9.x = r9.x * cb2[base + 8].w;
+    const bool low_sky_visibility = r9.x < 0.5;
+    r9.y = -r2.w * cb2[base + 15].x + 1.0;
     r10.z = r6.x * r9.y;
-    r10.y = cb2[asint(r8.w) + 15].x * r5.w + r6.z;
-    r9.xyz = (asuint(r9.xxx) != (uint3)0) ? r10.xyz : r6.yzx;
-    r6.x = asfloat(-(int)(0.0 >= r9.z));
-    [branch] if (asuint(r6.x) != 0u) {
-      r12.y = asfloat(asint(r11.x) + 1);
-      r12.x = r11.y;
-      r11.xy = r12.yx;
-      continue;
-    }
-    r6.x = asfloat(asint(r11.y) << (2u & 31u));
-    x0[asint(r6.x)].x = r11.x;
-    x0[asint(r6.x) + 1].x = r9.z;
-    x0[asint(r6.x) + 2].x = r9.x;
-    x0[asint(r6.x) + 3].x = r9.y;
-    r11.y = asfloat(asint(r11.y) + 1);
-    r6.x = asfloat(-(int)(asuint(r11.y) >= 3u));
-    r8.w = asfloat(-(int)(r9.z >= 1.0));
-    r6.x = asfloat(asuint(r6.x) | asuint(r8.w));
-    [branch] if (asuint(r6.x) != 0u) {
-      break;
-    }
-    r11.x = asfloat(asint(r11.x) + 1);
+    r10.y = cb2[base + 15].x * r5.w + r6.z;
+    r9.xyz = low_sky_visibility ? r10.xyz : r6.yzx;
+    [branch] if (0.0 >= r9.z) continue;
+    probe_of_slot[slot] = probe;
+    x0[slot * 4 + 1].x = r9.z;
+    x0[slot * 4 + 2].x = r9.x;
+    x0[slot * 4 + 3].x = r9.y;
+    ++slot;
+    [branch] if (slot >= 3 || r9.z >= 1.0) break;
   }
-  r0.z = x0[0].x;
-  r1.x = x0[4].x;
-  r1.y = x0[8].x;
+  const int base0 = probe_of_slot[0] * 12;
+  const int base1 = probe_of_slot[1] * 12;
+  const int base2 = probe_of_slot[2] * 12;
   r9.x = x0[1].x;
   r1.w = x0[5].x;
   r2.w = r6.z * g_BGAmbientParameter.w;
@@ -300,11 +266,9 @@ void main(
   r2.w = -r9.x + 1.0;
   r9.y = r1.w * r2.w;
   r9.z = -r1.w * r2.w + r2.w;
-  r0.z = asfloat(asint(r0.z) * 12);
-  r1.xy = asfloat(asint(r1.xy) * (int2)(12));
-  r11.x = cb2[asint(r0.z) + 15].y;
-  r11.y = cb2[asint(r1.x) + 15].y;
-  r11.z = cb2[asint(r1.y) + 15].y;
+  r11.x = cb2[base0 + 15].y;
+  r11.y = cb2[base1 + 15].y;
+  r11.z = cb2[base2 + 15].y;
   r2.w = dot(r11.xyz, r9.xyz);
   r2.w = r2.w * r6.w;
   r6.zw = g_SamplerOcclusion_T.Sample(g_SamplerOcclusion_S_s, r0.xy).xw;
@@ -316,39 +280,39 @@ void main(
   r9.yzw = g_SamplerLightDiffuse_T.Sample(g_SamplerLightDiffuse_S_s, r0.xy).xyz;
   r9.yzw = r6.www * r9.yzw;
   r11.xyz = g_SamplerLightSpecular_T.Sample(g_SamplerLightSpecular_S_s, r0.xy).xyz;
-  r0.x = cb2[asint(r0.z) + 8].x * r1.z + cb2[asint(r0.z) + 8].y;
+  r0.x = cb2[base0 + 8].x * r1.z + cb2[base0 + 8].y;
   r0.x = r0.x * abs(r0.x);
-  r0.x = max(r0.x, cb2[asint(r0.z) + 8].z);
+  r0.x = max(r0.x, cb2[base0 + 8].z);
   r0.x = min(r0.x, 1.0);
   r3.w = 1.0;
-  r12.x = saturate(dot(r3.xyzw, cb2[asint(r0.z) + 4].xyzw));
-  r12.y = saturate(dot(r3.xyzw, cb2[asint(r0.z) + 5].xyzw));
-  r12.z = saturate(dot(r3.xyzw, cb2[asint(r0.z) + 6].xyzw));
-  r12.xyz = r12.xyz * cb2[asint(r0.z) + 7].www;
+  r12.x = saturate(dot(r3.xyzw, cb2[base0 + 4].xyzw));
+  r12.y = saturate(dot(r3.xyzw, cb2[base0 + 5].xyzw));
+  r12.z = saturate(dot(r3.xyzw, cb2[base0 + 6].xyzw));
+  r12.xyz = r12.xyz * cb2[base0 + 7].www;
   r12.xyz = r0.xxx * r12.xyz;
   r13.xyz = r5.www * r12.xyz;
   r0.x = asfloat(-(int)(r9.x < 1.0));
   [branch] if (asuint(r0.x) != 0u) {
-    r0.y = cb2[asint(r1.x) + 8].x * r1.z + cb2[asint(r1.x) + 8].y;
+    r0.y = cb2[base1 + 8].x * r1.z + cb2[base1 + 8].y;
     r0.y = r0.y * abs(r0.y);
-    r0.y = max(r0.y, cb2[asint(r1.x) + 8].z);
+    r0.y = max(r0.y, cb2[base1 + 8].z);
     r0.y = min(r0.y, 1.0);
-    r14.x = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 4].xyzw));
-    r14.y = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 5].xyzw));
-    r14.z = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 6].xyzw));
-    r14.xyz = r14.xyz * cb2[asint(r1.x) + 7].www;
+    r14.x = saturate(dot(r3.xyzw, cb2[base1 + 4].xyzw));
+    r14.y = saturate(dot(r3.xyzw, cb2[base1 + 5].xyzw));
+    r14.z = saturate(dot(r3.xyzw, cb2[base1 + 6].xyzw));
+    r14.xyz = r14.xyz * cb2[base1 + 7].www;
     r14.xyz = r0.yyy * r14.xyz;
     r15.xyz = r6.xxx * r14.xyz;
     r0.y = asfloat(-(int)(r1.w < 1.0));
     [branch] if (asuint(r0.y) != 0u) {
-      r0.y = cb2[asint(r1.y) + 8].x * r1.z + cb2[asint(r1.y) + 8].y;
+      r0.y = cb2[base2 + 8].x * r1.z + cb2[base2 + 8].y;
       r0.y = r0.y * abs(r0.y);
-      r0.y = max(r0.y, cb2[asint(r1.y) + 8].z);
+      r0.y = max(r0.y, cb2[base2 + 8].z);
       r0.y = min(r0.y, 1.0);
-      r16.x = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 4].xyzw));
-      r16.y = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 5].xyzw));
-      r16.z = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 6].xyzw));
-      r16.xyz = r16.xyz * cb2[asint(r1.y) + 7].www;
+      r16.x = saturate(dot(r3.xyzw, cb2[base2 + 4].xyzw));
+      r16.y = saturate(dot(r3.xyzw, cb2[base2 + 5].xyzw));
+      r16.z = saturate(dot(r3.xyzw, cb2[base2 + 6].xyzw));
+      r16.xyz = r16.xyz * cb2[base2 + 7].www;
       r16.xyz = r0.yyy * r16.xyz;
       r16.xyz = r6.yyy * r16.xyz;
       r14.xyz = r14.xyz * r6.xxx + -r16.xyz;
@@ -370,10 +334,10 @@ void main(
   r0.w = -r0.y * r0.y + 1.0;
   r0.w = r0.w * 6.0;
   r3.w = 1.0;
-  r2.x = saturate(dot(r3.xyzw, cb2[asint(r0.z) + 4].xyzw));
-  r2.y = saturate(dot(r3.xyzw, cb2[asint(r0.z) + 5].xyzw));
-  r2.z = saturate(dot(r3.xyzw, cb2[asint(r0.z) + 6].xyzw));
-  r12.xyz = r2.xyz * cb2[asint(r0.z) + 7].www;
+  r2.x = saturate(dot(r3.xyzw, cb2[base0 + 4].xyzw));
+  r2.y = saturate(dot(r3.xyzw, cb2[base0 + 5].xyzw));
+  r2.z = saturate(dot(r3.xyzw, cb2[base0 + 6].xyzw));
+  r12.xyz = r2.xyz * cb2[base0 + 7].www;
   r13.x = saturate(dot(r3.xyzw, cb2[1].xyzw));
   r13.y = saturate(dot(r3.xyzw, cb2[2].xyzw));
   r13.z = saturate(dot(r3.xyzw, cb2[3].xyzw));
@@ -383,7 +347,7 @@ void main(
   r1.z = r1.z + 0.00100000005;
   r1.z = r6.z / r1.z;
   r1.z = min(r1.z, 0.5);
-  r2.xyz = cb2[asint(r0.z) + 7].www * r2.xyz + -r13.xyz;
+  r2.xyz = cb2[base0 + 7].www * r2.xyz + -r13.xyz;
   r2.xyz = r1.zzz * r2.xyz + r13.xyz;
   r14.x = dot(g_CameraParameter.m_InverseViewMatrix._m00_m01_m02, r3.xyz);
   r14.y = dot(g_CameraParameter.m_InverseViewMatrix._m10_m11_m12, r3.xyz);
@@ -391,12 +355,12 @@ void main(
   r1.z = dot(r14.xyz, r14.xyz);
   r1.z = rsqrt(r1.z);
   r14.xyz = r1.zzz * r14.xyz;
-  r14.w = 0.100000001 + cb2[asint(r0.z) + 9].w;
+  r14.w = 0.100000001 + cb2[base0 + 9].w;
   r15.xyzw = g_SamplerReflectionArray_T.SampleLevel(g_SamplerReflectionArray_S_s, r14.xyzw, r0.w).xyzw;
   r15.xyz = r15.xyz * r15.xyz;
   r1.z = r15.w + 9.99999975e-05;
   r15.xyz = r15.xyz / r1.zzz;
-  r15.xyz = r15.xyz * cb2[asint(r0.z) + 9].xxx + cb2[asint(r0.z) + 9].yyy;
+  r15.xyz = r15.xyz * cb2[base0 + 9].xxx + cb2[base0 + 9].yyy;
   r12.xyz = r12.xyz * r15.xyz + -r2.xyz;
   r12.xyz = r15.www * r12.xyz + r2.xyz;
   r12.xyz = r5.www * r12.xyz;
@@ -404,24 +368,24 @@ void main(
   r2.xyz = r15.www * r15.xyz + r2.xyz;
   r15.xyz = r12.xyz * (float3)(2.3561945);
   r2.xyz = -r12.xyz * (float3)(2.3561945) + r2.xyz;
-  r2.xyz = cb2[asint(r0.z) + 9].zzz * r2.xyz + r15.xyz;
+  r2.xyz = cb2[base0 + 9].zzz * r2.xyz + r15.xyz;
   [branch] if (asuint(r0.x) != 0u) {
-    r12.x = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 4].xyzw));
-    r12.y = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 5].xyzw));
-    r12.z = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 6].xyzw));
-    r15.xyz = r12.xyz * cb2[asint(r1.x) + 7].www;
+    r12.x = saturate(dot(r3.xyzw, cb2[base1 + 4].xyzw));
+    r12.y = saturate(dot(r3.xyzw, cb2[base1 + 5].xyzw));
+    r12.z = saturate(dot(r3.xyzw, cb2[base1 + 6].xyzw));
+    r15.xyz = r12.xyz * cb2[base1 + 7].www;
     r0.x = dot(r15.xyz, float3(0.298909992, 0.586610019, 0.114480004));
     r0.x = r0.x + 0.00100000005;
     r0.x = r6.z / r0.x;
     r0.x = min(r0.x, 0.5);
-    r12.xyz = cb2[asint(r1.x) + 7].www * r12.xyz + -r13.xyz;
+    r12.xyz = cb2[base1 + 7].www * r12.xyz + -r13.xyz;
     r12.xyz = r0.xxx * r12.xyz + r13.xyz;
-    r14.w = 0.100000001 + cb2[asint(r1.x) + 9].w;
+    r14.w = 0.100000001 + cb2[base1 + 9].w;
     r16.xyzw = g_SamplerReflectionArray_T.SampleLevel(g_SamplerReflectionArray_S_s, r14.xyzw, r0.w).xyzw;
     r16.xyz = r16.xyz * r16.xyz;
     r0.x = r16.w + 9.99999975e-05;
     r16.xyz = r16.xyz / r0.xxx;
-    r16.xyz = r16.xyz * cb2[asint(r1.x) + 9].xxx + cb2[asint(r1.x) + 9].yyy;
+    r16.xyz = r16.xyz * cb2[base1 + 9].xxx + cb2[base1 + 9].yyy;
     r15.xyz = r15.xyz * r16.xyz + -r12.xyz;
     r15.xyz = r16.www * r15.xyz + r12.xyz;
     r15.xyz = r6.xxx * r15.xyz;
@@ -429,25 +393,25 @@ void main(
     r12.xyz = r16.www * r16.xyz + r12.xyz;
     r16.xyz = r15.xyz * (float3)(2.3561945);
     r12.xyz = -r15.xyz * (float3)(2.3561945) + r12.xyz;
-    r12.xyz = cb2[asint(r1.x) + 9].zzz * r12.xyz + r16.xyz;
+    r12.xyz = cb2[base1 + 9].zzz * r12.xyz + r16.xyz;
     r0.x = asfloat(-(int)(r1.w < 1.0));
     [branch] if (asuint(r0.x) != 0u) {
-      r15.x = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 4].xyzw));
-      r15.y = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 5].xyzw));
-      r15.z = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 6].xyzw));
-      r3.xyz = r15.xyz * cb2[asint(r1.y) + 7].www;
+      r15.x = saturate(dot(r3.xyzw, cb2[base2 + 4].xyzw));
+      r15.y = saturate(dot(r3.xyzw, cb2[base2 + 5].xyzw));
+      r15.z = saturate(dot(r3.xyzw, cb2[base2 + 6].xyzw));
+      r3.xyz = r15.xyz * cb2[base2 + 7].www;
       r0.x = dot(r3.xyz, float3(0.298909992, 0.586610019, 0.114480004));
       r0.x = r0.x + 0.00100000005;
       r0.x = r6.z / r0.x;
       r0.x = min(r0.x, 0.5);
-      r6.xzw = cb2[asint(r1.y) + 7].www * r15.xyz + -r13.xyz;
+      r6.xzw = cb2[base2 + 7].www * r15.xyz + -r13.xyz;
       r6.xzw = r0.xxx * r6.xzw + r13.xyz;
-      r14.w = 0.100000001 + cb2[asint(r1.y) + 9].w;
+      r14.w = 0.100000001 + cb2[base2 + 9].w;
       r13.xyzw = g_SamplerReflectionArray_T.SampleLevel(g_SamplerReflectionArray_S_s, r14.xyzw, r0.w).xyzw;
       r0.xzw = r13.xyz * r13.xyz;
       r1.x = r13.w + 9.99999975e-05;
       r0.xzw = r0.xzw / r1.xxx;
-      r0.xzw = r0.xzw * cb2[asint(r1.y) + 9].xxx + cb2[asint(r1.y) + 9].yyy;
+      r0.xzw = r0.xzw * cb2[base2 + 9].xxx + cb2[base2 + 9].yyy;
       r3.xyz = r3.xyz * r0.xzw + -r6.xzw;
       r3.xyz = r13.www * r3.xyz + r6.xzw;
       r3.xyz = r6.yyy * r3.xyz;
@@ -455,7 +419,7 @@ void main(
       r0.xzw = r13.www * r0.xzw + r6.xzw;
       r6.xyz = r3.xyz * (float3)(2.3561945);
       r0.xzw = -r3.xyz * (float3)(2.3561945) + r0.xzw;
-      r0.xzw = cb2[asint(r1.y) + 9].zzz * r0.xzw + r6.xyz;
+      r0.xzw = cb2[base2 + 9].zzz * r0.xzw + r6.xyz;
       r1.xyz = -r0.xzw + r12.xyz;
       r12.xyz = r1.www * r1.xyz + r0.xzw;
     }
