@@ -77,8 +77,8 @@ struct ShaderInjectData {
   float custom_gi_strength;   // 1 = physically scaled one bounce
   float custom_gi_radius;     // meters
   float custom_gi_quality;    // 0 Low, 1 Medium, 2 High
-  float padding2;
-  float padding3;
+  float custom_fog_strength;  // fog opacity scale, 1 = vanilla (Fog_*.hlsl)
+  float custom_fog_hue;       // 0..1, fog keeps the hue of the surface behind it, 0 = vanilla
 };
 
 #ifdef __cplusplus
@@ -171,6 +171,8 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_GI_RADIUS           shader_injection.custom_gi_radius
 #define CUSTOM_GI_QUALITY          shader_injection.custom_gi_quality
 #define CUSTOM_PUPIL_SCALE         shader_injection.custom_pupil_scale
+#define CUSTOM_FOG_STRENGTH        shader_injection.custom_fog_strength
+#define CUSTOM_FOG_HUE             shader_injection.custom_fog_hue
 
 #include "../../shaders/renodx.hlsl"
 #endif

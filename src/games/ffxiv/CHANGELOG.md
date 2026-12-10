@@ -11,6 +11,12 @@ Before a release, `## Unreleased` is renamed to the version.
   own XeGTAO (same algorithm and settings, 6 directions x 3 steps) at full resolution in the mod's
   passes, like GT-VBAO Full, and unlocks the Sky Occlusion settings for Vanilla. Vanilla keeps its
   own Sky Occlusion values; GT-VBAO's Resolution keeps the old setting.
+- **Fog Strength and Fog Hue Preservation** (Effects page, idea from Rat's Endfield mod): Strength
+  scales the opacity of the game's distance and height fog. Hue Preservation lets fogged surfaces
+  keep their own hue and part of their saturation instead of the fog's tint, with the brightness
+  of the vanilla fog. Both act on the game's fullscreen fog (terrain, buildings, characters);
+  water, glass and effects fog themselves and keep the vanilla fog. At the defaults (100 / 0) the
+  game's fog pass isn't touched.
 
 ### Changed
 - **Hue Shift reworked**: bright neon (Solution Nine) turned nearly white with PsychoV since 1.8.0,

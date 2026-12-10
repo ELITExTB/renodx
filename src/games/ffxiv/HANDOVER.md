@@ -426,7 +426,27 @@ Open, not changed:
   image (scratch doubles as effects_copy when the formats match).
   Verified in game (Dec 2026): HDR10 and scRGB, Lilium's HDR analysis compiles and matches on/off
   (HDR10: 939 vs 965 nits peak, 3.05 vs 3.08 avg), UI correct, resolution change works.
-- **Fog** (idea from the Endfield mod, MIT): hue preserving fog (find the fog shader).
+- **Fog (Dec 2026, `fog.hpp`, `fog_common.hlsli`, `Fog_0x57A9C406`, `Fog_0xDB1A07BF`)**: in, waiting
+  for Tom's test in several zones. The Endfield mod's "Hue-Preserving Fog" only blends 35 % of the
+  unfogged color back in its fog shaders (fixed). FFXIV (Dec 2026 traces, weather switched with the
+  Dalamud weather plugin: frames with/without fog draw the same passes): one fullscreen fog pass
+  `0x57A9C406` (vs 0x9A5C99E7, draw(4), into the scene target) after the opaque geometry and its
+  composites, before water (0x5E653A7C), glass and VFX; t0 depth, t1 sky color (860x360 target of
+  0xBA613B73), t2 distance fog LUT, t3 volume map; b1 cFogParam, b2 cExpHeightFogParam, b3 cC2W.
+  Output: fog color (unpremultiplied) + opacity = max(LUT distance fog, height fog), so the blend
+  is scene * (1 - a) + color * a (not read from the trace; inferred from the output). Second
+  variant `0xDB1A07BF` (dump only: no sky texture/volume map, sky gets opacity 1 with a height
+  gradient of the fog color). Both hand ported from the .asm (every instruction checked).
+  The scene target is sqrt encoded, the game's fog mixes in that space.
+  Strength scales the opacity. Hue Preservation: the scene target is copied before the draw (PS
+  t20); R = OKLab(vanilla result) lightness with the surface's hue and chroma halfway between
+  fogged and clear (grey surfaces keep the fog tint), color output solved as
+  (R - scene * (1 - a)) / a so the unchanged blend writes R and the alpha channel stays vanilla.
+  Sky pixels and a < 0.001 keep the vanilla color. Replaced only while a setting differs from
+  vanilla (on_replace). Not covered: ~2100 forward shaders with g_FogParameter (water, glass,
+  VFX; inline fog, LUT g_FogWeightLutSampler). If the mismatch shows, the options are a generator
+  over those (like the light shaders) or dropping the feature (Tom decides after testing).
+  If colors look wrong with Hue Preservation, check the blend state assumption first.
 - **Skin transmission: tested and dropped (Dec 2026).** What the game already does (Dec 2026
   dump): materials carry a `ShaderTypeParameter` (structured buffer, index = G-buffer 0 .w * 255):
   LightingType, SubSurfaceProfileID, SubSurfaceWidth, BackScatterPower, UseSubSurfaceRate,

@@ -42,6 +42,7 @@ ShaderInjectData shader_injection;
 #include "./ao_full.hpp"
 #include "./ao_masks.hpp"
 #include "./bloom.hpp"
+#include "./fog.hpp"
 #include "./gi.hpp"
 #include "./irises.hpp"
 #include "./menu.hpp"
@@ -640,6 +641,24 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0xB5910EBC, {.crc32 = 0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},  // eye adaptation (1x1)
     // Global illumination: scene copy before the bloom is added, bounce light before the composite.
     {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &gi::OnBloomCompositeDraw}},
+    // Fullscreen fog (both variants): replaced only while Fog Strength / Hue Preservation differ from
+    // vanilla; Hue Preservation gets the scene before the fog at t20 (fog.hpp).
+    {0x57A9C406,
+     {
+         .crc32 = 0x57A9C406,
+         .code = __0x57A9C406,
+         .on_replace = &fog::OnReplace,
+         .on_draw = &fog::OnDraw,
+         .on_drawn = &fog::OnDrawn,
+     }},
+    {0xDB1A07BF,
+     {
+         .crc32 = 0xDB1A07BF,
+         .code = __0xDB1A07BF,
+         .on_replace = &fog::OnReplace,
+         .on_draw = &fog::OnDraw,
+         .on_drawn = &fog::OnDrawn,
+     }},
     {0x3ED01E99, {.crc32 = 0x3ED01E99, .on_draw = &OnBackgroundCompositeDraw}},
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
@@ -1296,6 +1315,29 @@ renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "FogStrength",
+        .binding = &shader_injection.custom_fog_strength,
+        .default_value = 100.f,
+        .label = "Fog Strength",
+        .section = "Fog",
+        .tooltip = "Opacity of the game's distance and height fog (100 = vanilla).\n"
+                   "Water, glass and effects fog themselves and keep the vanilla fog.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "FogHuePreservation",
+        .binding = &shader_injection.custom_fog_hue,
+        .default_value = 0.f,
+        .label = "Fog Hue Preservation",
+        .section = "Fog",
+        .tooltip = "Fogged surfaces keep their own hue and part of their saturation instead of taking the fog's tint;\n"
+                   "the brightness stays the vanilla fog's. 0 = vanilla. The sky keeps the vanilla fog.\n"
+                   "Water, glass and effects fog themselves and keep the vanilla fog.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "MotionBlur",
         .binding = &shader_injection.custom_motion_blur,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -1755,6 +1797,8 @@ void OnPresetOff() {
       {"FxBloomKnee", 0.f},
       {"FxBloomRadius", 100.f},
       {"FxVignette", 100.f},
+      {"FogStrength", 100.f},
+      {"FogHuePreservation", 0.f},
       {"FxSharpening", 0.f},
       {"ReactivePupils", 0.f},
       {"FxFilmGrain", 0.f},
@@ -2355,6 +2399,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
   ao_full::Use(fdw_reason, &shader_injection);
+  fog::Use(fdw_reason, &shader_injection);
   gi::Use(fdw_reason, &shader_injection);
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);

@@ -88,6 +88,17 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Bloom Knee *(Advanced)* | 0.00 | Soft transition around the threshold. |
 | Bloom Radius *(Advanced)* | 100 | How far the glow spreads (up to 200). |
 
+### Fog
+
+Changes the game's distance and height fog on terrain, buildings and characters. Water, glass and
+effects fog themselves and keep the vanilla fog, so strong changes can show a difference there
+(e.g. a distant lake against its shore).
+
+| Setting | Default | What it does |
+|---|---|---|
+| Fog Strength | 100 | Opacity of the fog (100 = vanilla, 0 = no fog). |
+| Fog Hue Preservation | 0 | Fogged surfaces keep their own hue and part of their saturation instead of taking the fog's tint; the brightness stays the vanilla fog's. 0 = vanilla. The sky keeps the vanilla fog. |
+
 ### Motion blur
 
 Per pixel motion blur (camera and objects) from the game's motion vectors, applied in HDR before

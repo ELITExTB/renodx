@@ -102,7 +102,7 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
     if (setting->section == "Tone Mapping" || setting->section == "Color Grading"
         || setting->section == "Display Output") {
       setting_page = 1;
-    } else if (setting->section == "Effects" || setting->section == "Bloom" || setting->section == "Motion Blur"
+    } else if (setting->section == "Effects" || setting->section == "Bloom" || setting->section == "Fog" || setting->section == "Motion Blur"
                || setting->section == "Characters") {
       setting_page = 2;
     } else if (setting->section == "Ambient Occlusion" || setting->section == "Lighting (Experimental)"
