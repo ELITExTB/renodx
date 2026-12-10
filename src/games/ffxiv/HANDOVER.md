@@ -652,6 +652,7 @@ Open, not changed:
   fine). Final fix: composite.hpp copies the probe part of b2 (64 x 192 bytes after the 64-byte
   header, honoring a D3D11.1 constant offset) into a structured buffer at PS t20 before the draw;
   the shader loops over that (loads are always dynamic), the header stays in the cbuffer.
+  fxc listing: 432 slots (game's original ~600). Verified in game (Tom): A/B identical, fps equal.
   The select chain also explains
   the image difference: it blends rows with float mads, so the uint envSpaceType (1, 3) is a
   denormal and flushes to 0. Lesson for asm_to_hlsl.py output in general: a dynamically indexed
