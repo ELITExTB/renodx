@@ -79,6 +79,10 @@ struct ShaderInjectData {
   float custom_gi_quality;    // 0 Low, 1 Medium, 2 High
   float custom_fog_strength;  // fog opacity scale, 1 = vanilla (Fog_*.hlsl)
   float custom_fog_hue;       // 0..1, fog keeps the hue of the surface behind it, 0 = vanilla
+  float custom_motion_blur_camera;  // 0..1, share of the camera's motion in the blur (motion_blur.hpp)
+  float custom_motion_blur_object;  // 0..1, share of the objects' own motion in the blur
+  float padding2;
+  float padding3;
 };
 
 #ifdef __cplusplus
@@ -157,6 +161,8 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_MOTION_BLUR         shader_injection.custom_motion_blur
 #define CUSTOM_MOTION_BLUR_SHUTTER shader_injection.custom_motion_blur_shutter
 #define CUSTOM_MOTION_BLUR_SAMPLES shader_injection.custom_motion_blur_samples
+#define CUSTOM_MOTION_BLUR_CAMERA  shader_injection.custom_motion_blur_camera
+#define CUSTOM_MOTION_BLUR_OBJECT  shader_injection.custom_motion_blur_object
 #define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
 #define CUSTOM_BLOOM_MODE          shader_injection.custom_bloom_mode
 #define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift

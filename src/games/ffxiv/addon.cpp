@@ -44,6 +44,7 @@ ShaderInjectData shader_injection;
 #include "./bloom.hpp"
 #include "./fog.hpp"
 #include "./gi.hpp"
+#include "./motion_blur.hpp"
 #include "./irises.hpp"
 #include "./menu.hpp"
 #include "./point_lights.hpp"
@@ -186,19 +187,23 @@ bool OnDebugViewsDraw(reshade::api::command_list* cmd_list) {
 
 void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
   OnDebugViewsDrawn(cmd_list);
+  // The camera velocity is written as a compute UAV next frame.
+  if (motion_blur::CameraVelocityView().handle != 0u) PushDebugView(cmd_list, 22u, {0u});
 }
 
 bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
   OnDebugViewsDraw(cmd_list);
   if (shader_injection.custom_motion_blur == 0.f) return true;
-  // Always bind both slots: without captured inputs they are cleared (the shader then skips the
-  // blur), otherwise the point lights' G-buffers could still be bound at t20/t21.
+  // Always bind all slots: without captured inputs they are cleared (the shader then skips the
+  // blur, or the camera / object split), otherwise the point lights' G-buffers could still be
+  // bound at t20/t21.
   const bool ready = motion_blur_inputs.velocity.handle != 0u && motion_blur_inputs.depth.handle != 0u;
-  reshade::api::resource_view views[2] = {ready ? motion_blur_inputs.velocity : reshade::api::resource_view{0u},
-                                          ready ? motion_blur_inputs.depth : reshade::api::resource_view{0u}};
+  reshade::api::resource_view views[3] = {ready ? motion_blur_inputs.velocity : reshade::api::resource_view{0u},
+                                          ready ? motion_blur_inputs.depth : reshade::api::resource_view{0u},
+                                          motion_blur::CameraVelocityView()};
   cmd_list->push_descriptors(
       reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
-      reshade::api::descriptor_table_update{{}, 20, 0, 2, reshade::api::descriptor_type::texture_shader_resource_view, views});
+      reshade::api::descriptor_table_update{{}, 20, 0, 3, reshade::api::descriptor_type::texture_shader_resource_view, views});
   return true;
 }
 
@@ -613,6 +618,11 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .on_draw = &OnAoTemporalDraw,
          .on_drawn = &ao_full::OnTemporalPassDrawn,
      }},  // AO temporal pass (not replaced), full res temporal behind it
+    {0x4C699FFE,
+     {
+         .crc32 = 0x4C699FFE,
+         .on_drawn = &motion_blur::OnVelocityPassDrawn,
+     }},  // Velocity buffer (not replaced), camera only velocity behind it (motion blur split)
     {0x18A005E9,
      {
          .crc32 = 0x18A005E9,
@@ -1346,6 +1356,28 @@ renodx::utils::settings::Settings settings = {
         .section = "Motion Blur",
         .tooltip = "Per pixel motion blur (camera and objects) from the game's motion vectors.\n"
                    "Applied before the UI, needs the game's ambient occlusion enabled in the graphics settings.",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "MotionBlurCamera",
+        .binding = &shader_injection.custom_motion_blur_camera,
+        .default_value = 100.f,
+        .label = "Camera Motion Blur",
+        .section = "Motion Blur",
+        .tooltip = "Blur from turning and moving the camera (screen motion blur). 0 = only moving objects blur.",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.custom_motion_blur != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "MotionBlurObject",
+        .binding = &shader_injection.custom_motion_blur_object,
+        .default_value = 100.f,
+        .label = "Object Motion Blur",
+        .section = "Motion Blur",
+        .tooltip = "Blur from the objects' own motion (characters, mounts, NPCs, animations), on top of the camera's.",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.custom_motion_blur != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
         .key = "MotionBlurShutter",
@@ -2401,6 +2433,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   ao_full::Use(fdw_reason, &shader_injection);
   fog::Use(fdw_reason, &shader_injection);
   gi::Use(fdw_reason, &shader_injection);
+  motion_blur::Use(fdw_reason, &shader_injection);
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
   pupils::Use(fdw_reason, &shader_injection);

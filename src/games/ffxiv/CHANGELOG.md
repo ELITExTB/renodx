@@ -11,6 +11,9 @@ Before a release, `## Unreleased` is renamed to the version.
   own XeGTAO (same algorithm and settings, 6 directions x 3 steps) at full resolution in the mod's
   passes, like GT-VBAO Full, and unlocks the Sky Occlusion settings for Vanilla. Vanilla keeps its
   own Sky Occlusion values; GT-VBAO's Resolution keeps the old setting.
+- **Camera / Object Motion Blur** (request from the Discord): the motion blur can now be split
+  into the camera's part (turning, moving) and the objects' own motion (characters, mounts, NPCs).
+  Camera Motion Blur 0 keeps only per object blur. Both default to 100 (as before).
 - **Fog Strength and Fog Hue Preservation** (Effects page, idea from Rat's Endfield mod): Strength
   scales the opacity of the game's distance and height fog. Hue Preservation lets fogged surfaces
   keep their own hue and part of their saturation instead of the fog's tint, with the brightness

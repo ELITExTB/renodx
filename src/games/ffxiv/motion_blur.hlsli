@@ -7,10 +7,14 @@
 // approximated by a sparse search around the pixel. Idea inspired by ReBlur (4lex4nder), no code used.
 //
 // Inputs pushed by the addon (captured at the game's AO temporal pass 0x595895C7):
-//   t20: velocity (uv offset to the previous frame), t21: hardware depth (reversed, ~1 / view depth).
+//   t20: velocity (uv offset to the previous frame), t21: hardware depth (reversed, ~1 / view depth),
+//   t22: the camera's part of the velocity (motion_blur.hpp), unbound if not written this frame.
+// Blur vector: camera * Camera Motion Blur + (velocity - camera) * Object Motion Blur.
 
 Texture2D<float4> g_ModVelocityT : register(t20);
 Texture2D<float4> g_ModDepthT : register(t21);
+Texture2D<float2> g_ModCameraVelocityT : register(t22);
+static bool g_has_camera_velocity;
 
 // Proportional to the view depth (reversed Z), only used for relative comparisons.
 float MbDepth(float2 uv, uint2 size) {
@@ -21,7 +25,12 @@ float MbDepth(float2 uv, uint2 size) {
 // Half blur vector in pixels (the blur covers x +- v), limited to max_radius.
 float2 MbVelocity(float2 uv, uint2 size, float2 to_pixels, float max_radius) {
   int2 p = clamp(int2(uv * float2(size)), 0, int2(size) - 1);
-  float2 v = g_ModVelocityT.Load(int3(p, 0)).xy * to_pixels;
+  float2 v = g_ModVelocityT.Load(int3(p, 0)).xy;
+  if (g_has_camera_velocity) {
+    float2 camera = g_ModCameraVelocityT.Load(int3(p, 0));
+    v = camera * CUSTOM_MOTION_BLUR_CAMERA + (v - camera) * CUSTOM_MOTION_BLUR_OBJECT;
+  }
+  v *= to_pixels;
   float len = length(v);
   return len > max_radius ? v * (max_radius / len) : v;
 }
@@ -51,6 +60,9 @@ float3 ApplyMotionBlur(Texture2D<float4> color, SamplerState color_sampler, floa
   g_ModVelocityT.GetDimensions(velocity_size.x, velocity_size.y);
   g_ModDepthT.GetDimensions(depth_size.x, depth_size.y);
   if (velocity_size.x == 0u || depth_size.x == 0u) return center;  // not captured (yet)
+  uint2 camera_size;
+  g_ModCameraVelocityT.GetDimensions(camera_size.x, camera_size.y);
+  g_has_camera_velocity = all(camera_size == velocity_size);
 
   // Shutter: exposure time / frame time = how many frames of motion the blur covers.
   float frame_seconds = max(CUSTOM_FRAME_TIME_MS, 1.f) * 0.001f;

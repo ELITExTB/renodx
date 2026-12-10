@@ -57,7 +57,7 @@ State: release 1.9.0 (tag `ffxiv-v1.9.0`, created by hand).
 
 ### Settings and injection
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
-  callbacks. `shared.h`: `ShaderInjectData` (64 floats) and the `CUSTOM_*` macros.
+  callbacks. `shared.h`: `ShaderInjectData` (68 floats) and the `CUSTOM_*` macros.
 
 ### Tone mapping and grading
 - `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV / RenoDRT), color grading, film grain,
@@ -479,6 +479,18 @@ Open, not changed:
   all four channels (alpha ignored, whole particle quads visible), and input masks narrower than
   float4 (TEXCOORD1 .xy) came out as float4. Compare every instruction against the .asm before
   trusting a decompiled game shader.
+- **Camera / object motion blur split (Dec 2026, Red's request, `motion_blur.hpp`,
+  `motion_blur_camera.cs_5_0.hlsl`)**: the game's velocity buffer comes from compute `0x4C699FFE`
+  (full res, b0 g_CameraParameter, b1 g_ScreenParameter, b2 g_VelocityParameter, t0 depth, t1
+  G-buffer 4, u0 velocity): G-buffer 4 .xy is the object velocity of moving objects (|x| >= 65504
+  and y == 0 marks "none"); those pixels and the sky get the camera reprojection
+  (m_ProjToProjPrevMatrix c48-51, + m_JitterVelocity c58, * (0.5, -0.5), * dynamic res scale).
+  Checked against the .asm. Behind it the mod writes the camera reprojection for every pixel into
+  its own r16g16_float texture (game buffer untouched), pushed to the tone map at t22 (unbound in
+  on_drawn). Blur vector = camera * Camera + (velocity - camera) * Object; static pixels give exactly
+  0 object part. Assumption to verify in game: the object velocities in G-buffer 4 include the
+  camera's motion (TAA/AO temporal reproject with them alone, so they should): with Camera 0 a
+  standing character must stay sharp while the camera turns. ShaderInjectData grew to 68 floats.
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
   the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no

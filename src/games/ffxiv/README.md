@@ -107,6 +107,8 @@ the UI. Needs the game's ambient occlusion turned on.
 | Setting | Default | What it does |
 |---|---|---|
 | Motion Blur | Off | On / off. |
+| Camera Motion Blur | 100 | Blur from turning and moving the camera (screen motion blur). 0 = only moving objects blur. |
+| Object Motion Blur | 100 | Blur from the objects' own motion (characters, mounts, NPCs), on top of the camera's. |
 | Shutter Speed *(Advanced)* | 1/60 s | Exposure time; lower = longer streaks. Independent of the frame rate. |
 | Quality *(Advanced)* | Medium | Samples per pixel: Low 8, Medium 12, High 16, Ultra 24. |
 
