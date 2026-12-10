@@ -73,7 +73,7 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 |---|---|---|
 | Vignette | 100 | Strength of the game's vignette, if it is on in the game options. |
 | Sharpening | 0 | AMD FidelityFX RCAS after the upscaler (DLSS / FSR), before the film grain and the UI. 0 = off. Don't combine it with the upscaler's own sharpening (e.g. OptiScaler). |
-| Film Grain | 0 | RenoDX perceptual film grain (0–200), on the game image only (UI stays clean), after DLSS / FSR and after ReShade Before UI's effects. |
+| Film Grain | 0 | RenoDX perceptual film grain (0–100), on the game image only (UI stays clean), after DLSS / FSR and after ReShade Before UI's effects. |
 | Remove Cutscene Letterbox | Off | Removes the black bars at the sides of cutscenes on displays wider than 16:9, without Dalamud (works right after game patches). The shots are framed for 16:9, so the sides can show unfinished scenery. |
 | ReShade Before UI | Off | Runs your ReShade effects on the game image before the UI is drawn (after DLSS, works with the game's vignette on or off). Loading screens fall back to the end of the frame. |
 
@@ -147,7 +147,7 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 | Setting | Default | What it does |
 |---|---|---|
 | Global Illumination | Off | Adds the bounce light to the game's light buffer, so every surface gets it in its own color. |
-| Strength | 200 | Brightness of the bounce light, up to 1000. 100 = physically scaled, which is subtle (the game's ambient light is strong and most surfaces are dark). |
+| Strength | 200 | Brightness of the bounce light, up to 500. 100 = physically scaled, which is subtle (the game's ambient light is strong and most surfaces are dark). |
 | Radius | 4.0 m | How far light bounces. Larger costs more and gets noisier. |
 | Quality | Medium | Directions and steps per pixel and frame (Low 1 x 6, Medium 1 x 10, High 2 x 12); the directions change every frame and are averaged over time. |
 | Debug View | Off | Shows only the bounce light on screen, 4x brightened (black = none). In the image it is multiplied by the surface color. |

@@ -12,6 +12,8 @@ Before a release, `## Unreleased` is renamed to the version.
   FFXIV mod does) instead of the hard vanilla clip: neon gets most of the vanilla pink, light cores
   keep a hue instead of going white or blue, skin and blonde hair shift only slightly towards
   yellow. Saturation and brightness stay with the tone mapper, the same for PsychoV and RenoDRT.
+- **Slider ranges**: Film Grain now goes up to 100 (was 200), GI Strength up to 500 (was 1000),
+  the higher values were leftovers from testing.
 
 ## 1.9.0
 
