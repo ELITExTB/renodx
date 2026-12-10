@@ -804,6 +804,12 @@ Open, not changed:
 - **Per feature GPU cost** in the menu: D3D11 timestamp queries (disjoint query per frame, read a
   few frames later, no stall) around the mod's passes for AO, Sky Occlusion, GI, SSR, bloom and
   motion blur; shown as ms, averaged. Replaces fps comparisons with screenshots on/off.
+- **Watch list from the reviews** (do only once Tom sees the problem in game):
+  - SSR grazing stretch (ssr_sample.hlsli, 5 taps) has no depth weights: possible bleeding of
+    long streaks across object edges (Melchior and Balthasar).
+  - gi_temporal validates the history by view distance only: add a normal check (packed normal in
+    the gi_prepass geometry) so two surfaces at the same depth (wall / floor in a corner) don't
+    share history; the 3x3 clamp already limits it (Balthasar).
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
 
 ## Hue Shift and PsychoV (Dec 2026)
