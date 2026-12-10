@@ -573,3 +573,14 @@ the game clips the color (saturate(max channel - 1)); then scaled under the peak
 channel exceeds it. Unclipped colors keep PsychoV's look. Test screenshots (Solution Nine pillars)
 showed PsychoV also turning the bright purple cores towards blue (hue ~229 deg vs 250-277 with
 None / RenoDRT), so the hue of the shifted color is restored the same way.
+
+Hue Shift v3 (same day, after HDR screenshot measurements, 16 bit PQ PNGs decoded to nits): the
+saturation restore above only covered partly clipped colors; pillar cores that vanilla clips to
+plain white got no hue at all and PsychoV turned them blue (266-272 deg vs 290 with RenoDRT). The
+original RenoDX FFXIV mod (Ersh) corrects only the hue after DICE towards Uncharted 2 per channel
+of the untonemapped color. Adopted: hue_reference = renodx::tonemap::uncharted2::BT709(hdr) before
+the tone mapper, renodx::color::correct::Hue(mapped, reference, CUSTOM_HUE_SHIFT) after it, for
+every tone mapper; the clip based pre tone map shift and the PsychoV restore are gone. Measured on
+the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (clip 327), hair
+55 -> 68 (clip 108), face 51 -> 64 (clip 106).
+

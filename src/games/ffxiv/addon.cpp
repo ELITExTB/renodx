@@ -1153,9 +1153,9 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Hue Shift",
         .section = "Color Grading",
-        .tooltip = "Hue and saturation of bright colors. 0 = the light's own color, 100 = the vanilla look\n"
-                   "(the game clips every color channel, e.g. purple neon turns pink, bright blonde\n"
-                   "goes pale). Brightness stays HDR either way.",
+        .tooltip = "Hue of bright colors. The game clips every color channel, which shifts their hue\n"
+                   "(purple neon turns pink). 100 = a softer version of that shift, 0 = the light's own hue.\n"
+                   "Only the hue changes: saturation and brightness stay HDR.",
         .max = 100.f,
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.01f; },

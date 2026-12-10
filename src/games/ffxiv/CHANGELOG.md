@@ -5,12 +5,13 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
-### Fixed
-- **Hue Shift with PsychoV**: bright neon (Solution Nine) turned nearly white since 1.8.0. PsychoV
-  desaturates bright colors towards its peak, and since the Hue Shift fix its input carries the
-  vanilla saturation instead of the (too strong) HDR one. For colors the game clips, PsychoV now
-  keeps the hue and saturation of the hue shifted color; unclipped colors keep PsychoV's own look.
-  RenoDRT is unchanged.
+### Changed
+- **Hue Shift reworked**: bright neon (Solution Nine) turned nearly white with PsychoV since 1.8.0,
+  and the cores of bright lights had no vanilla hue to follow. Hue Shift now changes only the hue,
+  after the tone mapper, towards a soft per channel curve (Uncharted 2, as the original RenoDX
+  FFXIV mod does) instead of the hard vanilla clip: neon gets most of the vanilla pink, light cores
+  keep a hue instead of going white or blue, skin and blonde hair shift only slightly towards
+  yellow. Saturation and brightness stay with the tone mapper, the same for PsychoV and RenoDRT.
 
 ## 1.9.0
 

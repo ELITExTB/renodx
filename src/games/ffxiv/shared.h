@@ -53,7 +53,7 @@ struct ShaderInjectData {
   float custom_motion_blur_shutter;  // shutter speed, 1/x seconds
   float custom_motion_blur_samples;
   float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid (bloom.hpp)
-  float custom_hue_shift;   // 0 = hue of the HDR signal, 1 = hue of the vanilla per channel clip
+  float custom_hue_shift;   // 0 = hue of the tone mapped signal, 1 = hue of a soft per channel curve (vanilla like)
   float custom_sky_occlusion;        // 0..1, large scale AO from the height map (sky_occlusion.hpp)
   float custom_sky_occlusion_range;  // meters
   float custom_sky_occlusion_quality;  // 0 = 4 directions per frame, 1 = 8
@@ -114,8 +114,8 @@ cbuffer shader_injection : register(b13) {
 #define RENODX_RENO_DRT_TONE_MAP_METHOD      shader_injection.reno_drt_tone_map_method
 #define RENODX_RENO_DRT_WHITE_CLIP           shader_injection.reno_drt_white_clip
 #define RENODX_RENO_DRT_SCALING_METHOD       shader_injection.reno_drt_scaling_method
-// RenoDRT's own hue shift stays off: the Hue Shift slider (CUSTOM_HUE_SHIFT) does the vanilla
-// per channel clip look for every tone mapper, before tone mapping.
+// RenoDRT's own hue shift stays off: the Hue Shift slider (CUSTOM_HUE_SHIFT) shifts the hue towards
+// a soft per channel curve for every tone mapper, after tone mapping.
 #define RENODX_TONE_MAP_HUE_SHIFT            0.f
 #define RENODX_TONE_MAP_PER_CHANNEL          0.f  // per channel is a scaling method (RENO_DRT_SCALING_METHOD)
 

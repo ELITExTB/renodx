@@ -45,7 +45,7 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 | Scaling *(Advanced, RenoDRT)* | Luminance | *Luminance* scales colors consistently, *Per Channel* saturates and blows out sooner, *Max Channel* scales by the brightest channel. |
 | Working Color Space *(Advanced, RenoDRT)* | BT709 | Color space RenoDRT tone maps in (BT709, BT2020, AP1). |
 | Hue Processor *(Advanced, RenoDRT)* | OKLab | Color model for hue correction, saturation and blowout (OKLab, ICtCp, darkTable UCS). |
-| Hue Correction *(Advanced, RenoDRT)* | 100 | How much RenoDRT keeps the hue of its input (after Hue Shift). |
+| Hue Correction *(Advanced, RenoDRT)* | 100 | How much RenoDRT keeps the hue of its input (Hue Shift comes after it). |
 | White Clip *(Advanced, RenoDRT)* | 100 | Scene brightness (relative to game white) that reaches peak brightness. |
 | Clamp Color Space / Clamp Peak *(Advanced, RenoDRT)* | None / BT709 | Removes colors outside a color space / limits each channel to peak brightness after RenoDRT. |
 
@@ -65,7 +65,7 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Flare *(RenoDRT)* | 0 | Flare/glare compensation, deepens the darkest shadows. |
 | LUT Strength *(Advanced)* | 100 | Strength of the game's color grading LUT and color filters. |
 | Black Floor Offset *(Advanced)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
-| Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright colors shift hue and saturation (purple neon turns pink, bright blonde goes pale). 100 keeps that vanilla look, 0 keeps the light's own color. Brightness stays HDR either way. |
+| Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |
 
 ### Effects
 
