@@ -27,6 +27,9 @@ State: release 1.10.0 (tag `ffxiv-v1.10.0`, created by hand).
   commits, the tag must point at the release commit: the release form's target list only shows
   the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
   deleting remote branches from the agent session is blocked like tag pushes).
+  If no "Release FFXIV" run starts within a few minutes of publishing (happened once, 1.10.0: no
+  run, no asset), the tag event was lost: delete the release and the tag on GitHub and create the
+  release again; a manual "Run workflow" only makes a test build without a release asset.
 - **Licenses:** everything must stay MIT compatible. Ideas from other projects are reimplemented
   and credited (credits in `addon.cpp`). No code from GPL/AGPL (Skyrim Community Shaders,
   Gaolbreak) or non-commercial (ReBlur) projects; reading their docs for concepts is fine.
