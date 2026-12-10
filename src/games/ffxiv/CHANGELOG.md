@@ -3,15 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.11.0
 
 ### Added
 - **Screen Space Reflections** (Lighting, experimental, off by default): glossy floors, wet stone
-  and metal reflect what is on screen instead of the game's environment map, blurred by roughness.
-  Rays skip empty screen areas through a Hi-Z depth pyramid (cheaper long reflections, no missed
-  thin objects between steps). Strength, Quality (search limit 48/96/160), Max Roughness and a
-  Debug View. Replaces the game's own
-  Real-time Reflections on the world while on (water keeps them), and skips their passes.
+  and metal reflect what is on screen instead of the game's environment map, blurred by roughness
+  and stretched at grazing angles. Rays skip empty screen areas through a Hi-Z depth pyramid
+  (cheap long reflections, no missed thin objects between steps). Strength, Quality (search limit
+  48/96/160), Max Roughness and a Debug View. Replaces the game's own Real-time Reflections on the
+  world while on (water keeps them) and skips their passes. About 1 ms at 3440x1440.
 - **Replace Composite (Debug)** (Lighting, Advanced): test switch that runs the mod's copy of the
   game's world composite shader; the image must look exactly the same on and off.
 

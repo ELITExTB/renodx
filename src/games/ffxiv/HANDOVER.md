@@ -3,7 +3,7 @@
 Technical state of the `ffxiv-modernize` branch (fork `ELITExTB/renodx`) for whoever picks the work
 up next, human or AI. Read this, `CHANGELOG.md` and the repo's `AGENTS.md` files first.
 
-State: release 1.10.0 (tag `ffxiv-v1.10.0`, created by hand).
+State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 
 ## Workflow
 
