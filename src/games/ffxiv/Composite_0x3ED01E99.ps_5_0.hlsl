@@ -189,13 +189,13 @@ void main(
   r11.xy = (float2)(asfloat(0x00000000));
   [loop] while (true) {
     r8.w = asfloat(-(int)(asuint(r11.x) >= 64u));
-    if (asuint(r8.w) != 0u) break;
+    [branch] if (asuint(r8.w) != 0u) break;
     r8.w = asfloat(-(int)(asuint(r11.x) >= asuint(r0.z)));
-    if (asuint(r8.w) != 0u) {
+    [branch] if (asuint(r8.w) != 0u) {
       break;
     }
     r8.w = asfloat(asint(r11.x) * 12);
-    if (asuint(cb2[asint(r8.w) + 14].w) != 0u) {
+    [branch] if (asuint(cb2[asint(r8.w) + 14].w) != 0u) {
       r12.x = dot(cb2[asint(r8.w) + 10].xyzw, r1.xyzw);
       r12.y = dot(cb2[asint(r8.w) + 11].xyzw, r1.xyzw);
       r12.z = dot(cb2[asint(r8.w) + 12].xyzw, r1.xyzw);
@@ -209,17 +209,17 @@ void main(
       r9.xy = min(r9.zw, r9.xy);
       r6.x = min(r9.y, r9.x);
       r9.x = asfloat(-(int)(0.0 >= r6.x));
-      if (asuint(r9.x) != 0u) {
+      [branch] if (asuint(r9.x) != 0u) {
         r14.y = asfloat(asint(r11.x) + 1);
         r14.x = r11.y;
         r11.xy = r14.yx;
         continue;
       }
       r9.x = asfloat(-(int)(asint(cb2[asint(r8.w) + 14].w) == 1));
-      if (asuint(r9.x) != 0u) {
+      [branch] if (asuint(r9.x) != 0u) {
         r9.x = dot(abs(r12.xyz), abs(r12.xyz));
         r9.z = asfloat(-(int)(r9.x >= 1.0));
-        if (asuint(r9.z) != 0u) {
+        [branch] if (asuint(r9.z) != 0u) {
           r14.y = asfloat(asint(r11.x) + 1);
           r14.x = r11.y;
           r11.xy = r14.yx;
@@ -233,10 +233,10 @@ void main(
         r6.x = saturate(r9.x / r9.z);
       } else {
         r9.x = asfloat(-(int)(asint(cb2[asint(r8.w) + 14].w) == 3));
-        if (asuint(r9.x) != 0u) {
+        [branch] if (asuint(r9.x) != 0u) {
           r9.x = dot(abs(r12.xz), abs(r12.xz));
           r9.z = asfloat(-(int)(r9.x >= 1.0));
-          if (asuint(r9.z) != 0u) {
+          [branch] if (asuint(r9.z) != 0u) {
             r14.y = asfloat(asint(r11.x) + 1);
             r14.x = r11.y;
             r11.xy = r14.yx;
@@ -262,7 +262,7 @@ void main(
     r10.y = cb2[asint(r8.w) + 15].x * r5.w + r6.z;
     r9.xyz = (asuint(r9.xxx) != (uint3)0) ? r10.xyz : r6.yzx;
     r6.x = asfloat(-(int)(0.0 >= r9.z));
-    if (asuint(r6.x) != 0u) {
+    [branch] if (asuint(r6.x) != 0u) {
       r12.y = asfloat(asint(r11.x) + 1);
       r12.x = r11.y;
       r11.xy = r12.yx;
@@ -277,7 +277,7 @@ void main(
     r6.x = asfloat(-(int)(asuint(r11.y) >= 3u));
     r8.w = asfloat(-(int)(r9.z >= 1.0));
     r6.x = asfloat(asuint(r6.x) | asuint(r8.w));
-    if (asuint(r6.x) != 0u) {
+    [branch] if (asuint(r6.x) != 0u) {
       break;
     }
     r11.x = asfloat(asint(r11.x) + 1);
@@ -328,7 +328,7 @@ void main(
   r12.xyz = r0.xxx * r12.xyz;
   r13.xyz = r5.www * r12.xyz;
   r0.x = asfloat(-(int)(r9.x < 1.0));
-  if (asuint(r0.x) != 0u) {
+  [branch] if (asuint(r0.x) != 0u) {
     r0.y = cb2[asint(r1.x) + 8].x * r1.z + cb2[asint(r1.x) + 8].y;
     r0.y = r0.y * abs(r0.y);
     r0.y = max(r0.y, cb2[asint(r1.x) + 8].z);
@@ -340,7 +340,7 @@ void main(
     r14.xyz = r0.yyy * r14.xyz;
     r15.xyz = r6.xxx * r14.xyz;
     r0.y = asfloat(-(int)(r1.w < 1.0));
-    if (asuint(r0.y) != 0u) {
+    [branch] if (asuint(r0.y) != 0u) {
       r0.y = cb2[asint(r1.y) + 8].x * r1.z + cb2[asint(r1.y) + 8].y;
       r0.y = r0.y * abs(r0.y);
       r0.y = max(r0.y, cb2[asint(r1.y) + 8].z);
@@ -405,7 +405,7 @@ void main(
   r15.xyz = r12.xyz * (float3)(2.3561945);
   r2.xyz = -r12.xyz * (float3)(2.3561945) + r2.xyz;
   r2.xyz = cb2[asint(r0.z) + 9].zzz * r2.xyz + r15.xyz;
-  if (asuint(r0.x) != 0u) {
+  [branch] if (asuint(r0.x) != 0u) {
     r12.x = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 4].xyzw));
     r12.y = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 5].xyzw));
     r12.z = saturate(dot(r3.xyzw, cb2[asint(r1.x) + 6].xyzw));
@@ -431,7 +431,7 @@ void main(
     r12.xyz = -r15.xyz * (float3)(2.3561945) + r12.xyz;
     r12.xyz = cb2[asint(r1.x) + 9].zzz * r12.xyz + r16.xyz;
     r0.x = asfloat(-(int)(r1.w < 1.0));
-    if (asuint(r0.x) != 0u) {
+    [branch] if (asuint(r0.x) != 0u) {
       r15.x = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 4].xyzw));
       r15.y = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 5].xyzw));
       r15.z = saturate(dot(r3.xyzw, cb2[asint(r1.y) + 6].xyzw));

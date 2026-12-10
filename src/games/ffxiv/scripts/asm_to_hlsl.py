@@ -574,7 +574,9 @@ class Translator:
       return
     if base_name in ("if_nz", "if_z"):
       op = "!=" if base_name == "if_nz" else "=="
-      self.Emit(f"if ({self.Read(operands[0], operands[0].swizzle[0], 'u')} {op} 0u) {{")
+      # [branch]: the disassembly's if_nz/if_z is a real branch; without the attribute fxc may flatten
+      # it and run both sides (the background composite got about twice as slow that way).
+      self.Emit(f"[branch] if ({self.Read(operands[0], operands[0].swizzle[0], 'u')} {op} 0u) {{")
       self.indent += "  "
       return
     if base_name == "else":

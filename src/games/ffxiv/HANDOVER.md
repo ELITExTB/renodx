@@ -632,6 +632,11 @@ Open, not changed:
   `imul` low result; 3Dmigoto mangles its dynamically indexed g_AmbientParamArray loop), two
   6 decimal literals restored from the 3Dmigoto text (2.3561945, 0.333333343). Replaced only with
   the A/B switch "Replace Composite (Debug)" until SSR drives it; must look identical.
+  First A/B test (Tom, rainy plaza with an aetheryte): 69 -> 36 fps with the copy; the visible
+  differences in the screenshot diff were rain, the animated aetheryte and the steps it lights
+  (no proof of a translation error yet). Suspected fxc flattening the ifs (the asm has real
+  if_nz branches): the translator now emits [branch] on every if. Next: retest; if still slow,
+  compare fxc's listing of the copy (/Fc) with the game's asm.
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
 
