@@ -796,6 +796,14 @@ Open, not changed:
   denormal and flushes to 0. Lesson for asm_to_hlsl.py output in general: a dynamically indexed
   cbuffer read must not go through asuint/asint, and indices must not pass through float registers.
 - **Menu tabs** like the Endfield mod, once more features land.
+- **Patch check** (idea from Lightwarden's PatchWatch, own implementation; their plugin is AGPL,
+  the rest All Rights Reserved: no code): at startup / first frames record which hooked shader
+  hashes were seen (composite 0x3ED01E99, sun lights, AO, fog, bloom, SSR chain, ...); after a
+  game patch show in the menu (and log) which features found no shader and are inactive, instead
+  of silently falling back to vanilla.
+- **Per feature GPU cost** in the menu: D3D11 timestamp queries (disjoint query per frame, read a
+  few frames later, no stall) around the mod's passes for AO, Sky Occlusion, GI, SSR, bloom and
+  motion blur; shown as ms, averaged. Replaces fps comparisons with screenshots on/off.
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
 
 ## Hue Shift and PsychoV (Dec 2026)
