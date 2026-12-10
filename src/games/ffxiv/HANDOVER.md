@@ -426,8 +426,8 @@ Open, not changed:
   image (scratch doubles as effects_copy when the formats match).
   Verified in game (Dec 2026): HDR10 and scRGB, Lilium's HDR analysis compiles and matches on/off
   (HDR10: 939 vs 965 nits peak, 3.05 vs 3.08 avg), UI correct, resolution change works.
-- **Fog (Dec 2026, `fog.hpp`, `fog_common.hlsli`, `Fog_0x57A9C406`, `Fog_0xDB1A07BF`)**: in, waiting
-  for Tom's test in several zones. The Endfield mod's "Hue-Preserving Fog" only blends 35 % of the
+- **Fog (Dec 2026, `fog.hpp`, `fog_common.hlsli`, `Fog_0x57A9C406`, `Fog_0xDB1A07BF`)**: in, first
+  test fine (strength, hue 15 %); more zones to test. The Endfield mod's "Hue-Preserving Fog" only blends 35 % of the
   unfogged color back in its fog shaders (fixed). FFXIV (Dec 2026 traces, weather switched with the
   Dalamud weather plugin: frames with/without fog draw the same passes): one fullscreen fog pass
   `0x57A9C406` (vs 0x9A5C99E7, draw(4), into the scene target) after the opaque geometry and its
@@ -439,8 +439,10 @@ Open, not changed:
   gradient of the fog color). Both hand ported from the .asm (every instruction checked).
   The scene target is sqrt encoded, the game's fog mixes in that space.
   Strength scales the opacity. Hue Preservation: the scene target is copied before the draw (PS
-  t20); R = OKLab(vanilla result) lightness with the surface's hue and chroma halfway between
-  fogged and clear (grey surfaces keep the fog tint), color output solved as
+  t20); R = OKLab(vanilla result) lightness with the surface's hue (fully at 100 %) and chroma at
+  most 20 % back towards the clear surface (first version: 50 %, Tom's test: pink flowers turned
+  "radioactive" at 100 %, 15 % looked good; clear chroma at the fog's lightness reads as neon),
+  result clamped to BT.709 >= 0, grey surfaces keep the fog tint; color output solved as
   (R - scene * (1 - a)) / a so the unchanged blend writes R and the alpha channel stays vanilla.
   Sky pixels and a < 0.001 keep the vanilla color. Replaced only while a setting differs from
   vanilla (on_replace). Not covered: ~2100 forward shaders with g_FogParameter (water, glass,

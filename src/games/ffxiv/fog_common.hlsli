@@ -9,7 +9,7 @@
 //
 // Fog Strength scales the opacity. Fog Hue Preservation needs the scene behind the fog: the addon
 // copies the scene target before the draw (fog.hpp, t20). The wanted result R is built in OKLab
-// from the vanilla result (lightness) and the surface behind it (hue, part of the saturation), and
+// from the vanilla result (lightness) and the surface behind it (hue, up to 20 % of the saturation), and
 // the color output is solved so that the unchanged blend gives exactly R:
 //   color' = (R - scene * (1 - a)) / a.
 // The opacity (and with it the alpha channel the blend writes) stays the vanilla one, times the
@@ -35,16 +35,19 @@ float4 ApplyFogSettings(float3 color, float alpha, float4 position, bool sky) {
   const float3 vanilla_lab = renodx::color::oklab::from::BT709(FogDecode(vanilla));
   const float3 scene_lab = renodx::color::oklab::from::BT709(FogDecode(scene));
 
-  // Hue of the surface, saturation halfway between the fogged and the clear one (the fog still
-  // pales it); grey surfaces (no hue of their own) keep the fog's tint.
+  // Hue of the surface (all of it at 100 %), saturation only up to 20 % of the way back to the
+  // clear surface: the fog's lightness stays, and the clear chroma at that lightness reads as neon
+  // (Tom's test: half the chroma back at 100 % turned pink flowers "radioactive"). Grey surfaces
+  // (no hue of their own) keep the fog's tint.
   const float vanilla_chroma = length(vanilla_lab.yz);
   const float scene_chroma = length(scene_lab.yz);
-  const float target_chroma = lerp(vanilla_chroma, scene_chroma, 0.5f);
+  const float target_chroma = lerp(vanilla_chroma, scene_chroma, 0.2f * CUSTOM_FOG_HUE);
   const float hue_weight = saturate(scene_chroma / 0.02f);
   const float2 scene_ab = scene_lab.yz * (target_chroma / max(scene_chroma, 1e-6f));
   const float2 ab = lerp(vanilla_lab.yz, scene_ab, CUSTOM_FOG_HUE * hue_weight);
 
-  const float3 result = FogEncode(renodx::color::bt709::from::OkLab(float3(vanilla_lab.x, ab)));
+  // Kept inside BT.709 (no negative channels from the chroma at the fog's lightness).
+  const float3 result = FogEncode(max(renodx::color::bt709::from::OkLab(float3(vanilla_lab.x, ab)), 0.f));
   return float4((result - scene * (1.f - alpha)) / alpha, alpha);
 }
 
