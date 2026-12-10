@@ -3,6 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Changed
+- **GT-VBAO faster**: the open part of each slice is integrated per run of open sectors instead of
+  sector by sector (same result, about 2 to 6 instead of 33 evaluations per slice).
+- **Global Illumination reacts faster**: the accumulated bounce light is clamped to the current
+  frame's neighborhood, so it no longer trails behind lights switching on or off and moving
+  characters.
+
 ## 1.11.0
 
 ### Added

@@ -170,13 +170,19 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
       }
     }
 
+    // Open sectors summed per run of consecutive open bits: the per sector differences of the
+    // integral telescope, so each run needs only its two ends (was 33 evaluations per slice;
+    // none when fully occluded, 2 when fully open).
     float open = 0.f;
-    float previous = SliceIntegral(n - AO_PI_HALF, n, cos_n_s, sin_n_s);
+    uint open_bits = ~occluded;
     [loop]
-    for (uint k = 0u; k < 32u; ++k) {
-      float current = SliceIntegral(n - AO_PI_HALF + AO_PI * float(k + 1u) / 32.f, n, cos_n_s, sin_n_s);
-      if ((occluded & (1u << k)) == 0u) open += current - previous;
-      previous = current;
+    while (open_bits != 0u) {
+      const uint first = firstbitlow(open_bits);
+      const uint closed_after = occluded & (0xFFFFFFFFu << first);
+      const uint last = closed_after != 0u ? firstbitlow(closed_after) : 32u;
+      open += SliceIntegral(n - AO_PI_HALF + AO_PI * float(last) / 32.f, n, cos_n_s, sin_n_s)
+              - SliceIntegral(n - AO_PI_HALF + AO_PI * float(first) / 32.f, n, cos_n_s, sin_n_s);
+      open_bits = (last >= 32u) ? 0u : (open_bits & (0xFFFFFFFFu << last));
     }
 
     visibility += lerp(projected_length, 1.f, 0.05f) * open;

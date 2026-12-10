@@ -778,7 +778,13 @@ Open, not changed:
   coverage (all sizes 1..199 and up to 3840), the bind order, lifetime and resize handling.
   Tom's test of the fixes (log clean, High, 3440x1440): house 82 -> 76 fps (~1.0 ms), Solution
   Nine 80 -> 73 (~1.2 ms); reflections complete and stable.
-  Hi-Z for the other effects: no. AO, GI, sky occlusion and contact shadows are horizon searches
+  Hi-Z for the other effects: no.
+  After 1.11.0 (Melchior's overall review, 9.0 / 10; v1.4 got 8.5): GT-VBAO's slice integral per
+  run of open sectors (firstbitlow; telescoping, float32 check against the old loop over 20k masks:
+  max difference 5e-7); gi_temporal clamps the history to the current 3x3 neighborhood (mean +- 2
+  sigma, wide for gi_main's noise). Not taken from that review: runtime DXBC patching instead of
+  the 1580 light wrappers, splitting addon.cpp, ComputeBackup in bloom / motion blur / AO (work as
+  is); contact shadow strength squared on the sun not found in the code. AO, GI, sky occlusion and contact shadows are horizon searches
   (every sample at a fixed distance counts, nothing to skip) or short rays of a few steps.
   Stage 2 ideas: GGX sampled rays + temporal
   and spatial denoise (SSSR), half res.
