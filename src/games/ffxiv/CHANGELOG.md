@@ -9,7 +9,7 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Screen Space Reflections** (Lighting, experimental, off by default): glossy floors, wet stone
   and metal reflect what is on screen instead of the game's environment map, blurred by roughness.
   Strength, Quality (16/32/64 steps), Max Roughness and a Debug View. Replaces the game's own
-  Real-time Reflections on the world while on (water keeps them).
+  Real-time Reflections on the world while on (water keeps them), and skips their passes.
 - **Replace Composite (Debug)** (Lighting, Advanced): test switch that runs the mod's copy of the
   game's world composite shader; the image must look exactly the same on and off.
 

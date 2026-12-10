@@ -682,6 +682,33 @@ Open, not changed:
   every crossing behind a surface is bisected (6 steps) and accepted if within the thickness there
   (one long step used to overshoot the thickness and count as passing behind); steps spaced
   squared (denser near the start).
+  Review by Melchior (Gemini, Dec 2026), applied:
+  - blur level: the old cone (0.0123 rad * 2^cubemap mip) put a mirror at mip 3.7 and r >= 0.15
+    at mip 5; now 0.15 * r^2 * lerp(0.25, 1, N.V) over the virtual image distance (camera to
+    surface + surface to hit), log2(1 + px); misses write min(12 r^2, 2) so isolated misses on
+    rough surfaces read their neighbors,
+  - ray end fade by world distance (was the screen fraction of a 200 m ray: faded hits at 10 m),
+  - depths in clip w (1 / w linear across the screen, no sqrt), thickness growing with the ray's
+    travel as in 0xD6B8B50C (soft 0.15 + 0.04 d to 0.45 + 0.08 d, into the confidence), origin
+    biased along the normal, first 2 px skipped, t^1.5 steps, back face limit 0.05, a direct hit
+    after passing behind an object accepted, screen edge fade 0.05, Max Roughness default 0.65,
+  - reflection normal from G-buffer 4 where the game's SSR (0x9BDF8B36) takes it (G-buffer 4 .w
+    <= 0 and G-buffer 1 .x < 1): a smoother second normal (untested whether it is one),
+  - composite: the specular occlusion r2.w (SSAO squared, sky occlusion) applies to SSR hits only
+    by roughness (lerp(1, r2.w, r)); linear clamp sampler at PS s10 for the pyramid (hardware
+    trilinear, no mip edge drift),
+  - the game's own SSR chain (0xDA88B885, 0xD6B8B50C, 0x3F769FD2, 0x1EEB542F, 0xBE761260,
+    0x79367196) skipped entirely while the mod's ran (the trace showed only the chain reads its
+    targets; 0x9BDF8B36 stays for water),
+  - D3D11StateBackup / ComputeBackup keep D3D11.1 constant buffer offsets, ComputeBackup saves all
+    CS constant buffers and the live CS UAVs (not ReShade's tracker), and copies PS b0/b1 with
+    offsets; the graphics state backup only around the GI's draw (SSR is compute only),
+  - scene_color invalid after a frame without the bloom draw (loading screens), composite copies
+    a smaller b2 partially, ssr::CompositeViews checks the device.
+  Not taken: 3-frame resize recovery tweak (rare), tent filtered pyramid (stage 2 replaces it).
+  Next per review: own R16 max-1/w Hi-Z pyramid (conservative at odd sizes; the AO pyramid is
+  not conservative and not always there) with SSSR style cell stepping; then half res GGX VNDF
+  rays + BRDF weighted spatial resolve + temporal with virtual depth reprojection.
   Stage 2 ideas: GGX sampled rays + temporal
   and spatial denoise (SSSR), Hi-Z tracing with the AO pyramid, half res.
   The select chain also explains

@@ -7,7 +7,7 @@
 
 #define DEBUG_LEVEL_0
 
-#include <d3d11.h>
+#include <d3d11_1.h>
 
 #include <algorithm>
 #include <array>
@@ -350,7 +350,8 @@ bool SetupReShadePasses(reshade::api::device* device, reshade::api::resource bac
 // Saves the D3D11 pipeline state that the scene passes change and puts it back afterwards, directly
 // on the device context. The game caches its bound state and does not rebind what it thinks is
 // still bound (the vignette mask after the scene copy inherits the blend state), so anything the
-// passes leave behind leaks into the game's later draws.
+// passes leave behind leaks into the game's later draws. Constant buffers keep their D3D11.1 offsets
+// (the 11.0 setters would reset them).
 class D3D11StateBackup {
  public:
   explicit D3D11StateBackup(ID3D11DeviceContext* context) : context_(context) {
@@ -360,13 +361,22 @@ class D3D11StateBackup {
     context_->IAGetVertexBuffers(0u, kVertexBuffers, vertex_buffers_.data(), strides_.data(), offsets_.data());
     context_->IAGetIndexBuffer(&index_buffer_, &index_format_, &index_offset_);
 
+    context_->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&context1_));
     context_->VSGetShader(&vertex_shader_, vs_instances_.data(), &vs_instance_count_);
-    context_->VSGetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
+    if (context1_ != nullptr) {
+      context1_->VSGetConstantBuffers1(0u, kConstantBuffers, vs_constant_buffers_.data(), vs_first_constants_.data(), vs_num_constants_.data());
+    } else {
+      context_->VSGetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
+    }
     context_->HSGetShader(&hull_shader_, nullptr, nullptr);
     context_->DSGetShader(&domain_shader_, nullptr, nullptr);
     context_->GSGetShader(&geometry_shader_, nullptr, nullptr);
     context_->PSGetShader(&pixel_shader_, ps_instances_.data(), &ps_instance_count_);
-    context_->PSGetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
+    if (context1_ != nullptr) {
+      context1_->PSGetConstantBuffers1(0u, kConstantBuffers, ps_constant_buffers_.data(), ps_first_constants_.data(), ps_num_constants_.data());
+    } else {
+      context_->PSGetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
+    }
     context_->PSGetShaderResources(0u, kShaderResources, ps_shader_resources_.data());
     context_->PSGetSamplers(0u, kSamplers, ps_samplers_.data());
 
@@ -396,12 +406,20 @@ class D3D11StateBackup {
     context_->IASetIndexBuffer(index_buffer_, index_format_, index_offset_);
 
     context_->VSSetShader(vertex_shader_, vs_instances_.data(), vs_instance_count_);
-    context_->VSSetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
+    if (context1_ != nullptr) {
+      context1_->VSSetConstantBuffers1(0u, kConstantBuffers, vs_constant_buffers_.data(), vs_first_constants_.data(), vs_num_constants_.data());
+    } else {
+      context_->VSSetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
+    }
     context_->HSSetShader(hull_shader_, nullptr, 0u);
     context_->DSSetShader(domain_shader_, nullptr, 0u);
     context_->GSSetShader(geometry_shader_, nullptr, 0u);
     context_->PSSetShader(pixel_shader_, ps_instances_.data(), ps_instance_count_);
-    context_->PSSetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
+    if (context1_ != nullptr) {
+      context1_->PSSetConstantBuffers1(0u, kConstantBuffers, ps_constant_buffers_.data(), ps_first_constants_.data(), ps_num_constants_.data());
+    } else {
+      context_->PSSetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
+    }
     context_->PSSetShaderResources(0u, kShaderResources, ps_shader_resources_.data());
     context_->PSSetSamplers(0u, kSamplers, ps_samplers_.data());
 
@@ -433,6 +451,7 @@ class D3D11StateBackup {
     Release(depth_stencil_);
     for (auto* view : render_targets_) Release(view);
     Release(depth_stencil_view_);
+    Release(context1_);
   }
 
  private:
@@ -448,6 +467,7 @@ class D3D11StateBackup {
   }
 
   ID3D11DeviceContext* context_ = nullptr;
+  ID3D11DeviceContext1* context1_ = nullptr;
 
   ID3D11InputLayout* input_layout_ = nullptr;
   D3D11_PRIMITIVE_TOPOLOGY topology_ = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
@@ -462,6 +482,8 @@ class D3D11StateBackup {
   std::array<ID3D11ClassInstance*, kClassInstances> vs_instances_ = {};
   UINT vs_instance_count_ = kClassInstances;
   std::array<ID3D11Buffer*, kConstantBuffers> vs_constant_buffers_ = {};
+  std::array<UINT, kConstantBuffers> vs_first_constants_ = {};
+  std::array<UINT, kConstantBuffers> vs_num_constants_ = {};
   ID3D11HullShader* hull_shader_ = nullptr;
   ID3D11DomainShader* domain_shader_ = nullptr;
   ID3D11GeometryShader* geometry_shader_ = nullptr;
@@ -469,6 +491,8 @@ class D3D11StateBackup {
   std::array<ID3D11ClassInstance*, kClassInstances> ps_instances_ = {};
   UINT ps_instance_count_ = kClassInstances;
   std::array<ID3D11Buffer*, kConstantBuffers> ps_constant_buffers_ = {};
+  std::array<UINT, kConstantBuffers> ps_first_constants_ = {};
+  std::array<UINT, kConstantBuffers> ps_num_constants_ = {};
   std::array<ID3D11ShaderResourceView*, kShaderResources> ps_shader_resources_ = {};
   std::array<ID3D11SamplerState*, kSamplers> ps_samplers_ = {};
 
@@ -596,14 +620,14 @@ bool ReplaceComposite(reshade::api::command_list*) {
 bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   scene_color::OnBackgroundCompositeDraw(context);
-  if (gi::Enabled() || ssr::Enabled()) {
+  // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
+  // buffer replaces (restored by the backup). SSR itself only runs compute passes (own backup).
+  ssr::OnBackgroundCompositeDraw(cmd_list);
+  if (gi::Enabled() && !gi::state.ran_this_frame) {
     const D3D11StateBackup state_backup(context);
-    // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
-    // buffer replaces (restored only by the backup).
-    ssr::OnBackgroundCompositeDraw(cmd_list);
     gi::OnBackgroundCompositeDraw(cmd_list);
   }
-  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(context));
+  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list));
   return true;
 }
 
@@ -687,10 +711,18 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .on_draw = &fog::OnDraw,
          .on_drawn = &fog::OnDrawn,
      }},
-    // The game's own screen space reflections ("Real-time Reflections"): its result is blended onto
-    // the scene after the background composite. Skipped while the mod's SSR ran this frame (it
-    // replaces the cubemap there, both would reflect twice); the game's water keeps its own.
-    {0x79367196, {.crc32 = 0x79367196, .on_draw = [](reshade::api::command_list*) { return !ssr::Ran(); }}},
+    // The game's own screen space reflections ("Real-time Reflections"), after the background
+    // composite: specular weight, Hi-Z trace, 5x blur, resolve, blend onto the scene. Skipped while
+    // the mod's SSR ran this frame (both would reflect, and the work would be wasted). Their
+    // targets are read by nothing else; the normal buffer pass 0x9BDF8B36 stays (water reads it).
+#define GAME_SSR_ENTRY(crc) {crc, {.crc32 = crc, .on_draw = [](reshade::api::command_list*) { return !ssr::Ran(); }}}
+    GAME_SSR_ENTRY(0xDA88B885),  // specular weight
+    GAME_SSR_ENTRY(0xD6B8B50C),  // Hi-Z trace
+    GAME_SSR_ENTRY(0x3F769FD2),  // blur
+    GAME_SSR_ENTRY(0x1EEB542F),  // blur
+    GAME_SSR_ENTRY(0xBE761260),  // resolve by roughness
+    GAME_SSR_ENTRY(0x79367196),  // blend onto the scene
+#undef GAME_SSR_ENTRY
     {0x3ED01E99,
      {
          .crc32 = 0x3ED01E99,
@@ -1766,7 +1798,7 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "SSRMaxRoughness",
         .binding = &shader_injection.custom_ssr_max_roughness,
-        .default_value = 50.f,
+        .default_value = 65.f,
         .label = "Max Roughness",
         .section = "Screen Space Reflections",
         .tooltip = "Rougher surfaces than this keep the environment map. Lower: only mirror like and wet\n"

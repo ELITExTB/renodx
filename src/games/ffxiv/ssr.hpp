@@ -5,8 +5,8 @@
  * The background composite (0x3ED01E99) reflects the ambient probes' cubemaps. The mod's copy of
  * it (Composite_0x3ED01E99, composite.hpp) replaces that reflection where a screen space ray hits
  * (ssr_sample.hlsli). Right before the first background composite of the frame, with its bound
- * view positions (t10), G-buffers 0/1 (t5/t6) and camera constants (b0/b1, rebound to the compute
- * stage):
+ * view positions (t10), G-buffers 0/1/4 (t5/t6/t9) and camera constants (b0/b1, rebound to the
+ * compute stage):
  *   - ssr_trace: full res, one ray in the mirror direction per pixel smoother than the roughness
  *     limit, against the view positions; a hit takes the previous frame's scene color
  *     (scene_color.hpp) at the hit surface. Writes mip 0 of the pyramid (premultiplied color,
@@ -107,8 +107,9 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   };
   ID3D11ShaderResourceView* gbuffer_srv = composite_srvs[5];
   ID3D11ShaderResourceView* gbuffer1_srv = composite_srvs[6];
+  ID3D11ShaderResourceView* gbuffer4_srv = composite_srvs[9];
   ID3D11ShaderResourceView* view_position_srv = composite_srvs[10];
-  if (gbuffer_srv == nullptr || gbuffer1_srv == nullptr || view_position_srv == nullptr
+  if (gbuffer_srv == nullptr || gbuffer1_srv == nullptr || gbuffer4_srv == nullptr || view_position_srv == nullptr
       || composite_constants[0] == nullptr || composite_constants[1] == nullptr) {
     release();
     return;
@@ -141,13 +142,14 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
   {
     // Compute passes with the composite's constants at b0/b1 (the game's own bindings restored after).
-    const ComputeBackup compute_backup(cmd_list, composite_constants);
+    const ComputeBackup compute_backup(cmd_list);
     ao_full::PushSrvs(cmd_list, 0u, {{reinterpret_cast<uint64_t>(view_position_srv)}, {reinterpret_cast<uint64_t>(gbuffer_srv)},
-                                     {reinterpret_cast<uint64_t>(gbuffer1_srv)}, {reinterpret_cast<uint64_t>(radiance_srv)}});
+                                     {reinterpret_cast<uint64_t>(gbuffer1_srv)}, {reinterpret_cast<uint64_t>(radiance_srv)},
+                                     {reinterpret_cast<uint64_t>(gbuffer4_srv)}});
     ao_full::PushUavs(cmd_list, 0u, {state.pyramid.mip_uav[0], state.blur.uav});
     ao_full::Dispatch(cmd_list, state.trace, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
-    ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}});
+    ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}, {0u}});
 
     for (uint32_t mip = 1u; mip < ao_full::kPyramidMips; ++mip) {
       ao_full::PushSrvs(cmd_list, 0u, {state.pyramid.mip_srv[mip - 1u]});
@@ -168,8 +170,9 @@ inline bool Ran() {
 }
 
 // Pyramid and blur level for the composite being drawn (null without a trace of its size).
-inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(ID3D11DeviceContext* context) {
-  if (!Ran()) return {};
+inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(reshade::api::command_list* cmd_list) {
+  if (!Ran() || cmd_list->get_device() != state.device) return {};
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   ComPtr<ID3D11ShaderResourceView> view;
   context->PSGetShaderResources(10u, 1u, &view);
   ComPtr<ID3D11Resource> resource;

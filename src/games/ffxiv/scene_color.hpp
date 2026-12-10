@@ -33,6 +33,7 @@ struct State {
   ComPtr<ID3D11Texture2D> texture;
   ComPtr<ID3D11ShaderResourceView> srv;
   bool valid = false;
+  bool copied_this_frame = false;  // frames without the bloom draw (loading screens) invalidate it
 
   // A user (GI or SSR) ran this frame; frames in a row without one.
   bool used_this_frame = false;
@@ -127,6 +128,7 @@ inline bool OnBloomCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   context->CopyResource(state.texture.Get(), scene.Get());
   state.valid = true;
+  state.copied_this_frame = true;
   return true;
 }
 
@@ -138,6 +140,9 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   state.scene_height = 0u;
   state.frames_unused = state.used_this_frame ? 0u : std::min(state.frames_unused + 1u, 2u);
   state.used_this_frame = false;
+  // Not copied this frame (loading screen, menu): the copy shows another place or time.
+  if (!state.copied_this_frame) state.valid = false;
+  state.copied_this_frame = false;
   if (!Needed()) {
     // Off: free the copy (a full res scene target).
     state.valid = false;

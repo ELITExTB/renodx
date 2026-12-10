@@ -349,6 +349,7 @@ void main(
   r0.y = dot(-r2.xyz, r3.xyz);
   r0.y = r0.y + r0.y;
   r3.xyz = r3.xyz * -r0.yyy + -r2.xyz;
+  const float surface_roughness = r0.w;  // for the SSR's specular occlusion below
   r0.y = -r0.w + 1.0;
   r0.w = -r0.y * r0.y + 1.0;
   r0.w = r0.w * 6.0;
@@ -461,12 +462,15 @@ void main(
   r0.xyz = r0.www * r0.xyz;
   // Screen space reflections: where a ray hit, the scene it hit replaces the probe's environment
   // (cubemap and SH blend, r2) and the damping of reflections in unlit places (0.35 + 0.65 *
-  // diffuse light) that stands in for the occlusion the cubemap doesn't know. Fresnel, the
-  // specular occlusion (r2.w) and the specular color (r4.xzw) still apply.
+  // diffuse light) that stands in for the occlusion the cubemap doesn't know. The specular
+  // occlusion (r2.w: SSAO squared, sky occlusion) applies to a hit only by roughness: a traced hit
+  // already knows what is in the way, a rough lobe still reaches into the occluded directions.
+  // Fresnel and the specular color (r4.xzw) still apply.
   const float4 ssr = SsrSample(int2(v0.xy));
-  r0.xyz = lerp(r0.xyz, fresnel * ssr.rgb, ssr.a * CUSTOM_SSR_STRENGTH);
+  const float ssr_occlusion = lerp(1.0, r2.w, surface_roughness);
+  r0.xyz = lerp(r0.xyz * r2.www, fresnel * ssr.rgb * ssr_occlusion, ssr.a * CUSTOM_SSR_STRENGTH);
   r1.xyz = r10.xyz * r2.www + r9.yzw;
-  r0.xyz = r0.xyz * r2.www + r11.xyz;
+  r0.xyz = r0.xyz + r11.xyz;
   r0.xyz = r4.xzw * r0.xyz;
   r1.xyz = r8.xyz * r1.xyz + r0.xyz;
   r1.xyz = r7.xyz + r1.xyz;

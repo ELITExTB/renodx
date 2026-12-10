@@ -227,7 +227,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
   {
     // Compute passes with the composite's constants at b0/b1 (the game's own bindings restored after).
-    const ComputeBackup compute_backup(cmd_list, composite_constants);
+    const ComputeBackup compute_backup(cmd_list);
     const reshade::api::resource_view view_position = {reinterpret_cast<uint64_t>(view_position_srv)};
     const reshade::api::resource_view gbuffer = {reinterpret_cast<uint64_t>(gbuffer_srv)};
     const reshade::api::resource_view radiance = {reinterpret_cast<uint64_t>(radiance_srv)};

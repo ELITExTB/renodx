@@ -180,7 +180,7 @@ glass keep their own reflections. Off by default.
 | Screen Space Reflections | Off | Replaces the environment map reflection of the world where a ray hits something on screen. |
 | Strength | 100 | How much of the environment map reflection is replaced at a hit. |
 | Quality | Medium | Steps per ray: Low 16, Medium 32, High 64. More steps find thin objects and far hits. |
-| Max Roughness | 50 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
+| Max Roughness | 65 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
 | Debug View | Off | Shows only the screen space reflection on the world (black = no hit). |
 
 ### Characters
