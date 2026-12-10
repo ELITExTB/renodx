@@ -426,8 +426,8 @@ Open, not changed:
   image (scratch doubles as effects_copy when the formats match).
   Verified in game (Dec 2026): HDR10 and scRGB, Lilium's HDR analysis compiles and matches on/off
   (HDR10: 939 vs 965 nits peak, 3.05 vs 3.08 avg), UI correct, resolution change works.
-- **Fog (Dec 2026, `fog.hpp`, `fog_common.hlsli`, `Fog_0x57A9C406`, `Fog_0xDB1A07BF`)**: in, first
-  test fine (strength, hue 15 %); more zones to test. The Endfield mod's "Hue-Preserving Fog" only blends 35 % of the
+- **Fog (Dec 2026, `fog.hpp`, `fog_common.hlsli`, `Fog_0x57A9C406`, `Fog_0xDB1A07BF`)**: in and verified
+  in game (Tom, Dec 2026: strength, hue after the 20 % chroma fix). The Endfield mod's "Hue-Preserving Fog" only blends 35 % of the
   unfogged color back in its fog shaders (fixed). FFXIV (Dec 2026 traces, weather switched with the
   Dalamud weather plugin: frames with/without fog draw the same passes): one fullscreen fog pass
   `0x57A9C406` (vs 0x9A5C99E7, draw(4), into the scene target) after the opaque geometry and its
@@ -601,6 +601,14 @@ Open, not changed:
   1000 % to find a visible default. Cost there: about 81 -> 70 fps (radius 10 m, Medium).
   Open: tuning (strength vs the game's SH ambient, which already holds some bounce), noise,
   cost, CORTAO based variant, sky light for open directions (now 0: the game's ambient covers it).
+- **Cubemap ambient link (Endfield mod): checked and dropped (Dec 2026).** Endfield multiplies
+  its cubemap reflections by 0.25 + 0.75 * ambient luminance. FFXIV's background composite
+  `0x3ED01E99` already damps them three ways: the cubemap is combined with the probe's SH in the
+  reflection direction (bakeLightRate, reflectionScale/Offset), the result is multiplied by
+  0.35 + 0.65 * saturate(sum of the light diffuse buffer), and by the AO squared (ssaoMask,
+  g_SamplerOcclusion .x, plus 1 - .w). Only conceivable knob: that 0.35 floor; would need the
+  550 line composite translated from the asm (3Dmigoto breaks its indexed cbuffer loops). Tom: not
+  worth it unless reflections in shade show up as a problem.
 - **SSR** (AMD SSSR, MIT).
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
