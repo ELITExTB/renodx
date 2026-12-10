@@ -776,6 +776,8 @@ Open, not changed:
   (the build is a tiny part of the cost). Confirmed by the review: the farthest surface skip
   (monotonic thickness; closest-only Hi-Z: mean 23 -> 102 iterations behind characters), odd size
   coverage (all sizes 1..199 and up to 3840), the bind order, lifetime and resize handling.
+  Tom's test of the fixes (log clean, High, 3440x1440): house 82 -> 76 fps (~1.0 ms), Solution
+  Nine 80 -> 73 (~1.2 ms); reflections complete and stable.
   Hi-Z for the other effects: no. AO, GI, sky occlusion and contact shadows are horizon searches
   (every sample at a fixed distance counts, nothing to skip) or short rays of a few steps.
   Stage 2 ideas: GGX sampled rays + temporal
