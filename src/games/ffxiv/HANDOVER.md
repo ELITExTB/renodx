@@ -74,7 +74,8 @@ State: release 1.9.0 (tag `ffxiv-v1.9.0`, created by hand).
   `Vignette_0xCDC56365`, `FullscreenGammaCorrection_0xF6E81A1B`, final/swap chain proxy shaders.
 
 ### Ambient occlusion (`ao_full.hpp` + `ao_*` compute shaders, `cortao/`)
-- Replaces the game's half res XeGTAO (`AO_0xB88AE7DF`) with GT-VBAO or CORTAO, half or full res.
+- Replaces the game's half res XeGTAO (`AO_0xB88AE7DF`) with GT-VBAO or CORTAO, half or full res,
+  or runs the game's XeGTAO itself at full res (Vanilla Full, see below).
 - Full res: depth + normals captured at `0x18A005E9`, but only the draw right after the AO
   temporal pass `0x595895C7` (`capture_armed`; the character preview draws `0x18A005E9` too).
   The game's AO SRVs are redirected to the mod's result.
@@ -297,9 +298,28 @@ LightMain, PointLightBrdfScale returns 1 for Lambert (t20/t21 aren't pushed then
 the review: transforms and axes, ring jitter, GT-VBAO ground share, the .y rewrite, resource order.
 The six shadowless fake specular suns don't read the AO (dumps).
 
+### Vanilla Full (Dec 2026, tester request: Sky Occlusion with the vanilla AO)
+- `ao_full_main_xegtao.cs_5_0.hlsl`: the game's XeGTAO main pass (`0xB88AE7DF`, ported from the
+  Dec 2026 dump; setup, the first slice and the final combine traced line by line: 6 slices x 3 steps, R2 noise from the
+  Hilbert LUT, falloff weight lerped in angle space towards the low horizon, `lerp(len, 1, 0.05)`,
+  final power `cConstant0[4].y`, max 0.03) at full res, in the GT-VBAO slot of the full res chain:
+  same pyramid (prepass + downsample), same denoise/temporal, sky occlusion multiplied in by the
+  temporal pass (the GT-VBAO path; `sky_occlusion_search` only special cases CORTAO).
+  Differences to the game's pass: screen radius x2 (constants are for half res), depth and material
+  thin compensation from the pyramid (`.y` max per mip; the game reads the sample's material at
+  mip 0), the back facing normal bias of the other passes, the result not stored / 1.5 (the game's
+  final denoise multiplies by 1.5; the mod's denoise doesn't).
+- `ao_full::Enabled()` no longer excludes mode 0: CORTAO, or `custom_ao_resolution != 0`.
+  `custom_ao_resolution` is now derived (ApplyDerivedSettings): Vanilla `AOResolutionVanilla`
+  (default 0), GT-VBAO the old key `AOResolution` (default 1, users' values stay), CORTAO always 1.
+  Vanilla's sky occlusion keys end in "Vanilla"; Vanilla has no Quality/Strength/Radius sliders
+  (`ao_vanilla_values`: strength 1, radius 1). Half res Vanilla is untouched (the game's chain).
+- Untested in game at the time of writing (built in the cloud, slang only).
+
 ### AO settings per mode (Dec 2026)
-Mode specific AO sliders are hidden (not greyed) for the other modes, except Resolution: it stays
-(greyed, tooltip says why) with CORTAO so the sliders below don't jump when switching. Quality, Strength, Radius,
+Mode specific AO sliders are hidden (not greyed) for the other modes, except Resolution: GT-VBAO's
+stays (greyed, tooltip says why) with CORTAO so the sliders below don't jump when switching; Vanilla
+has its own (see Vanilla Full). Quality, Strength, Radius,
 Sky Occlusion (+ Range, Quality) exist once per mode (`AoModeSetting` in addon.cpp, values in
 `ao_gtvbao_values` / `ao_cortao_values`); `ApplyAoModeSettings` copies the active mode's values into
 shader_injection after load, on preset changes, on every change/reset and once per frame. CORTAO keeps the old keys,

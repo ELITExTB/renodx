@@ -674,19 +674,24 @@ float active_output_mode = 0.f;
 float settings_mode = 0.f;
 bool IsAdvancedMode() { return settings_mode != 0.f; }
 
-// AO sliders each mode keeps for itself (GT-VBAO, CORTAO): one setting per mode on the same slider,
-// shown only while its mode is active. ApplyDerivedSettings copies the active mode's values into the
-// shader data. CORTAO keeps the keys from when the sliders were shared (users' values stay with it),
-// GT-VBAO's keys end in "GTVBAO". Vanilla uses CORTAO's (only the debug view applies there).
+// AO sliders each mode keeps for itself (Vanilla, GT-VBAO, CORTAO): one setting per mode on the same
+// slider, shown only while its mode is active. ApplyDerivedSettings copies the active mode's values
+// into the shader data. CORTAO keeps the keys from when the sliders were shared (users' values stay
+// with it), GT-VBAO's keys end in "GTVBAO", Vanilla's in "Vanilla". Vanilla has no Quality, Strength
+// or Radius sliders: fixed at the game's values (strength and radius 1; Vanilla Full runs the game's
+// 6 slices x 3 steps). Resolution: GT-VBAO keeps the old shared key "AOResolution", Vanilla has its
+// own (default Half), CORTAO is always full.
 struct AoModeValues {
   float quality = 0.f;
   float strength = 0.f;
   float radius = 0.f;
+  float resolution = 0.f;
   float sky_occlusion_on = 0.f;
   float sky_occlusion = 0.f;
   float sky_occlusion_range = 0.f;
   float sky_occlusion_quality = 0.f;
 };
+AoModeValues ao_vanilla_values = {.strength = 1.f, .radius = 1.f};
 AoModeValues ao_gtvbao_values;
 AoModeValues ao_cortao_values;
 
@@ -699,8 +704,14 @@ constexpr const char* AO_RESOLUTION_TOOLTIP =
     "Falls back to half automatically if the game's full res inputs are not found.";
 constexpr const char* AO_RESOLUTION_CORTAO_TOOLTIP =
     "CORTAO always runs at full resolution. This switch only applies to GT-VBAO.";
+constexpr const char* AO_RESOLUTION_VANILLA_TOOLTIP =
+    "Half: the game's own AO (half resolution, unchanged).\n"
+    "Full: the game's XeGTAO at full resolution in the mod's own passes (main, denoise, temporal), needed for\n"
+    "Sky Occlusion. Finer detail and the mod's temporal filter, so it looks a little different from Half; costs more.\n"
+    "Falls back to half automatically if the game's full res inputs are not found.";
 
 AoModeValues& AoValues(float mode) {
+  if (mode == ao_full::kModeVanilla) return ao_vanilla_values;
   if (mode == ao_full::kModeGtvbao) return ao_gtvbao_values;
   return ao_cortao_values;
 }
@@ -718,6 +729,7 @@ void ApplyDerivedSettings() {
   shader_injection.custom_ao_quality = values.quality;
   shader_injection.custom_ao_strength = values.strength;
   shader_injection.custom_ao_radius = values.radius;
+  shader_injection.custom_ao_resolution = shader_injection.custom_ao_mode == ao_full::kModeCortao ? 1.f : values.resolution;
   shader_injection.custom_sky_occlusion = values.sky_occlusion_on != 0.f ? values.sky_occlusion : 0.f;
   shader_injection.custom_sky_occlusion_range = values.sky_occlusion_range;
   shader_injection.custom_sky_occlusion_quality = values.sky_occlusion_quality;
@@ -733,6 +745,8 @@ void ApplyDerivedSettings() {
 renodx::utils::settings::Setting* AoModeSetting(float mode, renodx::utils::settings::Setting setting) {
   if (mode == ao_full::kModeGtvbao) {
     setting.key += "GTVBAO";
+  } else if (mode == ao_full::kModeVanilla) {
+    setting.key += "Vanilla";
   }
   setting.is_visible = [mode, visible = setting.is_visible]() {
     return shader_injection.custom_ao_mode == mode && visible();
@@ -803,7 +817,7 @@ renodx::utils::settings::Setting* SkyOcclusionToggleSetting(float mode) {
                  "everything that casts sun shadows.\n"
                  "Only works where the game draws sun shadows: no effect in caves and some areas without open sky\n"
                  "(e.g. dense forests).\n"
-                 "Needs full resolution AO (CORTAO or GT-VBAO Full).",
+                 "Needs full resolution AO: CORTAO, or Vanilla / GT-VBAO with Resolution Full (Advanced).",
       .is_enabled = &SkyOcclusionAvailable,
   });
 }
@@ -849,7 +863,7 @@ renodx::utils::settings::Setting* SkyOcclusionQualitySetting(float mode) {
       .default_value = 1.f,
       .label = "Sky Occlusion Quality",
       .section = "Ambient Occlusion",
-      .tooltip = mode == ao_full::kModeGtvbao
+      .tooltip = mode != ao_full::kModeCortao
                      ? "Directions searched per frame: Performance 4, Quality 8.\n"
                        "The search rotates every frame and the AO's temporal pass averages it; Performance can\n"
                        "show a little more noise right after fast camera moves."
@@ -1324,16 +1338,29 @@ renodx::utils::settings::Settings settings = {
         .default_value = 2.f,
         .label = "Ambient Occlusion",
         .section = "Ambient Occlusion",
-        .tooltip = "Vanilla: the game's XeGTAO (horizon based).\n"
+        .tooltip = "Vanilla: the game's XeGTAO (horizon based); Resolution Full runs it at full resolution (Advanced).\n"
                    "GT-VBAO: visibility bitmask, objects have a thickness, so light passes behind thin ones (no dark halos).\n"
                    "CORTAO: screen space ray traced against circular occluders (Daniel Isheden), always full resolution.\n"
                    "Needs the game's ambient occlusion enabled.",
         .labels = {"Vanilla", "GT-VBAO", "CORTAO"},
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
+    new renodx::utils::settings::Setting{
+        .key = "AOResolutionVanilla",
+        .binding = &ao_vanilla_values.resolution,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Resolution",
+        .section = "Ambient Occlusion",
+        .tooltip = AO_RESOLUTION_VANILLA_TOOLTIP,
+        .labels = {"Half", "Full"},
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeVanilla); },
+    },
+    // GT-VBAO's, also shown (greyed out) with CORTAO.
     ao_resolution_setting = new renodx::utils::settings::Setting{
         .key = "AOResolution",
-        .binding = &shader_injection.custom_ao_resolution,
+        .binding = &ao_gtvbao_values.resolution,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 1.f,
         .label = "Resolution",
@@ -1341,7 +1368,8 @@ renodx::utils::settings::Settings settings = {
         .tooltip = AO_RESOLUTION_TOOLTIP,
         .labels = {"Half", "Full"},
         .is_enabled = []() { return shader_injection.custom_ao_mode == ao_full::kModeGtvbao; },
-        .is_visible = []() { return shader_injection.custom_ao_mode != 0.f && IsAdvancedMode(); },
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+        .is_visible = []() { return shader_injection.custom_ao_mode != ao_full::kModeVanilla && IsAdvancedMode(); },
     },
     AoQualitySetting(ao_full::kModeGtvbao),
     AoQualitySetting(ao_full::kModeCortao),
@@ -1387,12 +1415,16 @@ renodx::utils::settings::Settings settings = {
         .format = "%.1f",
         .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeCortao); },
     },
+    SkyOcclusionToggleSetting(ao_full::kModeVanilla),
     SkyOcclusionToggleSetting(ao_full::kModeGtvbao),
     SkyOcclusionToggleSetting(ao_full::kModeCortao),
+    SkyOcclusionSetting(ao_full::kModeVanilla),
     SkyOcclusionSetting(ao_full::kModeGtvbao),
     SkyOcclusionSetting(ao_full::kModeCortao),
+    SkyOcclusionRangeSetting(ao_full::kModeVanilla),
     SkyOcclusionRangeSetting(ao_full::kModeGtvbao),
     SkyOcclusionRangeSetting(ao_full::kModeCortao),
+    SkyOcclusionQualitySetting(ao_full::kModeVanilla),
     SkyOcclusionQualitySetting(ao_full::kModeGtvbao),
     SkyOcclusionQualitySetting(ao_full::kModeCortao),
     new renodx::utils::settings::Setting{
@@ -1413,7 +1445,7 @@ renodx::utils::settings::Settings settings = {
                    "next frame with sun shadows). The last cascade shows how far Sky Occlusion Range is useful.",
         .is_enabled = &sky_occlusion::Enabled,
         .on_change = []() { sky_occlusion::state.log_requested = true; },
-        .is_visible = []() { return shader_injection.custom_ao_mode != 0.f && IsAdvancedMode(); },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "BRDFDiffuse",
@@ -1735,9 +1767,11 @@ void OnPresetOff() {
       {"GIEnable", 0.f},
       {"GIDebug", 0.f},
       {"AOResolution", 0.f},
+      {"AOResolutionVanilla", 0.f},
       {"AODebug", 0.f},
       {"AOSkyOcclusionOn", 0.f},
       {"AOSkyOcclusionOnGTVBAO", 0.f},
+      {"AOSkyOcclusionOnVanilla", 0.f},
   });
 }
 

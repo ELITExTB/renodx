@@ -5,6 +5,13 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Added
+- **Vanilla AO at full resolution, with Sky Occlusion** (tester request): the AO mode *Vanilla*
+  now has its own Resolution switch (Advanced, default Half = unchanged). *Full* runs the game's
+  own XeGTAO (same algorithm and settings, 6 directions x 3 steps) at full resolution in the mod's
+  passes, like GT-VBAO Full, and unlocks the Sky Occlusion settings for Vanilla. Vanilla keeps its
+  own Sky Occlusion values; GT-VBAO's Resolution keeps the old setting.
+
 ### Changed
 - **Hue Shift reworked**: bright neon (Solution Nine) turned nearly white with PsychoV since 1.8.0,
   and the cores of bright lights had no vanilla hue to follow. Hue Shift now changes only the hue,

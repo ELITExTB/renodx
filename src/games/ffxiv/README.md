@@ -102,19 +102,20 @@ the UI. Needs the game's ambient occlusion turned on.
 ### Ambient occlusion
 
 Needs the game's ambient occlusion turned on. The menu shows only the settings of the selected mode;
-GT-VBAO and CORTAO keep their own values for Quality, Strength, Radius and the Sky Occlusion settings.
+GT-VBAO and CORTAO keep their own values for Quality, Strength, Radius and the Sky Occlusion settings;
+Vanilla keeps its own Resolution and Sky Occlusion settings (strength, radius and quality stay the game's).
 
 | Setting | Default | What it does |
 |---|---|---|
-| Ambient Occlusion | CORTAO | *Vanilla*: the game's XeGTAO. *GT-VBAO*: visibility bitmask AO, objects have a thickness so light passes behind thin ones (no dark halos). *CORTAO*: screen space ray traced AO against circular occluders (Daniel Isheden), always full resolution. |
-| Resolution *(Advanced)* | Full | *Half*: inside the game's passes, like vanilla. *Full*: the mod's own full resolution passes (main, denoise, temporal). Falls back to Half if the game's inputs aren't found. |
+| Ambient Occlusion | CORTAO | *Vanilla*: the game's XeGTAO (at Full resolution the same algorithm in the mod's own passes). *GT-VBAO*: visibility bitmask AO, objects have a thickness so light passes behind thin ones (no dark halos). *CORTAO*: screen space ray traced AO against circular occluders (Daniel Isheden), always full resolution. |
+| Resolution *(Advanced)* | Vanilla Half, GT-VBAO Full | Vanilla and GT-VBAO each keep their own. *Half*: inside the game's passes, like vanilla. *Full*: the mod's own full resolution passes (main, denoise, temporal); Vanilla Full looks a little finer than the game's AO and costs more. Falls back to Half if the game's inputs aren't found. |
 | Quality | GT-VBAO Medium, CORTAO Ultra | GT-VBAO: directions x steps (Low 4x4 … Ultra 9x12). CORTAO: occluder samples per pixel (Low 8 … Ultra 24). |
 | Strength | 100 | AO strength, 0–200 (with CORTAO, 100 is the physically based result). |
 | Radius *(Advanced)* | 80 | Scales the game's AO radius. |
 | Thickness *(Advanced)* | 20 | GT-VBAO: assumed object thickness. Lower = more light behind thin objects. |
 | Backface Boost *(Advanced)* | 0 | CORTAO: enlarges occluders seen from behind (characters, under benches) for more contact shadow and less light leaking. Too high darkens stairs. |
 | Slope Compensation *(Advanced)* | 1.0 | CORTAO: enlarges surfaces seen at a steep angle. Higher is more view independent but makes foliage and walls below ledges much too dark. 1 = off. |
-| Sky Occlusion | Off | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO or GT-VBAO Full) and sun shadows: no effect in caves and some areas without open sky. |
+| Sky Occlusion | Off | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO, Vanilla Full or GT-VBAO Full) and sun shadows: no effect in caves and some areas without open sky. |
 | Sky Occlusion Strength | 30 | How much it darkens the ambient light. 100 is the full physical amount, too dark in many interiors (their ambient is already authored dark). |
 | Sky Occlusion Range *(Advanced)* | 256 m | How far around each pixel it looks for cover (8–1024 m). Limited by the game's shadow distance. |
 | Sky Occlusion Quality *(Advanced)* | Quality | *Performance* searches less per frame (a bit more noise right after fast camera moves). |

@@ -17,13 +17,13 @@
  *     into the height maps they keep the highest per texel (InterlockedMax); blocks of the fine
  *     near cascades write only their highest point,
  *   - sky_occlusion_downsample: max filtered mips (far samples, gaps of the coarse cascades),
- *   - per pixel horizon search at half resolution: for GT-VBAO a visibility (sky_occlusion) the
+ *   - per pixel horizon search at half resolution: for GT-VBAO and Vanilla a visibility (sky_occlusion) the
  *     full res AO temporal pass multiplies in; for CORTAO the horizons in 8 directions
  *     (sky_occlusion_horizons) its main pass tests its rays against (one bit mask for both).
  * All of this runs before the full res AO's own passes.
  * On request (button in the menu) the cascades' extent is logged, read back a few frames later
  * (no stall): the game's shadow distance is the useful limit of the range.
- * Needs the full res AO (GT-VBAO Full or CORTAO) and sun shadows (no effect where the game draws
+ * Needs the full res AO (Vanilla Full, GT-VBAO Full or CORTAO) and sun shadows (no effect where the game draws
  * no casters into the cascades: caves, dense forests).
  */
 

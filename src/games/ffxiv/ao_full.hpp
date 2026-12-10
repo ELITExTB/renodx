@@ -8,12 +8,14 @@
  *   - the full res depth and G-buffer normal views are looked up where the game binds them
  *     (draw 0x18A005E9, PS t0/t1, after the AO); only the views are kept, the next frame's AO
  *     reads that frame's contents (the G-buffer is written before the AO),
- *   - behind the game's main pass, GT-VBAO: own full res depth pyramid (linear depth + material thin
- *     compensation, 6 mips) + full res GT-VBAO; or CORTAO: packed depth/normal (6 mips) +
- *     CORTAO main pass (Daniel Isheden, MIT, tests its rays against the sky horizons of
- *     sky_occlusion.hpp too); then 2 spatial denoise passes (own textures),
+ *   - behind the game's main pass, GT-VBAO or Vanilla (the game's XeGTAO at full res): own full res
+ *     depth pyramid (linear depth + material thin compensation, 6 mips) + the full res main pass;
+ *     or CORTAO: packed depth/normal (6 mips) + CORTAO main pass (Daniel Isheden, MIT, tests its
+ *     rays against the sky horizons of sky_occlusion.hpp too); then 2 spatial denoise passes (own
+ *     textures),
  *   - behind the game's temporal pass (its bindings still bound): full res temporal filter into
- *     the mod's own ping-pong result, with GT-VBAO's sky occlusion (sky_occlusion.hpp) multiplied in,
+ *     the mod's own ping-pong result, with the sky occlusion of GT-VBAO and Vanilla (sky_occlusion.hpp)
+ *     multiplied in,
  *   - every pixel shader bind of the game's temporal output is redirected to the full res
  *     result (all readers sample it by UV).
  */
@@ -43,7 +45,7 @@ struct Texture {
 
 inline constexpr uint32_t kPyramidMips = 6u;
 
-// GT-VBAO depth pyramid: r16g16_float, x linear depth, y material thin compensation.
+// GT-VBAO / Vanilla depth pyramid: r16g16_float, x linear depth, y material thin compensation.
 // CORTAO packed data: r32_float (bits: linear depth with a packed normal in the low bits).
 struct Pyramid {
   reshade::api::resource resource = {0u};
@@ -65,6 +67,7 @@ struct State {
   reshade::api::pipeline cortao_prepass = {0u};
   std::array<reshade::api::pipeline, 4> cortao_main = {};  // Low 8, Medium 12, High 16, Ultra 24 samples
   reshade::api::pipeline main = {0u};
+  reshade::api::pipeline main_xegtao = {0u};  // Vanilla Full: the game's XeGTAO at full res
   reshade::api::pipeline denoise_a = {0u};
   reshade::api::pipeline denoise_b = {0u};
   reshade::api::pipeline temporal = {0u};
@@ -79,7 +82,7 @@ struct State {
   // Own textures.
   uint32_t width = 0u;
   uint32_t height = 0u;
-  Pyramid pyramid;        // GT-VBAO only
+  Pyramid pyramid;        // GT-VBAO and Vanilla
   Pyramid cortao_packed;  // CORTAO only
   Texture ao_a;
   Texture ao_b;
@@ -92,8 +95,8 @@ struct State {
   reshade::api::resource_view cortao_lut_srv = {0u};
 
   // Per frame.
-  // Sky occlusion of this frame (sky_occlusion.hpp, not owned): GT-VBAO's, multiplied in by the
-  // temporal pass, or the horizons and sky data CORTAO's main pass reads.
+  // Sky occlusion of this frame (sky_occlusion.hpp, not owned): GT-VBAO's / Vanilla's, multiplied in
+  // by the temporal pass, or the horizons and sky data CORTAO's main pass reads.
   reshade::api::resource_view sky_occlusion = {0u};
   reshade::api::resource_view sky_horizons = {0u};
   reshade::api::resource_view sky_data = {0u};
@@ -122,6 +125,7 @@ struct State {
 inline State state;
 inline ShaderInjectData* injection = nullptr;
 
+inline constexpr float kModeVanilla = 0.f;
 inline constexpr float kModeGtvbao = 1.f;
 inline constexpr float kModeCortao = 2.f;
 
@@ -129,9 +133,15 @@ inline bool UseCortao() {
   return injection != nullptr && injection->custom_ao_mode == kModeCortao;
 }
 
-// CORTAO only exists at full resolution.
+inline bool UseXegtao() {
+  return injection != nullptr && injection->custom_ao_mode == kModeVanilla;
+}
+
+// The mod's full res chain: CORTAO (only exists at full resolution), GT-VBAO Full, Vanilla Full
+// (the game's XeGTAO at full res). custom_ao_resolution holds the active mode's own setting
+// (addon.cpp, ApplyDerivedSettings). Vanilla Half and GT-VBAO Half run in the game's chain.
 inline bool Enabled() {
-  if (injection == nullptr || injection->custom_ao_mode == 0.f) return false;
+  if (injection == nullptr) return false;
   return UseCortao() || injection->custom_ao_resolution != 0.f;
 }
 
@@ -305,6 +315,7 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.prepass = CreateComputePipeline(device, __ao_full_prepass);
   state.downsample = CreateComputePipeline(device, __ao_full_downsample);
   state.main = CreateComputePipeline(device, __ao_full_main);
+  state.main_xegtao = CreateComputePipeline(device, __ao_full_main_xegtao);
   state.denoise_a = CreateComputePipeline(device, __ao_full_denoise_a);
   state.denoise_b = CreateComputePipeline(device, __ao_full_denoise_b);
   state.temporal = CreateComputePipeline(device, __ao_full_temporal);
@@ -324,7 +335,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   if (state.cortao_lut.handle != 0u) device->destroy_resource(state.cortao_lut);
   for (auto* pipeline : {&state.cortao_prepass, &state.cortao_main[0], &state.cortao_main[1],
                          &state.cortao_main[2], &state.cortao_main[3],
-                         &state.prepass, &state.downsample, &state.main, &state.denoise_a, &state.denoise_b, &state.temporal}) {
+                         &state.prepass, &state.downsample, &state.main, &state.main_xegtao, &state.denoise_a, &state.denoise_b, &state.temporal}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
     *pipeline = {0u};
   }
@@ -336,13 +347,17 @@ inline uint32_t QualityIndex() {
   return std::min(static_cast<uint32_t>(std::max(injection->custom_ao_quality, 0.f)), 3u);
 }
 
+inline reshade::api::pipeline MainPipeline() {
+  return UseXegtao() ? state.main_xegtao : state.main;
+}
+
 inline bool PipelinesReady() {
   if (UseCortao()) {
     if (state.cortao_prepass.handle == 0u || state.cortao_main[QualityIndex()].handle == 0u
         || state.cortao_lut_srv.handle == 0u) {
       return false;
     }
-  } else if (state.prepass.handle == 0u || state.downsample.handle == 0u || state.main.handle == 0u) {
+  } else if (state.prepass.handle == 0u || state.downsample.handle == 0u || MainPipeline().handle == 0u) {
     return false;
   }
   return state.denoise_a.handle != 0u && state.denoise_b.handle != 0u
@@ -433,7 +448,7 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     PushUavs(cmd_list, 0, {{0u}, {0u}});
     PushSrvs(cmd_list, 26, {{0u}, {0u}, {0u}, {0u}});
   } else {
-    // GT-VBAO: depth pyramid, mip 0 from the game's full res depth + materials, then the mips.
+    // GT-VBAO / Vanilla: depth pyramid, mip 0 from the game's full res depth + materials, then the mips.
     PushSrvs(cmd_list, 20, {state.depth_srv, state.normal_srv});
     PushUavs(cmd_list, 0, {state.pyramid.mip_uav[0]});
     Dispatch(cmd_list, state.prepass);
@@ -448,7 +463,7 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
 
     PushSrvs(cmd_list, 20, {state.pyramid.srv, state.normal_srv});
     PushUavs(cmd_list, 0, {state.ao_a.uav, state.edges.uav});
-    Dispatch(cmd_list, state.main);
+    Dispatch(cmd_list, MainPipeline());
     PushUavs(cmd_list, 0, {{0u}, {0u}});
   }
 

@@ -1,6 +1,6 @@
 #ifndef SRC_GAMES_FFXIV_SKY_OCCLUSION_SEARCH_HLSLI_
 #define SRC_GAMES_FFXIV_SKY_OCCLUSION_SEARCH_HLSLI_
-// Horizon search in the height maps, shared by the sky passes (sky_occlusion for GT-VBAO,
+// Horizon search in the height maps, shared by the sky passes (sky_occlusion for GT-VBAO and Vanilla Full,
 // sky_occlusion_horizons for CORTAO). Dispatched behind the game's AO main pass, so its constants
 // are still bound: cConstant0 (b1, depth unpack and uv -> view ray). t27 is the sky data written by
 // sky_occlusion_build, t28/t29 the near and far height maps with their max mips.

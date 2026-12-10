@@ -1,4 +1,4 @@
-// Sky occlusion (large scale AO) for GT-VBAO, from the top down height maps of the sun shadow
+// Sky occlusion (large scale AO) for GT-VBAO and Vanilla Full, from the top down height maps of the sun shadow
 // casters (search: sky_occlusion_search.hlsli). The full res AO temporal pass multiplies the half
 // res result in. CORTAO takes the horizons instead (sky_occlusion_horizons).
 //
