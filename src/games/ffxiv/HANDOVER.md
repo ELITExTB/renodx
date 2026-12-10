@@ -641,12 +641,16 @@ Open, not changed:
   CB2 declared immediateIndexed. Test series compiled by Tom (fxc 10.1, /O3 /Gec): a plain int
   index -> dynamic `cb2[r0.x + 14]`; an index that passed through a float register
   (asfloat(int) ... asint) was even constant-folded to 0 (fxc treats the small int as a denormal
-  float and flushes it); a loop counter kept in a float register -> select chain. So integers in
-  the translator's float4 registers are not safe for indices: the probe loop, the probe slots and
-  the material index (ShaderTypeParameter) are rewritten by hand with int variables. The select
-  chain also explains the image difference: integer fields (envSpaceType) read through float mads
-  are denormals and flush to 0. Lesson for asm_to_hlsl.py output in general: check fxc's listing
-  of anything that indexes with a computed integer.
+  float and flushes it); a loop counter kept in a float register -> select chain. Int variables
+  alone did not help (still ~12k). Second series (fxctest3, both Tom's SDK fxc and the one in
+  renodx\bin, with and without /Gec: all identical): the trigger is asuint()/asint() on a
+  dynamically indexed cbuffer value. The same loop without the bitcast compiled to 16 slots with
+  `cb2[r0.z + 14]`; masking/min on the index, a struct of float4 rows: no help. Fix: the cbuffer is
+  declared with its real types (AmbientProbe struct, env_space_type uint, param_num uint), so no
+  bitcast is needed; plus int probe indices and the material index. The select chain also explains
+  the image difference: it blends rows with float mads, so the uint envSpaceType (1, 3) is a
+  denormal and flushes to 0. Lesson for asm_to_hlsl.py output in general: a dynamically indexed
+  cbuffer read must not go through asuint/asint, and indices must not pass through float registers.
 - **Menu tabs** like the Endfield mod, once more features land.
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
 
