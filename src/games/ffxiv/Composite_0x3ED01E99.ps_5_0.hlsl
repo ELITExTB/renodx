@@ -4,9 +4,11 @@
 // reflections (g_SamplerReflectionArray), written as sqrt(color) * m_Misc2.x.
 // Translated from the Dec 2026 dump's disassembly with scripts/asm_to_hlsl.py (3Dmigoto breaks its
 // dynamically indexed cbuffer loop); the probe selection and the material index rewritten by hand
-// with int variables (see there). Otherwise unchanged so far. Groundwork for screen space reflections,
-// which will replace the cubemap reflection where they hit. Replaced only while the A/B setting
-// "Replace Composite (Debug)" is on (addon.cpp).
+// with int variables (see there); the only change to the game's result: screen space reflections
+// replace the cubemap reflection where their rays hit (ssr_sample.hlsli, ssr.hpp). Replaced while
+// SSR or the A/B setting "Replace Composite (Debug)" is on (addon.cpp); SSR off, it looks vanilla.
+
+#include "./ssr_sample.hlsli"
 
 struct ShaderTypeParameter
 {
@@ -450,12 +452,19 @@ void main(
   r1.x = r1.x * r1.x;
   r0.w = r0.w * r1.x;
   r0.xyz = r0.xyz * r0.www + r5.xyz;
+  const float3 fresnel = r0.xyz;
   r0.xyz = r0.xyz * r2.xyz;
   r1.xyz = r9.yzw * (float3)(0.333333343);
   r0.w = dot(r1.xyz, (float3)(1.0));
   r0.w = saturate(r0.w * 3.0);
   r0.w = r0.w * 0.649999976 + 0.349999994;
   r0.xyz = r0.www * r0.xyz;
+  // Screen space reflections: where a ray hit, the scene it hit replaces the probe's environment
+  // (cubemap and SH blend, r2) and the damping of reflections in unlit places (0.35 + 0.65 *
+  // diffuse light) that stands in for the occlusion the cubemap doesn't know. Fresnel, the
+  // specular occlusion (r2.w) and the specular color (r4.xzw) still apply.
+  const float4 ssr = SsrSample(int2(v0.xy));
+  r0.xyz = lerp(r0.xyz, fresnel * ssr.rgb, ssr.a * CUSTOM_SSR_STRENGTH);
   r1.xyz = r10.xyz * r2.www + r9.yzw;
   r0.xyz = r0.xyz * r2.www + r11.xyz;
   r0.xyz = r4.xzw * r0.xyz;
@@ -472,6 +481,7 @@ void main(
   r0.xy = max(r0.yw, r0.xz);
   r1.w = r0.x / r0.y;
   r0.xyzw = max(r1.xyzw, (float4)(0.0));
+  if (CUSTOM_SSR != 0.f && CUSTOM_SSR_DEBUG != 0.f) r0.xyz = ssr.rgb * ssr.a;
   r0.xyz = sqrt(r0.xyz);
   o0.xyz = r0.xyz * g_CommonParameter.m_Misc2.xxx;
   o0.w = r0.w;

@@ -6,9 +6,11 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Added
-- **Replace Composite (Debug)** (Lighting, Advanced): test switch for the upcoming screen space
-  reflections. Runs the mod's copy of the game's world composite shader; the image must look
-  exactly the same on and off.
+- **Screen Space Reflections** (Lighting, experimental, off by default): glossy floors, wet stone
+  and metal reflect what is on screen instead of the game's environment map, blurred by roughness.
+  Strength, Quality (16/32/64 steps), Max Roughness and a Debug View.
+- **Replace Composite (Debug)** (Lighting, Advanced): test switch that runs the mod's copy of the
+  game's world composite shader; the image must look exactly the same on and off.
 
 ## 1.10.0
 

@@ -46,6 +46,8 @@ ShaderInjectData shader_injection;
 #include "./fog.hpp"
 #include "./gi.hpp"
 #include "./motion_blur.hpp"
+#include "./scene_color.hpp"
+#include "./ssr.hpp"
 #include "./irises.hpp"
 #include "./menu.hpp"
 #include "./point_lights.hpp"
@@ -583,16 +585,23 @@ void OnDestroyDeviceAoDebug(reshade::api::device* device) {
 
 // Bounce light into the game's light buffer before the background composite (gi.hpp); the
 // composite's pipeline state is restored before its own draw.
-// A/B test of the mod's copy of the background composite (Composite_0x3ED01E99, groundwork for SSR;
-// composite.hpp binds its ambient probes).
+// A/B test of the mod's copy of the background composite (Composite_0x3ED01E99; composite.hpp binds
+// its ambient probes and the screen space reflections). SSR needs the copy too.
 float replace_composite = 0.f;
 
+bool ReplaceComposite(reshade::api::command_list*) {
+  return replace_composite != 0.f || ssr::Enabled();
+}
+
 bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
-  if (gi::Enabled()) {
-    const D3D11StateBackup state_backup(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  scene_color::OnBackgroundCompositeDraw(context);
+  if (gi::Enabled() || ssr::Enabled()) {
+    const D3D11StateBackup state_backup(context);
     gi::OnBackgroundCompositeDraw(cmd_list);
+    ssr::OnBackgroundCompositeDraw(cmd_list);
   }
-  composite::OnDraw(cmd_list, replace_composite != 0.f);
+  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(context));
   return true;
 }
 
@@ -656,8 +665,8 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &OnSceneToBackBufferDrawn}},
     {0xB5910EBC, {.crc32 = 0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},  // eye adaptation (1x1)
-    // Global illumination: scene copy before the bloom is added, bounce light before the composite.
-    {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &gi::OnBloomCompositeDraw}},
+    // GI and SSR: previous frame's scene copied before the bloom is added (scene_color.hpp).
+    {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &scene_color::OnBloomCompositeDraw}},
     // Fullscreen fog (both variants): replaced only while Fog Strength / Hue Preservation differ from
     // vanilla; Hue Preservation gets the scene before the fog at t20 (fog.hpp).
     {0x57A9C406,
@@ -680,10 +689,10 @@ renodx::mods::shader::CustomShaders custom_shaders = {
      {
          .crc32 = 0x3ED01E99,
          .code = __0x3ED01E99,
-         .on_replace = [](reshade::api::command_list*) { return replace_composite != 0.f; },
+         .on_replace = &ReplaceComposite,
          .on_draw = &OnBackgroundCompositeDraw,
          .on_drawn = &composite::OnDrawn,
-     }},  // Background composite (GI before it); the mod's copy only for the A/B test (SSR groundwork)
+     }},  // Background composite: GI and SSR passes before it; the mod's copy with SSR (or the A/B test)
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
@@ -1715,6 +1724,62 @@ renodx::utils::settings::Settings settings = {
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "SSREnable",
+        .binding = &shader_injection.custom_ssr,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Screen Space Reflections",
+        .section = "Screen Space Reflections",
+        .tooltip = "Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars,\n"
+                   "neon) instead of the game's baked environment map, which stays where a ray finds nothing.\n"
+                   "Uses the previous frame's image. Water has its own reflections and is unchanged.",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSRStrength",
+        .binding = &shader_injection.custom_ssr_strength,
+        .default_value = 100.f,
+        .label = "Strength",
+        .section = "Screen Space Reflections",
+        .tooltip = "How much of the environment map reflection is replaced where a ray hit something.",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSRQuality",
+        .binding = &shader_injection.custom_ssr_quality,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Quality",
+        .section = "Screen Space Reflections",
+        .tooltip = "Steps per ray: Low 16, Medium 32, High 64. More steps find thin objects and far hits.",
+        .labels = {"Low", "Medium", "High"},
+        .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSRMaxRoughness",
+        .binding = &shader_injection.custom_ssr_max_roughness,
+        .default_value = 50.f,
+        .label = "Max Roughness",
+        .section = "Screen Space Reflections",
+        .tooltip = "Rougher surfaces than this keep the environment map. Lower: only mirror like and wet\n"
+                   "surfaces, cheaper. Reflections on rougher surfaces are blurred accordingly.",
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SSRDebug",
+        .binding = &shader_injection.custom_ssr_debug,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Debug View",
+        .section = "Screen Space Reflections",
+        .tooltip = "Shows only the screen space reflection on the world (black = no hit), before Fresnel\n"
+                   "and the surface's specular color.",
+        .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "ReactivePupils",
         .binding = &pupils::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -1867,6 +1932,8 @@ void OnPresetOff() {
       {"SSSPointLightsMask", 0.f},
       {"GIEnable", 0.f},
       {"GIDebug", 0.f},
+      {"SSREnable", 0.f},
+      {"SSRDebug", 0.f},
       {"AOResolution", 0.f},
       {"AOResolutionVanilla", 0.f},
       {"AODebug", 0.f},
@@ -2458,7 +2525,9 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   ao_full::Use(fdw_reason, &shader_injection);
   composite::Use(fdw_reason);
   fog::Use(fdw_reason, &shader_injection);
+  scene_color::Use(fdw_reason, &shader_injection);
   gi::Use(fdw_reason, &shader_injection);
+  ssr::Use(fdw_reason, &shader_injection);
   motion_blur::Use(fdw_reason, &shader_injection);
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);

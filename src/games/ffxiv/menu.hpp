@@ -106,7 +106,7 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
                || setting->section == "Characters") {
       setting_page = 2;
     } else if (setting->section == "Ambient Occlusion" || setting->section == "Lighting (Experimental)"
-               || setting->section == "Global Illumination") {
+               || setting->section == "Global Illumination" || setting->section == "Screen Space Reflections") {
       setting_page = 3;
     }
     setting->is_visible = [setting, section = setting->section, setting_page,

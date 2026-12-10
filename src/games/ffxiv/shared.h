@@ -81,8 +81,13 @@ struct ShaderInjectData {
   float custom_fog_hue;       // 0..1, fog keeps the hue of the surface behind it, 0 = vanilla
   float custom_motion_blur_camera;  // 0..1, share of the camera's motion in the blur (motion_blur.hpp)
   float custom_motion_blur_object;  // 0..1, share of the objects' own motion in the blur
+  // Screen space reflections (ssr.hpp)
+  float custom_ssr;                 // 0 = off, 1 = on
+  float custom_ssr_strength;        // 0..1, share of the cubemap reflection replaced where a ray hits
+  float custom_ssr_quality;         // 0 Low, 1 Medium, 2 High (ray steps)
+  float custom_ssr_max_roughness;   // 0..1, rougher surfaces keep the cubemap
+  float custom_ssr_debug;           // 1 = only the screen space reflection
   float padding2;
-  float padding3;
 };
 
 #ifdef __cplusplus
@@ -179,6 +184,11 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_PUPIL_SCALE         shader_injection.custom_pupil_scale
 #define CUSTOM_FOG_STRENGTH        shader_injection.custom_fog_strength
 #define CUSTOM_FOG_HUE             shader_injection.custom_fog_hue
+#define CUSTOM_SSR                 shader_injection.custom_ssr
+#define CUSTOM_SSR_STRENGTH        shader_injection.custom_ssr_strength
+#define CUSTOM_SSR_QUALITY         shader_injection.custom_ssr_quality
+#define CUSTOM_SSR_MAX_ROUGHNESS   shader_injection.custom_ssr_max_roughness
+#define CUSTOM_SSR_DEBUG           shader_injection.custom_ssr_debug
 
 #include "../../shaders/renodx.hlsl"
 #endif

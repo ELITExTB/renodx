@@ -166,6 +166,22 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 | Quality | Medium | Directions and steps per pixel and frame (Low 1 x 6, Medium 1 x 10, High 2 x 12); the directions change every frame and are averaged over time. |
 | Debug View | Off | Shows only the bounce light on screen, 4x brightened (black = none). In the image it is multiplied by the surface color. |
 
+### Screen space reflections (Experimental)
+
+Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars, neon signs)
+instead of the game's baked environment map, which stays wherever a ray finds nothing (off screen,
+behind objects, the sky). One ray per pixel in the mirror direction, blurred by the surface's
+roughness; it reuses the previous frame's image. The world's surfaces only: characters, water and
+glass keep their own reflections. Off by default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Screen Space Reflections | Off | Replaces the environment map reflection of the world where a ray hits something on screen. |
+| Strength | 100 | How much of the environment map reflection is replaced at a hit. |
+| Quality | Medium | Steps per ray: Low 16, Medium 32, High 64. More steps find thin objects and far hits. |
+| Max Roughness | 50 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
+| Debug View | Off | Shows only the screen space reflection on the world (black = no hit). |
+
 ### Characters
 
 | Setting | Default | What it does |
@@ -181,7 +197,7 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 
 ## Known limitations
 
-- Contact shadows and screen space AO only see what is on screen.
+- Contact shadows, screen space AO, GI and reflections only see what is on screen.
 - Sky Occlusion needs the game's sun shadows; it has no effect where the game draws none.
 - Forward lit objects (some effects and transparent materials) don't get the new diffuse BRDF or
   contact shadows.
@@ -197,6 +213,7 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 
 RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo, modernized by ELITExTB.
 Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Global illumination after Therrien et al. (visibility bitmask indirect lighting, 2023), own implementation.
+Screen space reflections inspired by AMD FidelityFX SSSR, own implementation.
 CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr.
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
 inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),

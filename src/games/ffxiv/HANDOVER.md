@@ -653,6 +653,21 @@ Open, not changed:
   header, honoring a D3D11.1 constant offset) into a structured buffer at PS t20 before the draw;
   the shader loops over that (loads are always dynamic), the header stays in the cbuffer.
   fxc listing: 432 slots (game's original ~600). Verified in game (Tom): A/B identical, fps equal.
+  Stage 1 built (Dec 2026, untested in game): ssr.hpp. Before the first background composite
+  (same hook as the GI): ssr_trace (full res, one mirror ray per pixel below Max Roughness,
+  perspective correct screen march against the view positions, hit = farther than the surface by
+  less than max(0.25 m, 3 %), 5 bisection steps, back face reject, previous frame's scene color
+  reprojected at the hit surface, confidence faded at screen edges / ray end / roughness limit)
+  writes mip 0 of an rgba16f pyramid (premultiplied) and a blur level (cone of the composite's
+  cubemap mip (1 - (1 - r)^2) * 6 on an assumed 128 texel face, as pixels at the hit distance);
+  ssr_downsample builds mips 1-5. The composite (ssr_sample.hlsli, t21/t22 bound by composite.hpp)
+  reads the level with manual bilinear per mip and replaces F * env * (0.35 + 0.65 diffuse) by
+  F * ssr where it hit; specular occlusion and specular color stay. Roughness = G-buffer 1 .y pulled
+  to 0.2 by wetness (.w), as the composite. Refactors: the previous frame's scene copy moved from
+  gi.hpp to scene_color.hpp (shared by GI and SSR), the compute state save/restore to
+  compute_backup.hpp. Settings: SSREnable, SSRStrength, SSRQuality (16/32/64 steps),
+  SSRMaxRoughness (0.5), SSRDebug (only the reflection). Stage 2 ideas: GGX sampled rays + temporal
+  and spatial denoise (SSSR), Hi-Z tracing with the AO pyramid, half res.
   The select chain also explains
   the image difference: it blends rows with float mads, so the uint envSpaceType (1, 3) is a
   denormal and flushes to 0. Lesson for asm_to_hlsl.py output in general: a dynamically indexed
