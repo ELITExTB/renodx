@@ -1,0 +1,11 @@
+{
+  "$schema": "https://cdn.jsdelivr.net/gh/clshortfuse/renodx/renodx-metadata-schema.json",
+  "id": "ffxivevercold",
+  "title": "Final Fantasy XIV: Evercold Benchmark",
+  "maintainers": [
+    "Ersh",
+    "Pumbo",
+    "Maple"
+  ],
+  "status": "experimental"
+}

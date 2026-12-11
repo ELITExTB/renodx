@@ -1,0 +1,198 @@
+// CORTAO main pass on FFXIV (occlusion only, 16 rays, occluder lookup table), plus the depth edges
+// for the mod's XeGTAO style denoiser. CORTAO_SAMPLE_COUNT is set by the permutation file.
+// Dispatched behind the game's AO main pass (b0 camera, b1 XeGTAO constants still bound).
+//
+// Sky occlusion (sky_occlusion_horizons, t28/t29 bound while it is on): every ray the screen
+// space misses is tested against the horizons of the height maps, so both occlusions share one
+// bit mask (no double counting, the normal's hemisphere for free, and the denoisers smooth both).
+// Rays below the horizontal see the ground, which only reflects the sky it gets itself: each open
+// one adds the share the horizons take from flat ground here (expected value, not a random bit: no
+// noise, and the mod outputs no bent normal), so ceilings and undersides under cover don't stay
+// brighter than everything around them.
+#include "./ao_cortao_common.hlsli"
+#include "./sky_occlusion_common.hlsli"
+
+#define CORTAO_RAY_COUNT 16
+#define CORTAO_OCCLUDER_LOOKUP_TABLE 1
+#include "./cortao/CORTAOMainPass.h"
+
+Texture2D<float> g_PackedT : register(t26);           // R32_FLOAT packed data, 6 mips
+Texture2D<float4> g_FullNormalT : register(t21);      // full res G-buffer normals
+Texture3D<float> g_OccluderLutT : register(t27);      // 24x24x16 R16_UNORM
+Texture2D<uint2> g_SkyHorizonsT : register(t28);      // half res, SkyHorizon (unbound: no sky occlusion)
+Buffer<float4> g_SkyData : register(t29);
+RWTexture2D<float2> u_ao : register(u0);  // x: AO with sky occlusion, y: without (light shaders)
+RWTexture2D<float> u_edges : register(u1);
+
+static uint2 g_size;
+static float g_power;
+static float g_center_z;
+
+cortao_half3 cortao_loadNormal(cortao_int2 pixelCoords) {
+  return CortaoViewNormal(g_FullNormalT.Load(int3(pixelCoords, 0)).xyz);
+}
+
+// Point sampling, nearest mip, border 0 (SampleLevel with a point/border sampler).
+cortao_uint cortao_samplePackedData(cortao_float2 texCoords, cortao_float mipmap) {
+  uint mip = (uint)clamp(floor(mipmap + 0.5f), 0.f, float(CORTAO_MIPS - 1u));
+  uint2 size = max(g_size >> mip, uint2(1u, 1u));
+  float2 coords = floor(texCoords * float2(size));
+  if (any(coords < 0.f) || any(coords >= float2(size))) return 0u;
+  return asuint(g_PackedT.Load(int3(int2(coords), mip)));
+}
+
+// Point sampling with clamp to edge.
+cortao_uint cortao_sampleOccluderLookupTable(cortao_float3 texCoords) {
+  int3 coords = clamp(int3(floor(texCoords * float3(24.f, 24.f, 16.f))), int3(0, 0, 0), int3(23, 23, 15));
+  return (uint)(g_OccluderLutT.Load(int4(coords, 0)) * 65535.f + 0.5f);
+}
+
+float LinearDepth(int2 p) {
+  p = clamp(p, int2(0, 0), int2(g_size) - 1);
+  return asfloat(asuint(g_PackedT.Load(int3(p, 0))));
+}
+
+// The rays the screen space left open, tested against the sky horizons: returns the combined
+// occlusion (1 - occluded rays / 16), blended in by the strength and the far map's edge fade.
+float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray_bits) {
+  uint2 half_size;
+  g_SkyHorizonsT.GetDimensions(half_size.x, half_size.y);
+  if (half_size.x == 0u) return occlusion;
+
+  // Sky space position (x = world x, y = -world z) for the edge fade.
+  const float4 c3 = cConstant0[3];
+  const float2 uv = (float2(pixel) + 0.5f) / float2(g_size);
+  const float4 main_view = float4((c3.xy * uv + c3.zw) * g_center_z, -g_center_z, 1.f);
+  const float2 sky_xy = float2(dot(g_SkyData[SKY_DATA_MAIN_VIEW], main_view), dot(g_SkyData[SKY_DATA_MAIN_VIEW + 1u], main_view));
+  const float2 far_uv = SkyMapUv(sky_xy, g_SkyData[SKY_DATA_FAR_MAP]);
+  if (!InsideSkyMap(far_uv)) return occlusion;
+  const float amount = saturate(CUSTOM_SKY_OCCLUSION) * SkyEdgeFade(far_uv);
+  if (amount <= 0.f) return occlusion;
+
+  // Half res texel: the sky pass searched at the top left pixel of each 2x2 block. Of the texel
+  // this pixel belongs to and the next one on each axis, the one with the closest depth (the own
+  // texel first, so it wins ties), so a foreground edge takes no background horizons (no halo the
+  // depth aware denoiser would keep).
+  const int2 base = pixel >> 1;
+  int2 best = int2(-1, -1);
+  float best_delta = 1e30f;
+  [unroll]
+  for (uint i = 0u; i < 4u; ++i) {
+    const int2 candidate = min(base + int2(i & 1u, i >> 1u), int2(half_size) - 1);
+    const float z = LinearDepth(candidate * 2);
+    const float delta = abs(z - g_center_z);
+    if (z > 0.f && delta < best_delta) {
+      best = candidate;
+      best_delta = delta;
+    }
+  }
+  if (best.x < 0) return occlusion;
+  const uint2 horizons = g_SkyHorizonsT.Load(int3(best, 0));
+  if ((horizons.x | horizons.y) == 0u) return occlusion;
+
+  // CORTAO's rays sit at fixed elevations around the normal (the flattest at 10 degrees on flat
+  // ground). Each ray tested here is moved randomly within its own ring (r^2 from i/16 to
+  // (i + 1)/16, the same for all rays of the pixel), so low horizons count and on flat ground the
+  // expected occluded share is exactly sin^2 of the horizon.
+  const float azimuth_offset = SkyAzimuthOffset(uint2(best));
+  const float jitter = float(cortao_hash(cortao_seed(uint2(pixel)) ^ CortaoFrameSeed()) >> 8u) * (1.f / 16777216.f);
+  uint sky_bits = 0u;
+  uint open_down = 0u;
+  for (uint ray = 0u; ray < CORTAO_RAY_COUNT; ++ray) {
+    if ((ray_bits & (1u << ray)) != 0u) continue;
+    const float angle = float(ray) * CORTAO_GOLDEN_ANGLE;
+    const float r = sqrt((float(ray) + jitter) * (1.f / float(CORTAO_RAY_COUNT)));
+    const float3 view = mul(float3(cos(angle) * r, sin(angle) * r, sqrt(max(0.f, 1.f - r * r))), tangent_space);
+    const float3 world = mul(view, (float3x3)m_ViewMatrix);  // m_ViewMatrix is orthonormal
+    if (world.y <= 0.f) {
+      ++open_down;
+      continue;
+    }
+    float bin = atan2(-world.z, world.x) * (4.f / AO_PI) - azimuth_offset;
+    bin -= 8.f * floor(bin * 0.125f);
+    const uint k = min((uint)bin, SKY_HORIZON_DIRECTIONS - 1u);
+    const float horizon = lerp(SkyHorizon(horizons, k), SkyHorizon(horizons, (k + 1u) & 7u), frac(bin));
+    if (world.y < horizon) sky_bits |= 1u << ray;
+  }
+  float occluded = float(countbits(ray_bits | sky_bits));
+  if (open_down > 0u) {
+    // Sky the ground around here gets: on flat ground each direction loses sin^2 of its horizon.
+    float ground_occlusion = 0.f;
+    [unroll]
+    for (uint k = 0u; k < SKY_HORIZON_DIRECTIONS; ++k) {
+      const float h = SkyHorizon(horizons, k);
+      ground_occlusion += h * h;
+    }
+    occluded += float(open_down) * ground_occlusion * (1.f / float(SKY_HORIZON_DIRECTIONS));
+  }
+  const float combined = 1.f - occluded * (1.f / float(CORTAO_RAY_COUNT));
+  return lerp(occlusion, combined, amount);
+}
+
+void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
+                        cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
+  const float2 result = float2(SkyOcclusion(pixelCoords, occlusion, (float3x3)tangentSpaceTransform, rayBits), occlusion);
+  u_ao[pixelCoords] = saturate(max(0.03f, pow(max(result, 1e-6f), g_power)));
+}
+
+uint2 Deinterleave(uint index) {
+  uint2 p = uint2(index, index) >> uint2(0, 1);
+  p &= 0x5555u;
+  p = (p ^ (p >> 1u)) & 0x3333u;
+  p = (p ^ (p >> 2u)) & 0x0f0fu;
+  p = (p ^ (p >> 4u)) & 0x00ffu;
+  return p;
+}
+
+[numthreads(16, 16, 1)]
+void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
+  g_FullNormalT.GetDimensions(g_size.x, g_size.y);
+  const uint2 pixel = group_id.xy * 16u + Deinterleave(local_index);
+  if (any(pixel >= g_size)) return;
+  // CORTAO is physically based: no extra contrast power like the game's XeGTAO (cConstant0[4].y,
+  // which made flat ground grey). Strength 100% = the physical result.
+  g_power = CUSTOM_AO_STRENGTH;
+
+  // Depth edges (XeGTAO) for the denoiser.
+  const int2 p = int2(pixel);
+  float center_z = LinearDepth(p);
+  g_center_z = center_z;
+  {
+    float4 edges = float4(LinearDepth(p + int2(-1, 0)), LinearDepth(p + int2(1, 0)),
+                          LinearDepth(p + int2(0, -1)), LinearDepth(p + int2(0, 1)))
+                   - center_z;
+    float2 slopes = 0.5f * float2(edges.y - edges.x, edges.w - edges.z);
+    float4 adjusted = edges + float4(slopes.x, -slopes.x, slopes.y, -slopes.y);
+    edges = min(abs(edges), abs(adjusted));
+    u_edges[pixel] = center_z > 0.f ? PackEdges(saturate(1.25f - edges / (center_z * 0.011f))) : 1.f;
+  }
+
+  u_ao[pixel] = 1.f.xx;  // sky, overwritten by cortao_writeResult otherwise
+  if (center_z <= 0.f) return;
+
+  // Parameters (CORTAOParameters.h populateMainPassParameters) from the game's XeGTAO constants:
+  // view ray = c3.xy * uv + c3.zw, so the projection back is uv = (ray - c3.zw) / c3.xy.
+  const float4 c3 = cConstant0[3];
+  const float max_screenspace_radius_height_ratio = 0.2f;
+  float max_apparent = abs(c3.y) * max_screenspace_radius_height_ratio;
+
+  float radius = AoEffectRadius(cConstant0[0], center_z);
+
+  CORTAOMainPassParameters params;
+  params.packedResolution = g_size.x | (g_size.y << 16u);
+  params.randomSeed = CortaoFrameSeed();
+  params.normalBias = abs(c3.x) / float(g_size.x) * 0.70710678f;
+  params.radius = radius;
+  params.unprojectParams = c3;
+  params.projectionParams = float4(1.f / c3.x, 1.f / c3.y, c3.z / c3.x, c3.w / c3.y);
+  params.maxApparentCircleRadiusCoefficient = max_apparent * rsqrt(max_apparent * max_apparent + 1.f);
+  params.mipBias = log2(float(g_size.y) / abs(c3.y)) - 4.f;
+  params.inverseMaxSlopeCompensation = 1.f / max(CUSTOM_AO_SLOPE_COMP, 1.f);
+  params.backfaceThreshold = 0.5f;
+  params.backfaceBoost = saturate(CUSTOM_AO_BACKFACE_BOOST);
+  params._padding0 = 0u;
+  params._padding1 = 0u;
+  params._padding2 = 0u;
+
+  cortao_mainPass(pixel, params);
+}

@@ -1,0 +1,63 @@
+# FFXIV Evercold benchmark mod: handover notes
+
+Port of `src/games/ffxiv` (`ffxiv-modernize` at "Water Sharpness default 75", after 1.11.1) to the
+Evercold benchmark (`game\ffxiv_dx11.exe`, a build newer than the live 7.x game). Read
+`../ffxiv/HANDOVER.md` first: the architecture, workflow and lessons there apply here too. This
+file only lists what differs. Commits: `[mod:ffxivevercold] Summary`.
+
+## Sources
+
+Dec 2026 (benchmark release day): DevKit traces of the benchmark scenes, character select and
+character creation (two small frames), and a full shader dump (fxc disassembly of every shader,
+3Dmigoto HLSL where it decompiled). `scripts/compare_hashes.py` on the dump: every hooked hash of
+the game is present except the ones in the table below.
+
+## Shader map (game 7.x -> Evercold)
+
+| Pass | Game (7.x) | Evercold | Notes |
+|---|---|---|---|
+| Tone map, LUT, bloom, vignette, scene copies, AO, velocity, eye adaptation, water reflections, letterbox | | same | identical bytecode |
+| Background composite | 0x3ED01E99 | 0x82A522E3 | textures one register lower (LightDiffuse t2, GBuffer t4..t8, ViewPosition t9); g_ShaderTypeParameter is the constant buffer b3, g_BGAmbientParameter b4 |
+| SSR normal buffer | 0x9BDF8B36 | 0x846FACE3 | not hooked |
+| SSR specular weight | 0xDA88B885 | 0xB4575E95 | skipped while the mod's SSR ran; the rest of the chain is identical |
+| Fog | 0x57A9C406 | 0xD636BE93 | new t4 G-buffer 1: pixels with bit 7 of its alpha get no fog (output 0) |
+| Fog, second variant | 0xDB1A07BF | 0xE2DE11FC | depth clamped to cFogParam[5].w before the sky test |
+| Shadowed suns | 0x9DC59665, 0xEEB01C17, 0xEFF706B6, 0xABA675C4, 0x5FA9D33C, 0x0E4B9506, 0x71EEC21F, 0x6A2EEAD2 | 0x3ED41389, 0x98E47D50, 0xDACFF6E2, 0x2763B979, 0xAFF6A43C, 0x13430823, 0xFE76CE71, 0x587224A7 | G-buffer 1/2 at t3/t4, generated (`suns/`) |
+| Lights, shadowless suns, AO masks, irises | | all new hashes | regenerated from the dump |
+
+## g_ShaderTypeParameter as a constant buffer
+
+The material table (256 x 128 bytes, indexed by G-buffer 0 .w * 255 * 8 rows) was a structured
+buffer at t2 in 7.x. Evercold binds it as a constant buffer (lights b2 or b4, irises b4, AO masks
+b2, composite b3) read with a dynamic index. fxc compiles an integer read of a dynamically indexed
+cbuffer into a select chain over all rows (thousands of instructions, uint fields read as 0), the
+same problem as the composite's g_AmbientParamArray in the game. So:
+
+- `scripts/asm_to_hlsl.py` declares such a cbuffer as `StructuredBuffer<float4> cbN` at the slot in
+  `CBUFFER_ROWS_SLOTS` (g_ShaderTypeParameter t30, g_AmbientParamArray t20); the translated
+  `cbN[row]` reads stay as they are.
+- `shader_types.hpp` copies the bound constant buffer into that structured buffer before a draw of
+  a replaced shader (`Bind(cmd_list, cb_slot)`), once per frame per buffer and offset (it assumes
+  the table doesn't change within a frame), and binds it at PS t30. The generated tables carry each
+  shader's cbuffer register (`shader_types::GeneratedShader`, 255 = none).
+- The composite's g_AmbientParamArray is copied whole (header + 64 probes of 12 rows) to t20 by
+  `composite.hpp`; the header (probe count, sky SH) is read from the cbuffer itself.
+
+## Generated shaders
+
+- `scripts/generate_point_lights.py`: lights and the shadowless suns (G-buffer 1 at t2 or t4,
+  `OnSunLightDraw<2u>` / `<4u>`; 7.x had t3/t5).
+- `scripts/generate_from_asm.py`: new family `suns` (shadowed suns: shadow mask + light param, 2
+  outputs). `PatchSun` finds N.L (`rNL.z = saturate(dot(n, g_LightParam.m_Direction))` after
+  `rNL.xy = shadow^2`), multiplies the contact shadow squared into the shadow terms there, computes
+  the diffuse BRDF factor and replaces `nl.xxx * nl.zzz` with it. The fake specular lights stay as
+  the game draws them (the 7.x hand ports only refactored them).
+- Irises: 112 variants (7.x: 56), the selector catches more of them.
+
+## Not verified yet
+
+Nothing here is tested in the benchmark yet; there was no fxc in the session (the user's build is
+the reference). Things to check first: the composite A/B test against vanilla (probes, sky SH,
+material table), *Lights Off (Debug)* (regenerated lights run), the fog's G-buffer 1 mask, and
+the new compute passes after the AO (0x75A6E37C, 0x781D2760, 0xE1C6AFE8, 0xF0BDDC11, 0x9E2757AD,
+0x631C5F2F) and 0x12E37F9E, which draws into the AO output: they may interact with the mod's AO.

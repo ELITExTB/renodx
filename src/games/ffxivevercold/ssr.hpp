@@ -1,0 +1,237 @@
+/*
+ * Screen space reflections for FFXIV's world (stage 1: one mirror ray per pixel, blurred by
+ * roughness from a mip pyramid; ideas from AMD FidelityFX SSSR, own implementation).
+ *
+ * The background composite (0x82A522E3) reflects the ambient probes' cubemaps. The mod's copy of
+ * it (Composite_0x82A522E3, composite.hpp) replaces that reflection where a screen space ray hits
+ * (ssr_sample.hlsli). Right before the first background composite of the frame, with its bound
+ * view positions (t9), G-buffers 0/1/4 (t4/t5/t8) and camera constants (b0/b1, rebound to the
+ * compute stage):
+ *   - ssr_hiz_build / ssr_hiz_downsample: Hi-Z pyramid of the view positions (closest and
+ *     farthest 1 / depth per cell, levels 1 to 6),
+ *   - ssr_trace: full res, one ray in the mirror direction per pixel smoother than the roughness
+ *     limit, through the Hi-Z cells down to the view positions; a hit takes the previous frame's scene color
+ *     (scene_color.hpp) at the hit surface. Writes mip 0 of the pyramid (premultiplied color,
+ *     confidence) and the blur level (cone of the roughness at the hit distance),
+ *   - ssr_downsample: mips 1 to 5,
+ * and the composite reads the pyramid at t21 and the blur level at t22, bound by composite.hpp.
+ * The game's own screen space reflections ("Real-time Reflections", traced and blurred after the
+ * composite and blended onto the scene by 0x79367196) are skipped at that blend while these ran,
+ * else the world would reflect twice. Its water passes don't read that result.
+ */
+
+#pragma once
+
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
+#include <include/reshade.hpp>
+
+#include "./ao_full.hpp"
+#include "./composite.hpp"
+#include "./compute_backup.hpp"
+#include "./scene_color.hpp"
+#include "./shared.h"
+
+namespace ssr {
+
+using Microsoft::WRL::ComPtr;
+
+struct State {
+  // Pipelines on the first D3D11 device (as ao_full, whose constants layout and helpers are used).
+  reshade::api::device* device = nullptr;
+  reshade::api::pipeline trace = {0u};
+  reshade::api::pipeline downsample = {0u};
+  reshade::api::pipeline hiz_build = {0u};
+  reshade::api::pipeline hiz_downsample = {0u};
+
+  uint32_t width = 0u;
+  uint32_t height = 0u;
+  ao_full::Pyramid pyramid;  // r16g16b16a16_float: color * confidence, confidence
+  ao_full::Texture blur;     // r16_float: pyramid level to read
+  ao_full::Pyramid hiz;      // r32g32_float, half size: Hi-Z levels 1 to 6 (ssr_common.hlsli)
+
+  // Traced this frame (main scene composite found, the passes run once per frame).
+  bool ran_this_frame = false;
+};
+
+inline State state;
+inline ShaderInjectData* injection = nullptr;
+
+inline bool Enabled() {
+  return injection != nullptr && injection->custom_ssr != 0.f;
+}
+
+inline void DestroyTextures(reshade::api::device* device) {
+  ao_full::DestroyPyramid(device, state.pyramid);
+  ao_full::DestroyTexture(device, state.blur);
+  ao_full::DestroyPyramid(device, state.hiz);
+  state.width = 0u;
+  state.height = 0u;
+}
+
+inline void OnInitDevice(reshade::api::device* device) {
+  if (device->get_api() != reshade::api::device_api::d3d11 || state.device != nullptr) return;
+  state.device = device;
+  state.trace = ao_full::CreateComputePipeline(device, __ssr_trace);
+  state.downsample = ao_full::CreateComputePipeline(device, __ssr_downsample);
+  state.hiz_build = ao_full::CreateComputePipeline(device, __ssr_hiz_build);
+  state.hiz_downsample = ao_full::CreateComputePipeline(device, __ssr_hiz_downsample);
+}
+
+inline void OnDestroyDevice(reshade::api::device* device) {
+  if (device != state.device) return;
+  DestroyTextures(device);
+  for (auto* pipeline : {&state.trace, &state.downsample, &state.hiz_build, &state.hiz_downsample}) {
+    if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
+  }
+  state = {};
+}
+
+// Before every background composite: the passes at the first one of the frame whose view positions
+// have the scene color's size (not the character window's preview). The caller saves and restores
+// the pixel pipeline state.
+inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
+  if (!Enabled() || state.ran_this_frame || cmd_list->get_device() != state.device) return;
+  if (state.trace.handle == 0u || state.downsample.handle == 0u || state.hiz_build.handle == 0u
+      || state.hiz_downsample.handle == 0u || ao_full::state.constants_layout.handle == 0u) return;
+  auto* device = cmd_list->get_device();
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+
+  std::array<ID3D11ShaderResourceView*, composite::TEXTURE_COUNT> composite_srvs = {};
+  context->PSGetShaderResources(0u, static_cast<UINT>(composite_srvs.size()), composite_srvs.data());
+  std::array<ID3D11Buffer*, 2> composite_constants = {};
+  context->PSGetConstantBuffers(0u, 2u, composite_constants.data());
+  // Owned references from the Get calls, released on every path.
+  auto release = [&]() {
+    for (auto* view : composite_srvs) {
+      if (view != nullptr) view->Release();
+    }
+    for (auto* buffer : composite_constants) {
+      if (buffer != nullptr) buffer->Release();
+    }
+  };
+  ID3D11ShaderResourceView* gbuffer_srv = composite_srvs[composite::GBUFFER_SLOT];
+  ID3D11ShaderResourceView* gbuffer1_srv = composite_srvs[composite::GBUFFER1_SLOT];
+  ID3D11ShaderResourceView* gbuffer4_srv = composite_srvs[composite::GBUFFER4_SLOT];
+  ID3D11ShaderResourceView* view_position_srv = composite_srvs[composite::VIEW_POSITION_SLOT];
+  if (gbuffer_srv == nullptr || gbuffer1_srv == nullptr || gbuffer4_srv == nullptr || view_position_srv == nullptr
+      || composite_constants[0] == nullptr || composite_constants[1] == nullptr) {
+    release();
+    return;
+  }
+  ComPtr<ID3D11Resource> view_position_resource;
+  view_position_srv->GetResource(&view_position_resource);
+  ComPtr<ID3D11Texture2D> view_position_texture;
+  if (FAILED(view_position_resource.As(&view_position_texture))) {
+    release();
+    return;
+  }
+  D3D11_TEXTURE2D_DESC desc;
+  view_position_texture->GetDesc(&desc);
+  auto* radiance_srv = scene_color::ViewFor(desc.Width, desc.Height);
+  if (radiance_srv == nullptr) {
+    release();
+    return;
+  }
+  if (desc.Width != state.width || desc.Height != state.height) {
+    DestroyTextures(device);
+    if (!ao_full::CreatePyramid(device, desc.Width, desc.Height, reshade::api::format::r16g16b16a16_float, state.pyramid)
+        || !ao_full::CreateTexture(device, desc.Width, desc.Height, reshade::api::format::r16_float, state.blur)
+        || !ao_full::CreatePyramid(device, std::max(desc.Width >> 1u, 1u), std::max(desc.Height >> 1u, 1u),
+                                   reshade::api::format::r32g32_float, state.hiz)) {
+      DestroyTextures(device);
+      release();
+      return;
+    }
+    state.width = desc.Width;
+    state.height = desc.Height;
+  }
+
+  {
+    // Compute passes with the composite's constants at b0/b1 (the game's own bindings restored after).
+    const ComputeBackup compute_backup(cmd_list);
+    // Hi-Z: level 1 from the view positions, then each level from the one below (UAV first: D3D11
+    // drops an SRV bind of a subresource still bound as UAV).
+    ao_full::PushUavs(cmd_list, 0u, {state.hiz.mip_uav[0]});
+    ao_full::PushSrvs(cmd_list, 0u, {{reinterpret_cast<uint64_t>(view_position_srv)}});
+    ao_full::Dispatch(cmd_list, state.hiz_build, std::max(state.width >> 1u, 1u), std::max(state.height >> 1u, 1u));
+    for (uint32_t mip = 1u; mip < ao_full::kPyramidMips; ++mip) {
+      ao_full::PushUavs(cmd_list, 0u, {state.hiz.mip_uav[mip]});
+      ao_full::PushSrvs(cmd_list, 0u, {state.hiz.mip_srv[mip - 1u]});
+      ao_full::Dispatch(cmd_list, state.hiz_downsample, std::max(state.width >> (mip + 1u), 1u),
+                        std::max(state.height >> (mip + 1u), 1u));
+    }
+    ao_full::PushUavs(cmd_list, 0u, {{0u}});
+
+    ao_full::PushSrvs(cmd_list, 0u, {{reinterpret_cast<uint64_t>(view_position_srv)}, {reinterpret_cast<uint64_t>(gbuffer_srv)},
+                                     {reinterpret_cast<uint64_t>(gbuffer1_srv)}, {reinterpret_cast<uint64_t>(radiance_srv)},
+                                     {reinterpret_cast<uint64_t>(gbuffer4_srv)}, state.hiz.srv});
+    ao_full::PushUavs(cmd_list, 0u, {state.pyramid.mip_uav[0], state.blur.uav});
+    ao_full::Dispatch(cmd_list, state.trace, state.width, state.height);
+    ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
+    ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
+
+    for (uint32_t mip = 1u; mip < ao_full::kPyramidMips; ++mip) {
+      ao_full::PushSrvs(cmd_list, 0u, {state.pyramid.mip_srv[mip - 1u]});
+      ao_full::PushUavs(cmd_list, 0u, {state.pyramid.mip_uav[mip]});
+      ao_full::Dispatch(cmd_list, state.downsample, std::max(state.width >> mip, 1u), std::max(state.height >> mip, 1u));
+      ao_full::PushUavs(cmd_list, 0u, {{0u}});
+    }
+    ao_full::PushSrvs(cmd_list, 0u, {{0u}});
+  }
+  release();
+  state.ran_this_frame = true;
+  scene_color::state.used_this_frame = true;
+}
+
+// The mod's reflections were traced this frame (the game's own are skipped then, addon.cpp).
+inline bool Ran() {
+  return Enabled() && state.ran_this_frame;
+}
+
+// Pyramid and blur level for the composite being drawn (null without a trace of its size).
+inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(reshade::api::command_list* cmd_list) {
+  if (!Ran() || cmd_list->get_device() != state.device) return {};
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  ComPtr<ID3D11ShaderResourceView> view;
+  context->PSGetShaderResources(composite::VIEW_POSITION_SLOT, 1u, &view);
+  ComPtr<ID3D11Resource> resource;
+  if (view != nullptr) view->GetResource(&resource);
+  ComPtr<ID3D11Texture2D> texture;
+  if (resource == nullptr || FAILED(resource.As(&texture))) return {};
+  D3D11_TEXTURE2D_DESC desc;
+  texture->GetDesc(&desc);
+  if (desc.Width != state.width || desc.Height != state.height) return {};
+  return {reinterpret_cast<ID3D11ShaderResourceView*>(state.pyramid.srv.handle),
+          reinterpret_cast<ID3D11ShaderResourceView*>(state.blur.srv.handle)};
+}
+
+inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
+                      const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
+  state.ran_this_frame = false;
+  // Off: free the textures (about 75 MB at 3440x1440).
+  if (!Enabled() && state.device != nullptr && state.width != 0u) DestroyTextures(state.device);
+}
+
+inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
+  switch (fdw_reason) {
+    case DLL_PROCESS_ATTACH:
+      injection = data;
+      reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
+      reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::register_event<reshade::addon_event::present>(OnPresent);
+      break;
+    case DLL_PROCESS_DETACH:
+      reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
+      reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::unregister_event<reshade::addon_event::present>(OnPresent);
+      break;
+  }
+}
+
+}  // namespace ssr

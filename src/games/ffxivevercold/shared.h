@@ -1,0 +1,197 @@
+#ifndef SRC_GAMES_FFXIV_SHARED_H_
+#define SRC_GAMES_FFXIV_SHARED_H_
+
+// Pushed as 32-bit constants into a constant buffer: keep the size a multiple of 16 bytes
+// (4 floats), pad the end when adding fields.
+struct ShaderInjectData {
+  float peak_white_nits;
+  float diffuse_white_nits;
+  float graphics_white_nits;
+  float tone_map_type;
+
+  float tone_map_exposure;
+  float tone_map_highlights;
+  float tone_map_shadows;
+  float tone_map_contrast;
+
+  float tone_map_saturation;
+  float custom_lut_strength;
+  float custom_black_floor_offset;
+  float custom_film_grain;
+
+  float custom_random;
+  float custom_bloom_radius;
+  float custom_vignette;
+  float swap_chain_custom_color_space;
+
+  float custom_bloom;
+  float custom_bloom_saturation;
+  float custom_bloom_threshold;
+  float custom_bloom_knee;
+  float swap_chain_output_preset;
+
+  float custom_ao_mode;
+  float custom_ao_quality;
+  float custom_ao_strength;
+  float custom_ao_radius;
+  float custom_ao_thickness;
+  float custom_ao_debug;
+  float custom_ao_resolution;  // 0 = half (in the game's passes), 1 = full (mod's own passes)
+  float custom_ao_backface_boost;
+  float custom_ao_slope_compensation;
+  float custom_brdf_diffuse;          // 0 = Lambert (vanilla), 1 = EON, 2 = Proxima (Callisto), 3 = Hammon
+  float custom_brdf_smooth_terminator;
+  float custom_sss;
+  float custom_sss_length;
+  float custom_sss_thickness;
+  float custom_sss_strength;
+  float custom_sss_point_lights;
+  float custom_sdr_display;  // set by the addon: Windows HDR is off
+  float custom_frame_index;  // set by the addon: 0..63, temporal noise offset
+  float custom_frame_time_ms;  // set by the addon: smoothed frame time
+  float custom_motion_blur;
+  float custom_motion_blur_shutter;  // shutter speed, 1/x seconds
+  float custom_motion_blur_samples;
+  float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid (bloom.hpp)
+  float custom_hue_shift;   // 0 = hue of the tone mapped signal, 1 = hue of a soft per channel curve (vanilla like)
+  float custom_sky_occlusion;        // 0..1, large scale AO from the height map (sky_occlusion.hpp)
+  float custom_sky_occlusion_range;  // meters
+  float custom_sky_occlusion_quality;  // 0 = 4 directions per frame, 1 = 8
+  float custom_sharpening;  // 0..1, RCAS after the upscaler (rcas.hlsli)
+  float custom_pupil_scale;  // reactive pupils: iris remap exponent scale, 1 = vanilla (pupils.hpp)
+  // RenoDRT (tone mapper 3, renodx::draw::ToneMapPass)
+  float tone_map_highlight_saturation;
+  float tone_map_blowout;
+  float tone_map_flare;
+  float tone_map_hue_correction;
+  float tone_map_hue_processor;
+  float tone_map_working_color_space;
+  float tone_map_clamp_color_space;
+  float tone_map_clamp_peak;
+  float reno_drt_tone_map_method;
+  float reno_drt_white_clip;
+  float reno_drt_scaling_method;
+  // Screen space global illumination (gi.hpp)
+  float custom_gi;            // 0 = off, 1 = on
+  float custom_gi_debug;      // 1 = only the bounce light in the light buffer
+  float custom_gi_strength;   // 1 = physically scaled one bounce
+  float custom_gi_radius;     // meters
+  float custom_gi_quality;    // 0 Low, 1 Medium, 2 High
+  float custom_fog_strength;  // fog opacity scale, 1 = vanilla (Fog_*.hlsl)
+  float custom_fog_hue;       // 0..1, fog keeps the hue of the surface behind it, 0 = vanilla
+  float custom_motion_blur_camera;  // 0..1, share of the camera's motion in the blur (motion_blur.hpp)
+  float custom_motion_blur_object;  // 0..1, share of the objects' own motion in the blur
+  // Screen space reflections (ssr.hpp)
+  float custom_ssr;                 // 0 = off, 1 = on
+  float custom_ssr_strength;        // 0..1, share of the cubemap reflection replaced where a ray hits
+  float custom_ssr_quality;         // 0 Low, 1 Medium, 2 High (ray steps)
+  float custom_ssr_max_roughness;   // 0..1, rougher surfaces keep the cubemap
+  float custom_ssr_debug;           // 1 = only the screen space reflection
+  float custom_water_reflection_sharpness;  // 0 = vanilla mix of trace and blur, 1 = sharp (WaterReflectionMix)
+};
+
+#ifdef __cplusplus
+static_assert(sizeof(ShaderInjectData) % 16 == 0, "ShaderInjectData must be a multiple of 16 bytes");
+#endif
+
+#ifndef __cplusplus
+#if ((__SHADER_TARGET_MAJOR == 5 && __SHADER_TARGET_MINOR >= 1) || __SHADER_TARGET_MAJOR >= 6)
+cbuffer shader_injection : register(b13, space50) {
+#elif (__SHADER_TARGET_MAJOR < 5) || ((__SHADER_TARGET_MAJOR == 5) && (__SHADER_TARGET_MINOR < 1))
+cbuffer shader_injection : register(b13) {
+#endif
+  ShaderInjectData shader_injection : packoffset(c0);
+}
+
+#define RENODX_TONE_MAP_TYPE        shader_injection.tone_map_type
+#define RENODX_PEAK_WHITE_NITS      shader_injection.peak_white_nits
+#define RENODX_DIFFUSE_WHITE_NITS   shader_injection.diffuse_white_nits
+#define RENODX_GRAPHICS_WHITE_NITS  shader_injection.graphics_white_nits
+#define RENODX_TONE_MAP_EXPOSURE    shader_injection.tone_map_exposure
+#define RENODX_TONE_MAP_HIGHLIGHTS  shader_injection.tone_map_highlights
+#define RENODX_TONE_MAP_SHADOWS     shader_injection.tone_map_shadows
+#define RENODX_TONE_MAP_CONTRAST    shader_injection.tone_map_contrast
+#define RENODX_TONE_MAP_SATURATION  shader_injection.tone_map_saturation
+#define RENODX_TONE_MAP_HIGHLIGHT_SATURATION shader_injection.tone_map_highlight_saturation
+#define RENODX_TONE_MAP_BLOWOUT              shader_injection.tone_map_blowout
+#define RENODX_TONE_MAP_FLARE                shader_injection.tone_map_flare
+#define RENODX_TONE_MAP_HUE_CORRECTION       shader_injection.tone_map_hue_correction
+#define RENODX_TONE_MAP_HUE_PROCESSOR        shader_injection.tone_map_hue_processor
+#define RENODX_TONE_MAP_WORKING_COLOR_SPACE  shader_injection.tone_map_working_color_space
+#define RENODX_TONE_MAP_CLAMP_COLOR_SPACE    shader_injection.tone_map_clamp_color_space
+#define RENODX_TONE_MAP_CLAMP_PEAK           shader_injection.tone_map_clamp_peak
+#define RENODX_RENO_DRT_TONE_MAP_METHOD      shader_injection.reno_drt_tone_map_method
+#define RENODX_RENO_DRT_WHITE_CLIP           shader_injection.reno_drt_white_clip
+#define RENODX_RENO_DRT_SCALING_METHOD       shader_injection.reno_drt_scaling_method
+// RenoDRT's own hue shift stays off: the Hue Shift slider (CUSTOM_HUE_SHIFT) shifts the hue towards
+// a soft per channel curve for every tone mapper, after tone mapping.
+#define RENODX_TONE_MAP_HUE_SHIFT            0.f
+#define RENODX_TONE_MAP_PER_CHANNEL          0.f  // per channel is a scaling method (RENO_DRT_SCALING_METHOD)
+
+// The game's encoded values are displayed on a 2.2 screen, so 2.2 is the decode
+// everywhere and no extra sRGB -> 2.2 correction is applied.
+#define RENODX_GAMMA_CORRECTION              0.f  // GAMMA_CORRECTION_NONE
+#define RENODX_INTERMEDIATE_ENCODING         2.f  // ENCODING_GAMMA_2_2
+#define RENODX_SWAP_CHAIN_DECODING           2.f  // ENCODING_GAMMA_2_2
+#define RENODX_SWAP_CHAIN_GAMMA_CORRECTION   0.f  // GAMMA_CORRECTION_NONE
+#define RENODX_SWAP_CHAIN_CUSTOM_COLOR_SPACE shader_injection.swap_chain_custom_color_space
+#define RENODX_SWAP_CHAIN_OUTPUT_PRESET      shader_injection.swap_chain_output_preset
+
+#define CUSTOM_LUT_STRENGTH        shader_injection.custom_lut_strength
+#define CUSTOM_BLACK_FLOOR_OFFSET  shader_injection.custom_black_floor_offset
+#define CUSTOM_FILM_GRAIN          shader_injection.custom_film_grain
+#define CUSTOM_RANDOM              shader_injection.custom_random
+#define CUSTOM_BLOOM               shader_injection.custom_bloom
+#define CUSTOM_BLOOM_SATURATION    shader_injection.custom_bloom_saturation
+#define CUSTOM_BLOOM_THRESHOLD     shader_injection.custom_bloom_threshold
+#define CUSTOM_BLOOM_KNEE          shader_injection.custom_bloom_knee
+#define CUSTOM_AO_MODE             shader_injection.custom_ao_mode
+#define CUSTOM_AO_QUALITY          shader_injection.custom_ao_quality
+#define CUSTOM_AO_STRENGTH         shader_injection.custom_ao_strength
+#define CUSTOM_AO_RADIUS           shader_injection.custom_ao_radius
+#define CUSTOM_AO_THICKNESS        shader_injection.custom_ao_thickness
+#define CUSTOM_AO_DEBUG            shader_injection.custom_ao_debug
+#define CUSTOM_AO_BACKFACE_BOOST   shader_injection.custom_ao_backface_boost
+#define CUSTOM_AO_SLOPE_COMP       shader_injection.custom_ao_slope_compensation
+#define CUSTOM_BRDF_DIFFUSE        shader_injection.custom_brdf_diffuse
+#define CUSTOM_BRDF_TERMINATOR     shader_injection.custom_brdf_smooth_terminator
+#define CUSTOM_SSS                 shader_injection.custom_sss
+#define CUSTOM_SSS_LENGTH          shader_injection.custom_sss_length
+#define CUSTOM_SSS_THICKNESS       shader_injection.custom_sss_thickness
+#define CUSTOM_SSS_STRENGTH        shader_injection.custom_sss_strength
+#define CUSTOM_SSS_POINT_LIGHTS    shader_injection.custom_sss_point_lights
+#define CUSTOM_SDR_DISPLAY         shader_injection.custom_sdr_display
+#define CUSTOM_FRAME_INDEX         shader_injection.custom_frame_index
+#define CUSTOM_FRAME_TIME_MS       shader_injection.custom_frame_time_ms
+#define CUSTOM_MOTION_BLUR         shader_injection.custom_motion_blur
+#define CUSTOM_MOTION_BLUR_SHUTTER shader_injection.custom_motion_blur_shutter
+#define CUSTOM_MOTION_BLUR_SAMPLES shader_injection.custom_motion_blur_samples
+#define CUSTOM_MOTION_BLUR_CAMERA  shader_injection.custom_motion_blur_camera
+#define CUSTOM_MOTION_BLUR_OBJECT  shader_injection.custom_motion_blur_object
+#define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
+#define CUSTOM_BLOOM_MODE          shader_injection.custom_bloom_mode
+#define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
+#define CUSTOM_VIGNETTE            shader_injection.custom_vignette
+#define CUSTOM_SKY_OCCLUSION       shader_injection.custom_sky_occlusion
+#define CUSTOM_SKY_OCCLUSION_RANGE shader_injection.custom_sky_occlusion_range
+#define CUSTOM_SKY_OCCLUSION_QUALITY shader_injection.custom_sky_occlusion_quality
+#define CUSTOM_SHARPENING          shader_injection.custom_sharpening
+#define CUSTOM_GI                  shader_injection.custom_gi
+#define CUSTOM_GI_DEBUG            shader_injection.custom_gi_debug
+#define CUSTOM_GI_STRENGTH         shader_injection.custom_gi_strength
+#define CUSTOM_GI_RADIUS           shader_injection.custom_gi_radius
+#define CUSTOM_GI_QUALITY          shader_injection.custom_gi_quality
+#define CUSTOM_PUPIL_SCALE         shader_injection.custom_pupil_scale
+#define CUSTOM_FOG_STRENGTH        shader_injection.custom_fog_strength
+#define CUSTOM_FOG_HUE             shader_injection.custom_fog_hue
+#define CUSTOM_SSR                 shader_injection.custom_ssr
+#define CUSTOM_SSR_STRENGTH        shader_injection.custom_ssr_strength
+#define CUSTOM_SSR_QUALITY         shader_injection.custom_ssr_quality
+#define CUSTOM_SSR_MAX_ROUGHNESS   shader_injection.custom_ssr_max_roughness
+#define CUSTOM_SSR_DEBUG           shader_injection.custom_ssr_debug
+#define CUSTOM_WATER_REFLECTION_SHARPNESS shader_injection.custom_water_reflection_sharpness
+
+#include "../../shaders/renodx.hlsl"
+#endif
+
+#endif  // SRC_GAMES_FFXIV_SHARED_H_

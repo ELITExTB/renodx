@@ -1,0 +1,15 @@
+# Changelog – RenoDX Final Fantasy XIV Evercold Benchmark
+
+## Unreleased
+
+### Added
+- First version: a port of the FFXIV mod (ffxiv-modernize, with Water Reflections and Water
+  Sharpness) to the Evercold benchmark, with every feature in it. Tone mapping, color grading,
+  output, bloom, motion blur, the AO modes, sky occlusion, water reflections, sharpening, film grain,
+  ReShade Before UI and the letterbox removal use the game's shaders, which are unchanged.
+- Ported again for the benchmark's shaders: the background composite (`0x82A522E3`, used by Global
+  Illumination and Screen Space Reflections), both fog shaders (`0xD636BE93`, `0xE2DE11FC`), the 8
+  sun shaders (now generated from the disassembly), every light, AO mask and iris shader
+  (regenerated), and the game's SSR chain (`0xB4575E95`).
+- `shader_types.hpp`: the benchmark binds the material table (`g_ShaderTypeParameter`) as a
+  constant buffer; the mod's shaders read a copy of it as a structured buffer (t30).
