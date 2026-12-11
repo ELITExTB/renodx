@@ -820,6 +820,16 @@ Open, not changed:
   wave-correct reflections in the surface shaders = generator over the 420 variants. Open:
   reflection RT resolution (m_BlurRenderTargetPixelSize hints at a reduced blur target, check in a
   trace). Out of scope: wave simulation, foam, caustics, refraction rework.
+  Trace Dec 11 (3440x1440, game reflections on): the whole water chain runs at HALF resolution
+  (1720x720): 5F3C7F36 mask (water meshes) -> 5901A900 trace (water meshes, 64 steps) ->
+  9A2EEC52 / 264796FF blur, each twice (h/v) -> 8DBE0BBF mix, which shows the blur alone below
+  confidence 0.4 and only reaches the sharp half res trace at full confidence. Screenshots: the
+  ship reflections are faint, contourless smears; next to a hull almost nothing (misses).
+  0xD6B8B50C is a fullscreen draw before the world SSR pyramid, not water. So Plan A = replace
+  5901A900 (+ C7460E51) with the mod's Hi-Z walk (hits, contact) AND 8DBE0BBF (show the sharp
+  result, blur only for low confidence/noise). Full resolution would need the 1720x720 targets
+  and the surface shaders' screen scale (cb5[3].zw) changed: later, only if half res still looks
+  soft.
 - **Watch list from the reviews** (do only once Tom sees the problem in game):
   - SSR grazing stretch (ssr_sample.hlsli, 5 taps) has no depth weights: possible bleeding of
     long streaks across object edges (Melchior and Balthasar).
