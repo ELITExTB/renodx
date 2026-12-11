@@ -8,8 +8,8 @@ Before a release, `## Unreleased` is renamed to the version.
 ### Added
 - **Water Reflections** (Screen Space Reflections section, on by default): the game's own water
   reflections, improved. Its trace now takes twice the steps, keeps far hits at full confidence and
-  refines the hit point, and the new **Water Sharpness** slider shows the sharp result instead of
-  the blurred copy the game mostly showed (0 = vanilla). Ships, rocks and buildings show in the
+  refines the hit point, and the new **Water Sharpness** slider (default 75) shows the sharp
+  result instead of the blurred copy the game mostly showed (0 = vanilla). Ships, rocks and buildings show in the
   water instead of a faint smear. Needs Real-time Reflections in the game's settings; still half
   resolution, waves distort it as before.
 

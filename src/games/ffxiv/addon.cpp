@@ -1825,7 +1825,7 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "WaterReflectionSharpness",
         .binding = &shader_injection.custom_water_reflection_sharpness,
-        .default_value = 100.f,
+        .default_value = 75.f,
         .label = "Water Sharpness",
         .section = "Screen Space Reflections",
         .tooltip = "How sharp the water reflections are where a ray hit. 0 = vanilla, which shows mostly its\n"
