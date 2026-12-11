@@ -3,6 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Changed
+- **Hue Shift closer to SDR**: lights the game clips now take both hue and saturation from the
+  clipped SDR color (brightness stays HDR), blended in by how far they go past the clip; unclipped
+  colors are no longer touched. Before, neon stayed bluer and much more saturated than in SDR
+  (measured on purple neon: SDR 313 deg, PsychoV 301 deg with 1.4x, RenoDRT 302 deg with 2.3x the
+  saturation). RenoDRT's Blowout is no longer needed for this.
+
 ## 1.11.0
 
 ### Added

@@ -73,17 +73,20 @@ void main(
 
   float3 hdr = DecodeGame(encoded);
   // Vanilla clips every channel at 1, which turns bright saturated lights towards the strongest
-  // channels (purple neon -> pink). Hue Shift brings that hue shift into HDR: after the tone
-  // mapper, the hue (only) is pulled towards a per channel Uncharted 2 curve of the HDR color,
-  // a soft stand-in for the clip (the approach of the original RenoDX FFXIV mod). Saturation and
-  // brightness stay the tone mapper's. Unlike the hard clip, the soft curve never reaches plain
-  // white, so the cores of bright lights keep a hue (pink, not white or blue), and it turns
-  // midtones less: skin and blonde hair move a little towards yellow (measured +13 deg in
-  // OKLab), not all the way to the clip's (+55 deg, which read as lime with the HDR chroma),
-  // while neon gets most of the vanilla shift (purple 273 -> 287 deg, clip 295).
-  float3 hue_reference = 0.f;
+  // channels and towards white (purple neon -> pale pink). Hue Shift takes that look into HDR
+  // where the game clips: after the tone mapper, hue and saturation (OKLab chroma per lightness)
+  // are blended towards the clipped vanilla color, the brightness stays the tone mapper's. The
+  // blend follows how far the strongest channel goes past the clip (0 at 1, full from 1.5), so
+  // unclipped colors (skin, most of the scene) keep the tone mapper's look. Hue and saturation go
+  // together: the clip's hue alone with the HDR chroma turned clipped blonde hair lime (v2).
+  // v3 (hue towards a per channel Uncharted 2 curve, saturation untouched) measured in HDR
+  // screenshots (Dec 2026, neon): vanilla 313 deg / saturation 0.17, PsychoV 301 deg / 0.24,
+  // RenoDRT 302 deg / 0.39: too blue and too saturated.
+  float3 vanilla = 0.f;
+  float clip_amount = 0.f;
   if (CUSTOM_HUE_SHIFT > 0.f) {
-    hue_reference = renodx::tonemap::uncharted2::BT709(max(hdr, 0.f));
+    vanilla = DecodeGame(saturate(encoded));
+    clip_amount = CUSTOM_HUE_SHIFT * saturate((max(hdr.r, max(hdr.g, hdr.b)) - 1.f) * 2.f);
   }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
     hdr = ApplyPsychoV(hdr);
@@ -92,8 +95,16 @@ void main(
   } else {
     hdr *= RENODX_TONE_MAP_EXPOSURE;
   }
-  if (CUSTOM_HUE_SHIFT > 0.f) {
-    hdr = SanitizeColor(renodx::color::correct::Hue(hdr, hue_reference, CUSTOM_HUE_SHIFT), hdr);
+  if (clip_amount > 0.f) {
+    float3 mapped_lab = renodx::color::oklab::from::BT709(hdr);
+    float3 vanilla_lab = renodx::color::oklab::from::BT709(vanilla);
+    float2 vanilla_ab = vanilla_lab.yz * renodx::math::DivideSafe(mapped_lab.x, vanilla_lab.x, 0.f);
+    mapped_lab.yz = lerp(mapped_lab.yz, vanilla_ab, clip_amount);
+    float3 shifted = renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(mapped_lab));
+    // More saturation at the same lightness raises the strongest channel: keep it under the peak.
+    float strongest = max(shifted.r, max(shifted.g, shifted.b));
+    if (strongest > PeakRatio()) shifted *= PeakRatio() / strongest;
+    hdr = SanitizeColor(shifted, hdr);
   }
   // Film grain: after the upscaler (ApplyGrainIntermediate, film_grain.ps_5_0.hlsl).
   o0.xyz = renodx::draw::RenderIntermediatePass(hdr);

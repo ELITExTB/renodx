@@ -1099,7 +1099,7 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Hue Correction",
         .section = "Tone Mapping",
-        .tooltip = "How much RenoDRT keeps the hue of its input (after Hue Shift).\n"
+        .tooltip = "How much RenoDRT keeps the hue of its input (Hue Shift runs after it).\n"
                    "Lower lets the tone curve shift bright colors (mostly with Per Channel scaling).",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
@@ -1257,9 +1257,9 @@ renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Hue Shift",
         .section = "Color Grading",
-        .tooltip = "Hue of bright colors. The game clips every color channel, which shifts their hue\n"
-                   "(purple neon turns pink). 100 = a softer version of that shift, 0 = the light's own hue.\n"
-                   "Only the hue changes: saturation and brightness stay HDR.",
+        .tooltip = "Color of lights the game clips. Its clip shifts their hue and pales them\n"
+                   "(purple neon turns pale pink). 100 = hue and saturation like SDR where the game clips,\n"
+                   "0 = the light's own color. Brightness stays HDR; unclipped colors are untouched.",
         .max = 100.f,
         .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
         .parse = [](float value) { return value * 0.01f; },
