@@ -805,15 +805,21 @@ Open, not changed:
   few frames later, no stall) around the mod's passes for AO, Sky Occlusion, GI, SSR, bloom and
   motion blur; shown as ms, averaged. Replaces fps comparisons with screenshots on/off.
 - **Water reflections (planned, Dec 2026)**: water is the only place left with the game's own
-  reflections (its passes don't read the mod's SSR result). Traced water shaders: 0x5F3C7F36,
-  0x5901A900, 0x9A2EEC52, 0x264796FF, 0x8DBE0BBF, 0xC2857DD3 (tessellated). Plan: replace the water
-  pixel shader(s) and trace inline from the water surface (wave normal) against the SSR Hi-Z and
-  the previous frame's scene color (scene_color.hpp), both ready when water draws (after the opaque
-  composite); a hit replaces the game's reflection term, a miss keeps vanilla (as in the
-  composite). Step 0 before deciding: Tom uploads the .asm of these hashes from the dump (where does
-  the reflection come from: cubemap, inline SSR, planar?) and counts the pixel shaders in the dump
-  sharing the water cbuffer (hand port with asm_to_hlsl.py vs generator). Out of scope: wave
-  simulation, foam, caustics, refraction rework. Expect new hashes with the February 2027 expansion.
+  reflections. Dump analysis (dump_asm, Dec 11): the game has a separate water SSR chain.
+  0x5F3C7F36 masks the water surface (depth test against Hi-Z), the trace runs as water geometry in
+  0x5901A900 / 0xD6B8B50C (64 steps) or 0xC7460E51 (32 steps, lower setting): Hi-Z walk with the
+  interpolated geometry normal (v2, flat, no waves), no refinement, thickness heuristic, 5% screen
+  edge fade; output rgb = g_SamplerReflection color * confidence, a = confidence * fade (fog
+  blended in). 0x9A2EEC52 / 0x264796FF blur it, 0x8DBE0BBF mixes sharp and blur by alpha (-0.4)
+  into g_SamplerReflectionMap. The water surface shaders (852 PS with g_WaterParameter, 420 of
+  them sample the reflection map; 0xC2857DD3 is one) read that map in screen space, offset by the
+  wave normal (* 0.015), and fall back to the probe cubemap array (t2) where alpha is low.
+  Plan A (small): replace the 3 trace shaders with the mod's Hi-Z walk (refinement, more steps,
+  better thickness, same output contract), so all 420 surface variants profit untouched. Waves
+  stay the game's screen offset. Plan B (big, after the Feb 2027 expansion at the earliest):
+  wave-correct reflections in the surface shaders = generator over the 420 variants. Open:
+  reflection RT resolution (m_BlurRenderTargetPixelSize hints at a reduced blur target, check in a
+  trace). Out of scope: wave simulation, foam, caustics, refraction rework.
 - **Watch list from the reviews** (do only once Tom sees the problem in game):
   - SSR grazing stretch (ssr_sample.hlsli, 5 taps) has no depth weights: possible bleeding of
     long streaks across object edges (Melchior and Balthasar).
