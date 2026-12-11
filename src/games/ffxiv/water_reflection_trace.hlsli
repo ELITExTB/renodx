@@ -1,0 +1,155 @@
+// Water screen space reflection trace (the game's 0x5901A900, 64 steps, and 0xC7460E51, 32 steps;
+// hand ported from the disassembly). Drawn as the water meshes into a half resolution target, the
+// water surface shaders read the blurred result (water_reflection_mix: 0x8DBE0BBF) in screen space.
+// Output contract unchanged: rgb = reflected color * confidence (+ fog along the reflected path),
+// a = confidence * step fade.
+// Mod changes (marked "mod:"): twice the steps, the step fade only over the last quarter of them
+// (vanilla faded every ray past half of its steps, so far hits ended up at low confidence and the
+// mix showed only the blur), per pixel jitter from the pixel position instead of the uv, and a
+// binary refinement of the hit between the last cell in front and the first behind it.
+#include "./shared.h"
+
+#ifndef WATER_TRACE_STEPS
+#define WATER_TRACE_STEPS 128
+#endif
+
+cbuffer g_CameraParameter : register(b0) {
+  float4 g_CameraParameter[22] : packoffset(c0);  // 14..17 inverse projection, 18..21 projection
+}
+
+cbuffer g_ReflectionParameter : register(b2) {
+  float4 g_ReflectionParameter[9] : packoffset(c0);  // 3 fog color, 4 fog, 7 dynamic resolution, 8.x start level
+}
+
+cbuffer g_ScreenParameter : register(b3) {
+  float4 g_ScreenParameter[1] : packoffset(c0);  // xy back buffer size
+}
+
+SamplerState g_SamplerHierarchicalZ_s : register(s0);
+SamplerState g_SamplerReflection_s : register(s1);
+Texture2D<float4> g_SamplerHierarchicalZ : register(t0);
+Texture2D<float4> g_SamplerReflection : register(t1);
+
+float LinearDepth(float z) {
+  return (g_CameraParameter[16].z * z + g_CameraParameter[16].w) / (g_CameraParameter[17].z * z + g_CameraParameter[17].w);
+}
+
+float3 ProjectView(float3 view) {
+  float4 clip = float4(dot(g_CameraParameter[18], float4(view, 1.f)), dot(g_CameraParameter[19], float4(view, 1.f)),
+                       dot(g_CameraParameter[20], float4(view, 1.f)), dot(g_CameraParameter[21], float4(view, 1.f)));
+  return clip.xyz / clip.w;
+}
+
+void main(
+    float4 v0 : SV_POSITION0,
+    float4 v1 : TEXCOORD0,
+    float3 v2 : TEXCOORD1,
+    float3 v3 : TEXCOORD2,
+    out float4 o0 : SV_TARGET0) {
+  const float2 resolution_scale = g_ReflectionParameter[7].xy;
+  const int start_level = asint(g_ReflectionParameter[8].x);
+
+  float3 normal = normalize(v2.xyz);
+  float3 to_camera = normalize(-v3.xyz);
+  float2 uv = v1.xy / v1.w * float2(0.5f, -0.5f) + 0.5f;
+  float2 start_uv = uv * resolution_scale;
+  float3 start = ProjectView(v3.xyz);
+  float3 reflected = normalize(reflect(-to_camera, normal));
+
+  // Ray in (scaled uv, depth), cut at the screen edges and the depth range.
+  float3 direction = normalize(ProjectView(v3.xyz + reflected * 1000.f) - start);
+  float2 direction_uv = direction.xy * resolution_scale * float2(0.5f, -0.5f);
+  float2 to_far_edge = (resolution_scale - start_uv) / direction_uv;
+  float2 to_near_edge = -start_uv / direction_uv;
+  float ray_length = min(direction.x * resolution_scale.x >= 0.f ? to_far_edge.x : to_near_edge.x,
+                     direction.y * resolution_scale.y <= 0.f ? to_far_edge.y : to_near_edge.y);
+  ray_length = min(ray_length, direction.z >= 0.f ? start.z / direction.z : -(1.f - start.z) / direction.z);
+  float3 ray = float3(direction_uv, direction.z) * (ray_length * 0.9f);
+
+  int2 start_pixel = int2(start_uv * g_ScreenParameter[0].xy);
+  int2 end_pixel = int2((uv * resolution_scale + ray.xy) * g_ScreenParameter[0].xy);
+  int2 pixel_delta = abs(end_pixel - start_pixel);
+  // mod: interleaved gradient noise of the pixel position (vanilla fed it the scaled uv, which
+  // barely changes between neighbors and showed as banding).
+  float jitter = frac(52.9829189f * frac(dot(v0.xy, float2(0.06711056f, 0.00583715f)))) * 0.5f + 0.5f;
+  float3 pixel_step = ray * (jitter / (float)max(max(pixel_delta.x, pixel_delta.y), 1));
+
+  // Hi-Z walk: step 2^(level + 1) pixels at the current level; in front of the cell: advance and
+  // go up a level, behind it: stay and go down; below level 0 = hit.
+  const int max_level = 3 - start_level;
+  float3 position = float3(start_uv, start.z);
+  float3 behind_position = position;
+  int level = 0;
+  bool hit = false;
+  float hit_depth = 0.f;
+  uint steps = 0u;
+  [loop]
+  while (level >= 0 && steps < (uint)WATER_TRACE_STEPS) {
+    int mip = level + start_level;
+    float3 sample_position = position + exp2((float)(mip + 1)) * pixel_step;
+    float cell_depth = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, sample_position.xy, mip).x;
+    if (cell_depth < sample_position.z) {
+      position = sample_position;
+      level = min(max_level, level + 1);
+    } else if (start.z < cell_depth) {
+      position = sample_position;
+    } else {
+      level -= 1;
+      if (level < 0) {
+        hit = true;
+        hit_depth = cell_depth;
+        behind_position = sample_position;
+        break;
+      }
+    }
+    steps += 1u;
+  }
+
+  float confidence = 0.f;
+  float distance_to_hit = 0.f;
+  if (hit) {
+    // mod: binary refinement between the last position in front and the cell behind it, at the
+    // finest level.
+    [unroll]
+    for (int i = 0; i < 4; ++i) {
+      float3 middle = (position + behind_position) * 0.5f;
+      float middle_depth = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, middle.xy, start_level).x;
+      if (middle_depth < middle.z) {
+        position = middle;
+      } else {
+        behind_position = middle;
+        hit_depth = middle_depth;
+      }
+    }
+    // Thickness: the ray may pass behind the surface by 5 to 50 % of the distance to it (+1).
+    float surface_depth = LinearDepth(hit_depth);
+    distance_to_hit = max(abs(v3.z - surface_depth), 1.f);
+    float tolerance = (min(distance_to_hit * 0.001f, 1.f) * 0.45f + 0.05f) * distance_to_hit + 1.f;
+    confidence = saturate(tolerance - abs(LinearDepth(position.z) - surface_depth));
+    if (steps == 0u) confidence = 0.f;
+    if (any(position.xy < 0.f) || any(position.xy > 1.f)) confidence = 0.f;
+  }
+
+  // Only what is above the water plane (0.3 below the surface point) reflects.
+  float4 hit_view = float4(position.xy * float2(2.f, -2.f) + float2(-1.f, 1.f), position.z, 1.f);
+  hit_view = float4(dot(g_CameraParameter[14], hit_view), dot(g_CameraParameter[15], hit_view),
+                    dot(g_CameraParameter[16], hit_view), dot(g_CameraParameter[17], hit_view));
+  hit_view /= hit_view.w;
+  float plane_offset = -dot(normal, v3.xyz - float3(0.f, 0.3f, 0.f));
+  if (dot(hit_view, float4(normal, plane_offset)) < 0.f) confidence = 0.f;
+
+  // Fade over the outer 5 % of the screen height around the edges.
+  float2 from_center = abs(position.xy - resolution_scale * 0.5f);
+  confidence *= 1.f - saturate((max(from_center.x, from_center.y) - resolution_scale.y * 0.45f) / (resolution_scale.y * 0.05f));
+
+  float3 color = g_SamplerReflection.Sample(g_SamplerReflection_s, position.xy).rgb * confidence;
+  if (confidence > 0.f) {
+    // Fog over the reflected path (from the water to the hit surface).
+    float2 fog = clamp((float2(-v3.z, distance_to_hit - v3.z) - g_ReflectionParameter[4].y) * g_ReflectionParameter[4].x,
+                       0.f, g_ReflectionParameter[3].w);
+    color += (fog.y - fog.x) * (g_ReflectionParameter[3].xyz - color);
+  }
+  o0.rgb = color;
+  // mod: fade by the steps used only over the last quarter (vanilla: past half).
+  o0.a = confidence * saturate(4.f - 4.f * (float)steps / (float)WATER_TRACE_STEPS);
+}

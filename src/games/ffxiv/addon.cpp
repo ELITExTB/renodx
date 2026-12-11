@@ -617,6 +617,14 @@ bool ReplaceComposite(reshade::api::command_list*) {
   return replace_composite != 0.f || ssr::Enabled();
 }
 
+// Water reflections: the mod's trace and mix in the game's half resolution water chain
+// (water_reflection_trace.hlsli, WaterReflectionMix_0x8DBE0BBF). Off = vanilla.
+float water_reflections = 1.f;
+
+bool ReplaceWaterReflections(reshade::api::command_list*) {
+  return water_reflections != 0.f;
+}
+
 bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   scene_color::OnBackgroundCompositeDraw(context);
@@ -723,6 +731,13 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     GAME_SSR_ENTRY(0xBE761260),  // resolve by roughness
     GAME_SSR_ENTRY(0x79367196),  // blend onto the scene
 #undef GAME_SSR_ENTRY
+    // Water reflections (half resolution chain: mask 0x5F3C7F36, trace, 2x blur, mix; the water
+    // surface shaders read the result). Trace and mix are the mod's while Water Reflections is on.
+#define WATER_REFLECTION_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_replace = &ReplaceWaterReflections}}
+    WATER_REFLECTION_ENTRY(0x5901A900),  // trace, 64 steps
+    WATER_REFLECTION_ENTRY(0xC7460E51),  // trace, 32 steps (lower setting)
+    WATER_REFLECTION_ENTRY(0x8DBE0BBF),  // mix of trace and blur
+#undef WATER_REFLECTION_ENTRY
     {0x3ED01E99,
      {
          .crc32 = 0x3ED01E99,
@@ -1760,7 +1775,7 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars,\n"
                    "neon) instead of the game's baked environment map, which stays where a ray finds nothing.\n"
                    "Replaces the game's Real-time Reflections on the world. Uses the previous frame's image.\n"
-                   "Water has its own reflections and is unchanged.",
+                   "Water has its own reflections (Water Reflections below).",
     },
     new renodx::utils::settings::Setting{
         .key = "SSRStrength",
@@ -1794,6 +1809,29 @@ renodx::utils::settings::Settings settings = {
                    "surfaces, cheaper. Reflections on rougher surfaces are blurred accordingly.",
         .max = 100.f,
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflections",
+        .binding = &water_reflections,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Water Reflections",
+        .section = "Screen Space Reflections",
+        .tooltip = "Improves the game's own water reflections (needs Real-time Reflections in the game's\n"
+                   "settings): finds more and closer hits, so ships, rocks and buildings show in the water\n"
+                   "instead of a faint smear. Independent of Screen Space Reflections above. Off = vanilla.",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionSharpness",
+        .binding = &shader_injection.custom_water_reflection_sharpness,
+        .default_value = 100.f,
+        .label = "Water Sharpness",
+        .section = "Screen Space Reflections",
+        .tooltip = "How sharp the water reflections are where a ray hit. 0 = vanilla, which shows mostly its\n"
+                   "blurred copy. The reflection is traced at half resolution; waves still distort it.",
+        .max = 100.f,
+        .is_enabled = []() { return water_reflections != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
