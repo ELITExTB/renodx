@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.11.1
 
 ### Changed
 - **Hue Shift closer to SDR**: lights the game clips now take both hue and saturation from the
