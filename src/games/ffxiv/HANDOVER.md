@@ -830,6 +830,11 @@ Open, not changed:
   result, blur only for low confidence/noise). Full resolution would need the 1720x720 targets
   and the surface shaders' screen scale (cb5[3].zw) changed: later, only if half res still looks
   soft.
+  Plan A built (Dec 11, untested): water_reflection_trace.hlsli (WaterReflectionTrace_0x5901A900 /
+  _0xC7460E51, hand ported; mod: 128/64 steps, step fade over the last quarter, IGN jitter from the
+  pixel position, 4 step binary refinement at the start level) and WaterReflectionMix_0x8DBE0BBF
+  (weight lerp(saturate(a - 0.4), saturate(2a - 0.5), Water Sharpness); alpha follows the sharp
+  color). Setting Water Reflections (C++ float, on_replace) = A/B against vanilla.
 - **Watch list from the reviews** (do only once Tom sees the problem in game):
   - SSR grazing stretch (ssr_sample.hlsli, 5 taps) has no depth weights: possible bleeding of
     long streaks across object edges (Melchior and Balthasar).
