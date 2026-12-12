@@ -1127,7 +1127,8 @@ renodx::utils::settings::Settings settings = {
         .label = "White Clip",
         .section = "Tone Mapping",
         .tooltip = "Scene brightness (relative to game white) that reaches peak brightness.\n"
-                   "Lower: highlights reach the peak sooner and look brighter.",
+                   "Lower: highlights reach the peak sooner and look brighter. RenoDRT never goes below\n"
+                   "Peak Brightness / Game Brightness (1050 / 203 = 5.2), lower values act like that.",
         .min = 1.f,
         .max = 100.f,
         .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },

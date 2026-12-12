@@ -101,9 +101,14 @@ void main(
     float2 vanilla_ab = vanilla_lab.yz * renodx::math::DivideSafe(mapped_lab.x, vanilla_lab.x, 0.f);
     mapped_lab.yz = lerp(mapped_lab.yz, vanilla_ab, clip_amount);
     float3 shifted = renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(mapped_lab));
-    // More saturation at the same lightness raises the strongest channel: keep it under the peak.
+    // Brightness follows the strongest channel, as with the clip: a saturated light the clip pales
+    // keeps its strongest channel where the tone mapper put it (at most the peak), instead of its
+    // OKLab lightness. Lightness alone left blue/purple neon that the tone mapper took to the peak
+    // in its blue channel at a third of the luminance (RenoDRT per channel: 240 nits, None: 680).
+    float mapped_strongest = max(hdr.r, max(hdr.g, hdr.b));
     float strongest = max(shifted.r, max(shifted.g, shifted.b));
-    if (strongest > PeakRatio()) shifted *= PeakRatio() / strongest;
+    float target = min(lerp(strongest, mapped_strongest, clip_amount), PeakRatio());
+    if (strongest > 0.f) shifted *= target / strongest;
     hdr = SanitizeColor(shifted, hdr);
   }
   // Film grain: after the upscaler (ApplyGrainIntermediate, film_grain.ps_5_0.hlsl).

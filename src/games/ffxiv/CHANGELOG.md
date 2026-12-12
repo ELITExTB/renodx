@@ -13,6 +13,13 @@ Before a release, `## Unreleased` is renamed to the version.
   water instead of a faint smear. Needs Real-time Reflections in the game's settings; still half
   resolution, waves distort it as before.
 
+### Fixed
+- **Hue Shift: bright saturated neon too dark**: the pale SDR color now keeps the strongest channel
+  of the tone mapped color instead of its lightness, as the clip does. Blue/purple neon the tone
+  mapper took to the peak in one channel ended up at a third of its brightness (RenoDRT per channel:
+  240 nits on a pillar that None shows at 680).
+- **White Clip tooltip**: RenoDRT never goes below Peak / Game Brightness, lower values act like it.
+
 ## 1.11.1
 
 ### Changed
