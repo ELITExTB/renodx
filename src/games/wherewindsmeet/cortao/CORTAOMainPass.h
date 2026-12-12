@@ -383,7 +383,12 @@ void cortao_mainPass(cortao_uint2 pixelCoords, CORTAOMainPassParameters params) 
 
 	
 	//Setup a set of random variables used during the setup code
+	// WWM mod: optional own random source (the game's blue noise, ao_cortao.hlsli).
+	#ifdef CORTAO_RANDOM_OVERRIDE
+	cortao_uint2 random = CORTAO_RANDOM_OVERRIDE;
+	#else
 	cortao_uint2 random = cortao_hash(cortao_seed(pixelCoords) + cortao_unpack16(params.randomSeed));
+	#endif
 	
 	cortao_float randomSampleRotation = cortao_float(random.x) * (cortao_float(CORTAO_PI2) / cortao_float(0xFFFFFFFFu));
 	cortao_float offsetDither = cortao_float(random.y) * (1.0 / cortao_float(0xFFFFFFFFu));

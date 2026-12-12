@@ -3,7 +3,8 @@
 // CORTAO (Circular Occluder Ray-Traced AO, Daniel Isheden, MIT, see cortao/LICENSE) inside the game's
 // GTAO pass (0x697A4878): included by that shader after its resources, so the callbacks below read the
 // game's textures and cbuffers directly. No prepass: every sample reads full resolution depth and
-// normals and packs them like CORTAO's prepass would (CORTAO's mip selection is ignored). No occluder
+// normals and packs them like CORTAO's prepass would (CORTAO's mip selection is ignored). Random
+// numbers from the game's blue noise (CORTAO_RANDOM_OVERRIDE, one line added to CORTAOMainPass.h). No occluder
 // lookup table: the rays are tested analytically (CORTAO_OCCLUDER_LOOKUP_TABLE 0).
 //
 // Spaces: the game's GTAO works in G = (x, -y, z) of its view space (+z forward, y from the screen's
@@ -13,6 +14,10 @@
 #define CORTAO_PERSPECTIVE_PROJECTION 1
 #define CORTAO_SAMPLE_COUNT 16
 #define CORTAO_RAY_COUNT 16
+// Sample rotation (x) and radius dither (y) from the game's blue noise instead of CORTAO's white noise
+// hash: TAA and the upscalers (FSR especially) resolve it to a much smoother result.
+static uint2 g_cortao_random;
+#define CORTAO_RANDOM_OVERRIDE g_cortao_random
 #include "./cortao/CORTAOMainPass.h"
 
 static float3 g_cortao_center_normal;
@@ -72,6 +77,11 @@ void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_h
 float CortaoVisibility(float2 pixel, float3 game_normal) {
   g_cortao_center_normal = CortaoNormal(game_normal);
   g_cortao_occlusion = 1.f;
+
+  // The game's blue noise lookup (as its GTAO) plus the golden ratio sequence over frames.
+  const float2 blue_noise_uv = frac(pixel / cBlueNoisePixelSize.x) * cBlueNoisePixelSize.x * cBlueNoisePixelSize.y;
+  const float2 blue_noise = frac(tBlueNoise2D.SampleLevel(sBlueNoise2D, blue_noise_uv, 0.f).xy + cGoldenRatioNoise);
+  g_cortao_random = uint2(blue_noise * 4294967040.f);
 
   // dir = unproject.xy * uv + unproject.zw, position C = (dir * depth, -depth); see the GTAO pass:
   // x = cClipToView.x * (2u - 1) * depth, G.y = -cClipToView.y * (2v - 1) * depth.

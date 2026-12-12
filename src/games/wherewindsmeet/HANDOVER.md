@@ -95,6 +95,10 @@ State: first version (tone mapping, brightness controls), not yet tested in game
   them like CORTAO's prepass, mip levels ignored), no occluder lookup table (analytic ray test),
   16 samples x 16 rays. C = (G.x, G.y, -G.z); unproject = (2 cClipToView.x, -2 cClipToView.y,
   -cClipToView.x, cClipToView.y). Result: `saturate(pow(visibility, AO Strength) + _260)`.
+- Noise (Dec 2026 test, debug view screenshots): with CORTAO's white noise hash the mask was clearly
+  grainier than the game's GTAO under FSR 4 (XeSS resolved it better). CORTAO's sample rotation and
+  radius dither now come from the game's blue noise + golden ratio sequence (`CORTAO_RANDOM_OVERRIDE`,
+  the only change to the vendored `CORTAOMainPass.h` besides the FFXIV slang fix).
 - Consumer `0x1A72068F` (ambient pass): `pow(AO, SHAOParam.w)`, `min` with the GI AO (`tGIAO.w`),
   applied to the SH / GI ambient term only; its output is added to the light buffer by `0x1CE1F0A0`
   (blend state unknown). The AO Debug View returns the raw mask x 4 from there (alpha 1), so direct
