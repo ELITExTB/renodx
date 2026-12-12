@@ -221,6 +221,8 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         renodx::mods::shader::force_pipeline_cloning = true;
         renodx::mods::shader::expected_constant_buffer_index = 13;
         renodx::mods::shader::expected_constant_buffer_space = 50;
+        // The game's root signature already has root constants (b6); without this the injection is skipped.
+        renodx::mods::shader::allow_multiple_push_constants = true;
 
         menu::Configure(&settings);
         initialized = true;

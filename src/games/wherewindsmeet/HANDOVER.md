@@ -24,7 +24,10 @@ State: first version (tone mapping, brightness controls), not yet tested in game
 
 - The game creates an SDR swap chain (R8G8B8A8) and switches to R10G10B10A2 + HDR10 (ST.2084) when HDR
   is on. It encodes PQ itself in the output pass; the mod uses no swap chain proxy.
-- One root signature (layout `0x7e2640d0`) for everything, bindless style descriptor tables.
+- One root signature for everything (12 params: root CBVs b0-b5, root constants b6, bindless style
+  descriptor tables). Because of the b6 root constants the addon needs
+  `allow_multiple_push_constants = true`, otherwise RenoDX skips the injection ("Pipeline layout already
+  has push constants") and the shaders read an unbound cbuffer: sliders do nothing.
 - Engine: NetEase's own, but the post chain is clearly modeled on UE4 (combined LUT in PQ,
   `EyeAdaptationTex`, AP1 grading with Shadows/Midtones/Highlights, Jimenez GTAO).
 

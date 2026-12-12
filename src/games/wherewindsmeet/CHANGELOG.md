@@ -14,5 +14,7 @@ Before a release, `## Unreleased` is renamed to the version.
 - Settings menu with pages and search (from the FFXIV mod).
 
 ### Fixed
+- Settings had no effect: the injection was skipped because the game's root signature already has
+  root constants.
 - Black crush below about 3 nits from the game's output pass (ACES fit + inexact inverse); only the
   Vanilla tone mapper keeps it.
