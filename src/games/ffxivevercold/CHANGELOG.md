@@ -13,3 +13,5 @@
   (regenerated), and the game's SSR chain (`0xB4575E95`).
 - `shader_types.hpp`: the benchmark binds the material table (`g_ShaderTypeParameter`) as a
   constant buffer; the mod's shaders read a copy of it as a structured buffer (t30).
+- Tested in character creation and all benchmark scenes with every feature on (SSR only in its
+  debug view).

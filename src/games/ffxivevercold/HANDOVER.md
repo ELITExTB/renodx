@@ -54,10 +54,17 @@ same problem as the composite's g_AmbientParamArray in the game. So:
   the game draws them (the 7.x hand ports only refactored them).
 - Irises: 112 variants (7.x: 56), the selector catches more of them.
 
-## Not verified yet
+## Tested
 
-Nothing here is tested in the benchmark yet; there was no fxc in the session (the user's build is
-the reference). Things to check first: the composite A/B test against vanilla (probes, sky SH,
-material table), *Lights Off (Debug)* (regenerated lights run), the fog's G-buffer 1 mask, and
-the new compute passes after the AO (0x75A6E37C, 0x781D2760, 0xE1C6AFE8, 0xF0BDDC11, 0x9E2757AD,
-0x631C5F2F) and 0x12E37F9E, which draws into the AO output: they may interact with the mod's AO.
+Dec 12, 2026, by the user: character creation and all benchmark scenes, every feature on, no
+errors in the ReShade log, sky occlusion finds the camera constants and all 5 sun cascades. SSR only
+checked in its debug view (the benchmark's camera moves too fast for a closer look; the character
+screens have no reflective surfaces).
+
+Cost: benchmark score at "Maximum" settings, 2440x1440, DLSS: 19784 without the addon, 14664 with
+every feature on (CORTAO at the highest quality, sky occlusion range 1024, GI, SSR, contact
+shadows with point lights, motion blur), about 26 % less.
+
+Worth a look later: the new compute passes after the AO (0x75A6E37C, 0x781D2760, 0xE1C6AFE8,
+0xF0BDDC11, 0x9E2757AD, 0x631C5F2F) and 0x12E37F9E, which draws into the AO output; no visible
+problem with the mod's AO so far.
