@@ -78,19 +78,32 @@ State: first version (tone mapping, brightness controls), not yet tested in game
   the strongest channel scaled under the peak. Same shape as the FFXIV mod's Hue Shift (v4), with the
   exact vanilla roll-off as reference instead of a clip.
 
-## Ambient occlusion (next step, not started)
+## Ambient occlusion
 
-- `0x697A4878` (ps, full resolution): GTAO after Jimenez (fastAcos `0.15658`, cosine weighted horizon
-  integration), 2 slices x 4 steps per side (16 depth taps), blue noise + golden ratio jitter,
-  thickness heuristic (`cThinkness`), `cSkinAOScatter`. Inputs: `tDepthBufferLinear`,
-  `tDepthBufferDeviceZ` (HiZ), `tNormalAndID` (material id in `.w`), `tBlueNoise2D`; cbuffer has
-  `cWorldToView`, `cClipToView`, `cRadius`, `cRTAndHZUVScale`. Output: one channel, no bent normals,
-  no denoise pass after it (TAA/upscaler does it).
-- Consumer `0x1A72068F`: `pow(GTAO, SHAOParam.w)`, `min` with the GI AO (`tGIAO.w`), applied to the
-  ambient / SH GI term only; fake colored multi-bounce for some materials. Other consumer variants not
-  in the trace: `0x68D436B4`, `0xA597F2F3`, `0xE8BDA349`.
-- Plan: CORTAO (port of the FFXIV mod's SM5 version) as a body replacement of `0x697A4878` without a
-  prepass first; bent normals later need a format upgrade of the AO target and the consumers.
+- `0x697A4878` (ps, full resolution): the game's GTAO after Jimenez (fastAcos `0.15658`, cosine weighted
+  horizon integration), 2 slices x 4 steps per side (16 depth taps), blue noise + golden ratio jitter
+  (`cGoldenRatioNoise`), thickness heuristic (`cThinkness`), `cSkinAOScatter`. Inputs:
+  `tDepthBufferLinear` (x `CameraInfo.y` = view depth, > 0.999999 = sky), `tDepthBufferDeviceZ` (HiZ),
+  `tNormalAndID` (world normal, material id in `.w`: ids 7/17/4/18/14/2 spheremap encoded, 9
+  reconstructed from depth), `tBlueNoise2D`; cbuffer `cWorldToView`, `cClipToView`, `cRadius`,
+  `cRTAndHZUVScale`. Output: one channel visibility + `_260` (AO offset for skin and some materials).
+  Its view space G = (x, -y, z), +z forward; normals forced towards the camera (`z = -|z|`).
+- Radius: GTAO fades occluders out at `distance^2 * 300 cRadius.y / (10 cRadius.x)^2 = 1`, so the mod's
+  CORTAO radius is `10 cRadius.x / sqrt(300 cRadius.y)` x AO Radius.
+- CORTAO (`ao_cortao.hlsli`, headers in `cortao/` from the FFXIV mod, v1.0.3 with its slang fix) runs
+  inside that pixel shader: no prepass (each sample reads full resolution depth and normal and packs
+  them like CORTAO's prepass, mip levels ignored), no occluder lookup table (analytic ray test),
+  16 samples x 16 rays. C = (G.x, G.y, -G.z); unproject = (2 cClipToView.x, -2 cClipToView.y,
+  -cClipToView.x, cClipToView.y). Result: `saturate(pow(visibility, AO Strength) + _260)`.
+- Consumer `0x1A72068F` (ambient pass): `pow(AO, SHAOParam.w)`, `min` with the GI AO (`tGIAO.w`),
+  applied to the SH / GI ambient term only; its output is added to the light buffer by `0x1CE1F0A0`
+  (blend state unknown). The AO Debug View returns the raw mask x 4 from there (alpha 1), so direct
+  light and fog are still added on top. Other consumer variants not in the trace: `0x68D436B4`,
+  `0xA597F2F3`, `0xE8BDA349` (no debug view there).
+- Possible next steps: the prepass (packed depth/normal mips, cache friendly, as in CORTAO's design)
+  needs own resources and a dispatch from the addon; the occluder lookup table needs a bound texture
+  (or a static array); bent normals need a format upgrade of the AO target and the consumers; a clean
+  debug view needs the AO target bound in the output pass (addon side).
 
 ## Open list
 
@@ -99,4 +112,5 @@ State: first version (tone mapping, brightness controls), not yet tested in game
 - Check that the tone map pass's render target is a float format (vanilla writes values up to 58, so
   it should be).
 - Compare Vanilla+ (172 nits) with Vanilla: only the black crush (and the HUD brightness) may differ.
-- AO (see above).
+- Test CORTAO: performance (full resolution, 16 x 16), noise with TAA/DLSS/FSR, whether the debug view
+  shows the mask cleanly or the light buffer blend adds it (then do the debug view addon side).

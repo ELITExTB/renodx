@@ -49,6 +49,17 @@ is replaced), 172 nits game white, its HUD brightness and the black crush of its
 The game's own color grading (including its brightness setting, which works as a mid tone gamma)
 stays active with every tone mapper.
 
+### Ambient occlusion
+
+Needs ambient occlusion on in the game's graphics settings (the mod replaces the game's AO pass).
+
+| Setting | Default | What it does |
+|---|---|---|
+| AO Mode | CORTAO | *Vanilla* (the game's GTAO: 2 directions per pixel, noisy) or *CORTAO* (Daniel Isheden's ray traced screen space AO, 16 samples x 16 rays per pixel, about the same radius as the game's). |
+| AO Strength | 100 | CORTAO only. 100 = the physical result; the game applies its own strength on top. |
+| AO Radius | 100 | CORTAO only. Search radius relative to the game's. |
+| AO Debug View | Off | Shows the AO mask (Vanilla or CORTAO) as the ambient light. Direct light and fog are still added on top, so look at shaded areas. |
+
 ## Known limitations
 
 - HDR only: with HDR off in the game, the game's SDR path runs unchanged.
@@ -58,7 +69,8 @@ stays active with every tone mapper.
 
 ## Credits
 
-RenoDX by ShortFuse. Where Winds Meet mod by ELITExTB. PsychoV by ShortFuse. Menu layout after Rat's
+RenoDX by ShortFuse. Where Winds Meet mod by ELITExTB. PsychoV by ShortFuse. CORTAO by Daniel Isheden
+(MIT, see `cortao/LICENSE`). Menu layout after Rat's
 Endfield mod (MIT), as used in the FFXIV mod.
 
 Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).
@@ -75,3 +87,5 @@ Manual verification in game (HDR on, RenoDX DevKit optional):
 - Move Game Brightness and UI Brightness: the scene and the HUD change independently.
 - Toggle the game's sharpening and upscaler: all four output variants (`0xBC56B50B`, `0x39EEABAB`,
   `0xA18C1332`, `0x2A66734A`) must react to the settings.
+- AO Debug View with AO Mode Vanilla and CORTAO: the mask changes (CORTAO: less noise, contact
+  shadows in corners); AO Strength and AO Radius change the CORTAO mask.

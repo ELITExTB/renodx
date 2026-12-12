@@ -146,6 +146,53 @@ renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "AOMode",
+        .binding = &shader_injection.custom_ao_mode,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "AO Mode",
+        .section = "Ambient Occlusion",
+        .tooltip = "Vanilla: the game's GTAO (2 directions per pixel, noisy).\n"
+                   "CORTAO: Daniel Isheden's ray traced screen space AO (16 samples, 16 rays per pixel).\n"
+                   "Needs ambient occlusion on in the game's settings.",
+        .labels = {"Vanilla", "CORTAO"},
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOStrength",
+        .binding = &shader_injection.custom_ao_strength,
+        .default_value = 100.f,
+        .label = "AO Strength",
+        .section = "Ambient Occlusion",
+        .tooltip = "100 = the physical result. The game applies its own strength on top.",
+        .max = 200.f,
+        .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AORadius",
+        .binding = &shader_injection.custom_ao_radius,
+        .default_value = 100.f,
+        .label = "AO Radius",
+        .section = "Ambient Occlusion",
+        .tooltip = "Search radius relative to the game's AO radius.",
+        .min = 25.f,
+        .max = 300.f,
+        .is_enabled = []() { return shader_injection.custom_ao_mode == 1.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AODebug",
+        .binding = &shader_injection.custom_ao_debug,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .can_reset = false,
+        .label = "AO Debug View",
+        .section = "Ambient Occlusion",
+        .tooltip = "Shows the AO mask (Vanilla or CORTAO) as the ambient light. Direct light and fog are\n"
+                   "still added on top.",
+        .labels = {"Off", "On"},
+    },
+    new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
         .label = "- Requires HDR on in game.\n"
                  "- The game builds its color grading LUT only when settings change. If the mod was loaded\n"
@@ -196,6 +243,8 @@ void OnPresetOff() {
       {"ColorGradeContrast", 50.f},
       {"ColorGradeSaturation", 50.f},
       {"ColorGradeHueShift", 100.f},
+      {"AOMode", 0.f},
+      {"AODebug", 0.f},
   });
 }
 

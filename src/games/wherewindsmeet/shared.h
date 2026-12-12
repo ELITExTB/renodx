@@ -15,8 +15,13 @@ struct ShaderInjectData {
 
   float tone_map_saturation;
   float custom_hue_shift;
+  float custom_ao_mode;
+  float custom_ao_strength;
+
+  float custom_ao_radius;
+  float custom_ao_debug;
+  float custom_padding_0;
   float custom_padding_1;
-  float custom_padding_2;
 };
 
 #ifndef __cplusplus
@@ -34,6 +39,10 @@ cbuffer shader_injection : register(b13, space50) {
 #define RENODX_TONE_MAP_CONTRAST   shader_injection.tone_map_contrast
 #define RENODX_TONE_MAP_SATURATION shader_injection.tone_map_saturation
 #define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
+#define CUSTOM_AO_MODE             shader_injection.custom_ao_mode
+#define CUSTOM_AO_STRENGTH         shader_injection.custom_ao_strength
+#define CUSTOM_AO_RADIUS           shader_injection.custom_ao_radius
+#define CUSTOM_AO_DEBUG            shader_injection.custom_ao_debug
 
 #include "../../shaders/renodx.hlsl"
 

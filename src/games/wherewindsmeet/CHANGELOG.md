@@ -13,6 +13,8 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Color grading** for PsychoV: Exposure, Highlights, Shadows, Contrast, Saturation.
 - **Hue Shift** (PsychoV, default 100): bright lights get the hue and saturation of the game's roll-off
   (yellow sunset sun instead of PsychoV's pink), brightness stays PsychoV's.
+- **Ambient occlusion**: *CORTAO* (default) replaces the game's GTAO, with AO Strength and AO Radius;
+  **AO Debug View** shows the AO mask (also for the game's AO). Needs AO on in the game.
 - Settings menu with pages and search (from the FFXIV mod).
 
 ### Fixed

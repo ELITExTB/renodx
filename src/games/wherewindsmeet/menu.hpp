@@ -37,6 +37,7 @@ struct Page {
 inline constexpr Page PAGES[] = {
     {"Info", "Requirements, links and credits.", 0xA6B1C2},
     {"HDR & Color", "Tone mapping, brightness and color grading.", 0xF2C14E},
+    {"Lighting", "Ambient occlusion.", 0x4EA8DE},
 };
 inline constexpr int PAGE_COUNT = static_cast<int>(std::size(PAGES));
 
@@ -51,7 +52,12 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
   using renodx::utils::settings::SettingValueType;
 
   for (auto* setting : *settings) {
-    const int setting_page = (setting->section == "Tone Mapping" || setting->section == "Color Grading") ? 1 : 0;
+    int setting_page = 0;  // About, Links
+    if (setting->section == "Tone Mapping" || setting->section == "Color Grading") {
+      setting_page = 1;
+    } else if (setting->section == "Ambient Occlusion") {
+      setting_page = 2;
+    }
     setting->is_visible = [setting, section = setting->section, setting_page,
                            visible = std::move(setting->is_visible)]() {
       if (visible && !visible()) return false;
