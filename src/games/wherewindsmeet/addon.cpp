@@ -132,6 +132,20 @@ renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.02f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "ColorGradeHueShift",
+        .binding = &shader_injection.custom_hue_shift,
+        .default_value = 100.f,
+        .label = "Hue Shift",
+        .section = "Color Grading",
+        .tooltip = "Color of very bright lights (PsychoV). The game rolls off each color channel on its own,\n"
+                   "which turns them yellow and white (a red-orange sun turns yellow).\n"
+                   "100 = hue and saturation like Vanilla where the game rolls off, 0 = the light's own color.\n"
+                   "Brightness stays PsychoV's; colors below the roll-off are untouched.",
+        .max = 100.f,
+        .is_enabled = &IsColorGradeActive,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
         .label = "- Requires HDR on in game.\n"
                  "- The game builds its color grading LUT only when settings change. If the mod was loaded\n"
@@ -181,6 +195,7 @@ void OnPresetOff() {
       {"ColorGradeShadows", 50.f},
       {"ColorGradeContrast", 50.f},
       {"ColorGradeSaturation", 50.f},
+      {"ColorGradeHueShift", 100.f},
   });
 }
 

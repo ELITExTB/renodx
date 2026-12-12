@@ -11,6 +11,8 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Peak Brightness** (detected from Windows), **Game Brightness** (default 203 nits, the game uses
   172) and **UI Brightness** (default 203 nits, replaces the game's HUD brightness).
 - **Color grading** for PsychoV: Exposure, Highlights, Shadows, Contrast, Saturation.
+- **Hue Shift** (PsychoV, default 100): bright lights get the hue and saturation of the game's roll-off
+  (yellow sunset sun instead of PsychoV's pink), brightness stays PsychoV's.
 - Settings menu with pages and search (from the FFXIV mod).
 
 ### Fixed

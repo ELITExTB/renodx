@@ -67,6 +67,17 @@ State: first version (tone mapping, brightness controls), not yet tested in game
   BT.2020 target (`gamut_compression_mode` 1), as in the FFXIV mod. NaN from negative cones falls back
   to a clamp.
 
+### Hue Shift (PsychoV)
+
+- Sunset test (Dec 2026, HDR screenshots decoded to nits): the untonemapped sun core is deep red-orange
+  (RGB ratio 1 : 0.09 : 0, ~10800 nits with None). Vanilla's per channel EETF turns it yellow
+  (1 : 0.76 : 0.15), PsychoV keeps the hue and pales it towards white (1 : 0.43 : 0.27, pink).
+- Hue Shift blends PsychoV's OKLab a/b towards the Vanilla+ color (a/b scaled by PsychoV's lightness
+  over Vanilla+'s), weighted by the slider x how far the strongest input channel goes into the
+  vanilla roll-off (PQ: 0 at the knee `1.5 peak - 0.5`, 1 at peak). Then clamped to BT.2020 >= 0 and
+  the strongest channel scaled under the peak. Same shape as the FFXIV mod's Hue Shift (v4), with the
+  exact vanilla roll-off as reference instead of a clip.
+
 ## Ambient occlusion (next step, not started)
 
 - `0x697A4878` (ps, full resolution): GTAO after Jimenez (fastAcos `0.15658`, cosine weighted horizon

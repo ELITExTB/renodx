@@ -14,7 +14,7 @@ struct ShaderInjectData {
   float tone_map_contrast;
 
   float tone_map_saturation;
-  float custom_padding_0;
+  float custom_hue_shift;
   float custom_padding_1;
   float custom_padding_2;
 };
@@ -33,6 +33,7 @@ cbuffer shader_injection : register(b13, space50) {
 #define RENODX_TONE_MAP_SHADOWS    shader_injection.tone_map_shadows
 #define RENODX_TONE_MAP_CONTRAST   shader_injection.tone_map_contrast
 #define RENODX_TONE_MAP_SATURATION shader_injection.tone_map_saturation
+#define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
 
 #include "../../shaders/renodx.hlsl"
 

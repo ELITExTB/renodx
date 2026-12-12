@@ -44,6 +44,7 @@ is replaced), 172 nits game white, its HUD brightness and the black crush of its
 | Shadows | 50 | Brightens or darkens the shadows (PsychoV). |
 | Contrast | 50 | Contrast around mid gray (PsychoV). |
 | Saturation | 50 | Color saturation (PsychoV). |
+| Hue Shift | 100 | Color of very bright lights (PsychoV). The game rolls off each channel on its own, which turns bright saturated lights yellow and white (a red-orange sun turns yellow); PsychoV keeps their own hue and pales them (pink sun). 100 = hue and saturation like Vanilla where the game rolls off, 0 = the light's own color. Brightness stays PsychoV's, colors below the roll-off are untouched. |
 
 The game's own color grading (including its brightness setting, which works as a mid tone gamma)
 stays active with every tone mapper.

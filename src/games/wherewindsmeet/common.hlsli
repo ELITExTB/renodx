@@ -16,7 +16,8 @@
 //
 // Mod chain:
 //   LUT builder  EETF removed, the LUT holds the graded signal without peak roll-off
-//   tone map     Vanilla / Vanilla+ (the game's EETF at Peak Brightness), None, PsychoV
+//   tone map     Vanilla / Vanilla+ (the game's EETF at Peak Brightness), None, PsychoV (+ Hue Shift
+//                towards Vanilla+)
 //   output       Vanilla keeps the round trip and 172 / 203 nits; the other types skip the round trip
 //                (black crush) and use Game Brightness / UI Brightness
 
@@ -61,11 +62,10 @@ float3 ApplyToneMap(float3 graded) {
   float3 hdr = graded * RENODX_TONE_MAP_EXPOSURE;
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_NONE) return hdr;
 
-  if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_VANILLA_PLUS) {
-    float3 pq_color = renodx::color::pq::EncodeSafe(hdr, RENODX_DIFFUSE_WHITE_NITS);
-    pq_color = ApplyVanillaEETF(pq_color, peak_pq);
-    return renodx::color::pq::Decode(pq_color, RENODX_DIFFUSE_WHITE_NITS);
-  }
+  // Vanilla+ result; also the hue reference of PsychoV's Hue Shift.
+  float3 hdr_pq = renodx::color::pq::EncodeSafe(hdr, RENODX_DIFFUSE_WHITE_NITS);
+  float3 vanilla_plus = renodx::color::pq::Decode(ApplyVanillaEETF(hdr_pq, peak_pq), RENODX_DIFFUSE_WHITE_NITS);
+  if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_VANILLA_PLUS) return vanilla_plus;
 
   // PsychoV takes extended BT.709 (its transport space) and fits into BT.2020, so the wide gamut
   // colors of the grade survive. The grade already holds the vanilla toe below 1.0, so the neutral
@@ -82,6 +82,27 @@ float3 ApplyToneMap(float3 graded) {
   // Negative BT.709 channels (wide gamut grade) can turn the cone response into NaN.
   if (!all(isfinite(mapped))) {
     mapped = clamp(bt709 * RENODX_TONE_MAP_EXPOSURE, 0.f, peak_ratio);
+  }
+
+  // Hue Shift: the game rolls off each channel on its own, which turns bright saturated lights
+  // towards their strongest channels (red-orange sun -> yellow) and white. PsychoV keeps the
+  // light's own hue and pales it towards white (sun -> pink). Hue and saturation (OKLab a/b per
+  // lightness) are blended towards the Vanilla+ color, the brightness stays PsychoV's. The blend
+  // follows how far the strongest channel goes into the game's roll-off (0 below its knee, full
+  // at peak), so colors the roll-off doesn't touch keep PsychoV's look.
+  float knee_pq = 1.5f * peak_pq - 0.5f;
+  float roll_off = saturate((max(hdr_pq.r, max(hdr_pq.g, hdr_pq.b)) - knee_pq) / (peak_pq - knee_pq));
+  float hue_shift = CUSTOM_HUE_SHIFT * roll_off;
+  if (hue_shift > 0.f) {
+    float3 mapped_lab = renodx::color::oklab::from::BT709(mapped);
+    float3 vanilla_lab = renodx::color::oklab::from::BT709(renodx::color::bt709::from::BT2020(vanilla_plus));
+    float2 vanilla_ab = vanilla_lab.yz * renodx::math::DivideSafe(mapped_lab.x, vanilla_lab.x, 0.f);
+    mapped_lab.yz = lerp(mapped_lab.yz, vanilla_ab, hue_shift);
+    float3 shifted = max(renodx::color::bt2020::from::BT709(renodx::color::bt709::from::OkLab(mapped_lab)), 0.f);
+    // More saturation at the same lightness raises the strongest channel: keep it under the peak.
+    float strongest = max(shifted.r, max(shifted.g, shifted.b));
+    if (strongest > peak_ratio) shifted *= peak_ratio / strongest;
+    if (all(isfinite(shifted))) return shifted;
   }
   return renodx::color::bt2020::from::BT709(mapped);
 }
