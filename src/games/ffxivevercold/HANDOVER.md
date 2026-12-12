@@ -5,6 +5,11 @@ Evercold benchmark (`game\ffxiv_dx11.exe`, a build newer than the live 7.x game)
 `../ffxiv/HANDOVER.md` first: the architecture, workflow and lessons there apply here too. This
 file only lists what differs. Commits: `[mod:ffxivevercold] Summary`.
 
+Releases work like the FFXIV mod's (see its handover): rename `## Unreleased` in the CHANGELOG to
+the version, push, then create the release by hand on GitHub with the tag `ffxivevercold-vX.Y.Z`
+and the target branch `ffxivevercold`. The tag starts `.github/workflows/release-ffxivevercold.yml`
+(on this branch), which attaches `renodx-ffxivevercold.addon64` / `.pdb` and writes the notes.
+
 ## Sources
 
 Dec 2026 (benchmark release day): DevKit traces of the benchmark scenes, character select and

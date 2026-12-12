@@ -9,7 +9,8 @@ on the RenoDX tab.
 
 1. Install [ReShade](https://reshade.me) **with full add-on support** for
    `game\ffxiv_dx11.exe` in the benchmark folder.
-2. Put `renodx-ffxivevercold.addon64` next to that `ffxiv_dx11.exe`.
+2. Download `renodx-ffxivevercold.addon64` from the
+   [releases](https://github.com/ELITExTB/renodx/releases) and put it next to that `ffxiv_dx11.exe`.
 3. Turn on HDR in Windows (on an SDR display the mod runs at fixed 80 nits).
 4. In the benchmark's graphics settings, turn on **ambient occlusion**: the mod's AO, sky
    occlusion and motion blur take their inputs from the game's AO passes.

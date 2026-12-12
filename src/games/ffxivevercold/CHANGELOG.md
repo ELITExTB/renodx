@@ -1,6 +1,6 @@
 # Changelog – RenoDX Final Fantasy XIV Evercold Benchmark
 
-## Unreleased
+## 1.0.0
 
 ### Added
 - First version: a port of the FFXIV mod (ffxiv-modernize, with Water Reflections and Water
