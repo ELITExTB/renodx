@@ -16,7 +16,7 @@
 //
 // Mod chain:
 //   LUT builder  EETF removed, the LUT holds the graded signal without peak roll-off
-//   tone map     Vanilla (EETF at the game's peak), None, Vanilla+ (EETF at Peak Brightness), PsychoV
+//   tone map     Vanilla / Vanilla+ (the game's EETF at Peak Brightness), None, PsychoV
 //   output       Vanilla keeps the round trip and 172 / 203 nits; the other types skip the round trip
 //                (black crush) and use Game Brightness / UI Brightness
 
@@ -47,12 +47,14 @@ float3 ApplyVanillaEETF(float3 pq_color, float target_peak_pq) {
 }
 
 // Tone map pass, after the LUT. graded: BT.2020, 1.0 = vanilla white (172 nits), not clamped above.
-// Returns BT.2020 relative to the scene white of the output pass (OutputSceneWhiteNits).
-float3 ApplyToneMap(float3 graded, float game_white_point_pq) {
+// Returns BT.2020 relative to the scene white of the output pass (see ComposeOutput).
+// cHDRWhitePoint (the game's peak) is declared in the tone map pass's cbuffer but not filled there
+// (the pass doesn't use it): reading it flickers between frames. Vanilla uses Peak Brightness instead.
+float3 ApplyToneMap(float3 graded) {
+  float peak_pq = renodx::color::pq::Encode(RENODX_PEAK_WHITE_NITS, 1.f);
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_VANILLA) {
     float3 pq_color = renodx::color::pq::EncodeSafe(graded, VANILLA_SCENE_WHITE_NITS);
-    // The game clamps its peak setting below 1.0 (10000 nits).
-    pq_color = ApplyVanillaEETF(pq_color, min(game_white_point_pq, 0.99f));
+    pq_color = ApplyVanillaEETF(pq_color, min(peak_pq, 0.99f));
     return renodx::color::pq::Decode(pq_color, VANILLA_SCENE_WHITE_NITS);
   }
 
@@ -61,7 +63,7 @@ float3 ApplyToneMap(float3 graded, float game_white_point_pq) {
 
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_VANILLA_PLUS) {
     float3 pq_color = renodx::color::pq::EncodeSafe(hdr, RENODX_DIFFUSE_WHITE_NITS);
-    pq_color = ApplyVanillaEETF(pq_color, renodx::color::pq::Encode(RENODX_PEAK_WHITE_NITS, 1.f));
+    pq_color = ApplyVanillaEETF(pq_color, peak_pq);
     return renodx::color::pq::Decode(pq_color, RENODX_DIFFUSE_WHITE_NITS);
   }
 

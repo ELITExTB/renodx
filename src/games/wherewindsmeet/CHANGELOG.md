@@ -5,7 +5,7 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Added
-- **Tone Mapper**: *Vanilla*, *None*, *Vanilla+* (the game's roll-off with adjustable peak) and
+- **Tone Mapper**: *Vanilla*, *None*, *Vanilla+* (the game's roll-off with Game and UI Brightness) and
   *PsychoV* (default). The game's color grading LUT no longer bakes in the peak roll-off; it runs per
   pixel in the tone map pass and follows the settings live.
 - **Peak Brightness** (detected from Windows), **Game Brightness** (default 203 nits, the game uses
@@ -14,6 +14,8 @@ Before a release, `## Unreleased` is renamed to the version.
 - Settings menu with pages and search (from the FFXIV mod).
 
 ### Fixed
+- Vanilla tone mapper flickered: it read the game's peak from a cbuffer field the game doesn't fill
+  in that pass. Vanilla now uses Peak Brightness.
 - Settings had no effect: the injection was skipped because the game's root signature already has
   root constants.
 - Black crush below about 3 nits from the game's output pass (ACES fit + inexact inverse); only the

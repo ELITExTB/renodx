@@ -27,13 +27,13 @@ mod into a running game, change any graphics setting once (or restart the game).
 
 | Setting | Default | What it does |
 |---|---|---|
-| Tone Mapper | PsychoV | *Vanilla* (the game's own output, see below), *None* (no tone mapping, highlights clip at the display), *Vanilla+* (the game's per channel roll-off with the mod's brightness settings) or *PsychoV* (ShortFuse's perceptual tone mapper: hue and saturation stay stable in bright highlights). |
+| Tone Mapper | PsychoV | *Vanilla* (the game's own output, see below), *None* (no tone mapping, highlights clip at the display), *Vanilla+* (the game's per channel roll-off with Game and UI Brightness) or *PsychoV* (ShortFuse's perceptual tone mapper: hue and saturation stay stable in bright highlights). |
 | Peak Brightness | display peak (or 1000 nits) | Brightest white your display can show. Detected from Windows when available. |
 | Game Brightness | 203 nits | Brightness of the game's white (paper white). The game itself uses **172 nits**; set 172 for the vanilla brightness. |
 | UI Brightness | 203 nits | Brightness of the UI and HUD. Replaces the game's HUD brightness setting (203 nits x 0.5 to 2). |
 
-*Vanilla* keeps everything of the game: its HDR peak setting, 172 nits game white, its HUD
-brightness and the black crush of its output pass. The *Off* preset selects it, for comparisons.
+*Vanilla* keeps the game's look: its roll-off (at Peak Brightness, the game's own HDR peak setting
+is replaced), 172 nits game white, its HUD brightness and the black crush of its output pass. The *Off* preset selects it, for comparisons.
 
 ### Color grading
 
@@ -70,7 +70,7 @@ render pipeline facts and the open list are in [HANDOVER.md](HANDOVER.md).
 Manual verification in game (HDR on, RenoDX DevKit optional):
 - Change a graphics setting once so the LUT builder (`0xBB93DFE8`) runs with the mod loaded.
 - Switch the Tone Mapper through all four types: Vanilla must look like the game without the mod,
-  Vanilla+ at 172 nits game white and the game's peak like Vanilla minus the black crush.
+  Vanilla+ at 172 nits game white like Vanilla minus the black crush.
 - Move Game Brightness and UI Brightness: the scene and the HUD change independently.
 - Toggle the game's sharpening and upscaler: all four output variants (`0xBC56B50B`, `0x39EEABAB`,
   `0xA18C1332`, `0x2A66734A`) must react to the settings.

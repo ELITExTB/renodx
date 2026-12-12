@@ -232,7 +232,7 @@ float4 main(
   float _132 = _129 * 58.13953399658203f;
   float _133 = _130 * 58.13953399658203f;
   // RenoDX: tone map the graded LUT output (vanilla: EETF baked into the LUT).
-  float3 tonemapped = ApplyToneMap(float3(_131, _132, _133), cHDRWhitePoint);
+  float3 tonemapped = ApplyToneMap(float3(_131, _132, _133));
   float _137 = ScreenInfo.x * TEXCOORD.x;
   float _138 = ScreenInfo.y * TEXCOORD.y;
   float _139 = dot(float2(_137, _138), float2(0.0671105608344078f, 0.005837149918079376f));

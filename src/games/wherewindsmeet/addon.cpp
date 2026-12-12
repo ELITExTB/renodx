@@ -40,7 +40,7 @@ renodx::utils::settings::Setting* peak_setting = new renodx::utils::settings::Se
     .tooltip = "Peak brightness of the display in nits (detected from Windows when available).",
     .min = 48.f,
     .max = 4000.f,
-    .is_enabled = []() { return shader_injection.tone_map_type >= 2.f; },
+    .is_enabled = []() { return shader_injection.tone_map_type != 1.f; },
 };
 
 renodx::utils::settings::Settings settings = {
@@ -52,9 +52,9 @@ renodx::utils::settings::Settings settings = {
         .can_reset = true,
         .label = "Tone Mapper",
         .section = "Tone Mapping",
-        .tooltip = "Vanilla: the game's own output (its peak setting, 172 nits game white, its HUD brightness).\n"
+        .tooltip = "Vanilla: the game's own output (172 nits game white, its HUD brightness) at Peak Brightness.\n"
                    "None: no tone mapping, highlights clip at the display.\n"
-                   "Vanilla+: the game's per channel roll-off, with the brightness settings below.\n"
+                   "Vanilla+: the game's per channel roll-off with Game and UI Brightness, without its black crush.\n"
                    "PsychoV: ShortFuse's perceptual tone mapper (hue and saturation stay stable in highlights).",
         .labels = {"Vanilla", "None", "Vanilla+", "PsychoV"},
     },
@@ -136,7 +136,8 @@ renodx::utils::settings::Settings settings = {
         .label = "- Requires HDR on in game.\n"
                  "- The game builds its color grading LUT only when settings change. If the mod was loaded\n"
                  "  after the game started, change any graphics setting once (or restart the game).\n"
-                 "- The game's own HDR peak and HUD brightness settings only apply to the Vanilla tone mapper.",
+                 "- The game's HUD brightness setting only applies to the Vanilla tone mapper; its HDR peak setting\n"
+                 "  is replaced by Peak Brightness.",
         .section = "About",
     },
     new renodx::utils::settings::Setting{

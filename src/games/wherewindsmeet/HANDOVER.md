@@ -47,8 +47,9 @@ State: first version (tone mapping, brightness controls), not yet tested in game
 
 - The LUT builder runs only when settings change (not in a frame trace). Its replacement must be loaded
   at that moment, so the roll-off lives in the tone map pass (per pixel, follows the sliders live) and
-  the LUT only holds the graded signal. Vanilla's EETF is reimplemented there (`ApplyVanillaEETF`) with
-  the game's `cHDRWhitePoint`, which the tone map pass's cbuffer also has.
+  the LUT only holds the graded signal. Vanilla's EETF is reimplemented there (`ApplyVanillaEETF`), at
+  Peak Brightness: the tone map pass's cbuffer declares `cHDRWhitePoint` too, but the game doesn't fill
+  it for that pass (unused by vanilla), reading it gave a peak flickering between ~900 and ~9500 nits.
 - The output pass's round trip is nearly neutral but its inverse falls short below about 3 nits
   (0.01 -> 0.006, 0.001 -> 0.0004): extra black crush. Only the Vanilla type keeps it.
 - After the tone map pass: FSR (luminance pyramid `0xB9A8B311`, exposure `0x4980EC75`) or DLSS work on
@@ -86,5 +87,5 @@ State: first version (tone mapping, brightness controls), not yet tested in game
   scRGB output (`cOutputColorSpace` 1, if the game offers it).
 - Check that the tone map pass's render target is a float format (vanilla writes values up to 58, so
   it should be).
-- Compare Vanilla+ (172 nits, game peak) with Vanilla: only the black crush may differ.
+- Compare Vanilla+ (172 nits) with Vanilla: only the black crush (and the HUD brightness) may differ.
 - AO (see above).
