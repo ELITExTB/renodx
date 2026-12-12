@@ -1,0 +1,87 @@
+# Where Winds Meet mod: handover notes
+
+Technical state of the `wherewindsmeet` branch (fork `ELITExTB/renodx`, based on upstream `main`) for
+whoever picks the work up next, human or AI. Read this, `CHANGELOG.md` and the repo's `AGENTS.md`
+files first.
+
+State: first version (tone mapping, brightness controls), not yet tested in game.
+
+## Workflow
+
+- **Build:** Windows with dxc (Shader Model 6.0, HLSL 2021: no vector conditions in `?:`, use
+  `select()`). Build only the `renodx-wherewindsmeet` target.
+- **Shader dumps:** the DevKit dumps the game's shaders as `ps_6_0`/`cs_6_0`. The replacements here are
+  those dumps with small marked edits (`// RenoDX`, vanilla lines commented out next to them).
+- **Testing:** in game with the RenoDX DevKit. Its **Trace** writes every draw/dispatch of a frame
+  (shader hashes, bound resources, render targets) to `reshade.log`. The game records its command lists
+  on many threads: the trace is interleaved, follow one thread id for the order within a pass chain.
+  It shows no resource formats.
+- **Commits:** `[mod:wwm] Summary` titles; the CHANGELOG gets an entry under `## Unreleased`.
+- **Licenses:** everything must stay MIT compatible. Ideas from other projects are reimplemented and
+  credited. No code from GPL/AGPL or non-commercial projects.
+
+## Render pipeline facts (Dec 2026 trace, HDR on, 3440x1440)
+
+- The game creates an SDR swap chain (R8G8B8A8) and switches to R10G10B10A2 + HDR10 (ST.2084) when HDR
+  is on. It encodes PQ itself in the output pass; the mod uses no swap chain proxy.
+- One root signature (layout `0x7e2640d0`) for everything, bindless style descriptor tables.
+- Engine: NetEase's own, but the post chain is clearly modeled on UE4 (combined LUT in PQ,
+  `EyeAdaptationTex`, AP1 grading with Shadows/Midtones/Highlights, Jimenez GTAO).
+
+### Tone mapping and output
+
+| Hash | Pass | Vanilla | Mod |
+|---|---|---|---|
+| `0xBB93DFE8` | LUT builder (cs, 32^3) | PQ in (1.0 = 172 nits) -> AP1 grade -> per channel toe below 1.0 (`(0.735x)(1.84485x+0.03) / ((0.630358x+1.02)(0.735x)+0.165)`, linear above) -> `cBrightnessAdjVal` gamma 0.8-1.2 below 1.0 -> AP1 to BT.2020 -> PQ x172 nits -> BT.2390 EETF (knee `1.5 Lmax - 0.5`, `Lmax = min(cHDRWhitePoint, 0.99)`) per channel -> store PQ / 1.05 | EETF removed |
+| `0x739DD567` | LUT builder, SDR (sRGB out) | | not replaced (HDR only) |
+| `0x99D89203` | tone map | (scene + bloom) x eye adaptation x 0.0172 x vignette -> PQ -> LUT -> PQ decode x 58.14 (1.0 = 172 nits), dither | `ApplyToneMap` after the LUT |
+| `0x9D1E88A3` | tone map, fixed exposure | same with `cExposureCompensation` | same |
+| `0xBC56B50B` | output, RCAS + denoise | RCAS, Narkowicz ACES then a rational inverse (round trip), x172 nits, UI gamma 2.4 x 203 x clamp(`cHDRHUDBrightness`, 0.5, 2), PQ (`cOutputColorSpace` 0) or scRGB (1) | `ComposeOutput` |
+| `0x39EEABAB` | output, RCAS | same | same |
+| `0xA18C1332` | output, no RCAS | same | same |
+| `0x2A66734A` | output, no RCAS, point sampled, two targets | same | same |
+| `0xB2E76E34` | HDR screenshot SDR copy | reads the PQ output, /172, ACES or Reinhard, sRGB | not replaced |
+
+- The LUT builder runs only when settings change (not in a frame trace). Its replacement must be loaded
+  at that moment, so the roll-off lives in the tone map pass (per pixel, follows the sliders live) and
+  the LUT only holds the graded signal. Vanilla's EETF is reimplemented there (`ApplyVanillaEETF`) with
+  the game's `cHDRWhitePoint`, which the tone map pass's cbuffer also has.
+- The output pass's round trip is nearly neutral but its inverse falls short below about 3 nits
+  (0.01 -> 0.006, 0.001 -> 0.0004): extra black crush. Only the Vanilla type keeps it.
+- After the tone map pass: FSR (luminance pyramid `0xB9A8B311`, exposure `0x4980EC75`) or DLSS work on
+  the tone mapped linear signal; the output pass reads the upscaled image.
+- Measured from the user's JXL screenshots (PQ): HDR on peak about 990 nits (game peak setting 1000),
+  median luminance 22.4 nits in HDR and SDR alike, UI about 203 nits.
+
+### Units
+
+- After the LUT: BT.2020, 1.0 = vanilla white (172 nits), unclamped above 1.0.
+- `ApplyToneMap` returns BT.2020 relative to the output's scene white: 172 nits for Vanilla, Game
+  Brightness for the other types. The mod treats vanilla white as paper white, so 172 nits Game
+  Brightness gives the vanilla mid tones.
+- PsychoV gets extended BT.709 (its transport space) with peak ratio = Peak / Game Brightness and the
+  BT.2020 target (`gamut_compression_mode` 1), as in the FFXIV mod. NaN from negative cones falls back
+  to a clamp.
+
+## Ambient occlusion (next step, not started)
+
+- `0x697A4878` (ps, full resolution): GTAO after Jimenez (fastAcos `0.15658`, cosine weighted horizon
+  integration), 2 slices x 4 steps per side (16 depth taps), blue noise + golden ratio jitter,
+  thickness heuristic (`cThinkness`), `cSkinAOScatter`. Inputs: `tDepthBufferLinear`,
+  `tDepthBufferDeviceZ` (HiZ), `tNormalAndID` (material id in `.w`), `tBlueNoise2D`; cbuffer has
+  `cWorldToView`, `cClipToView`, `cRadius`, `cRTAndHZUVScale`. Output: one channel, no bent normals,
+  no denoise pass after it (TAA/upscaler does it).
+- Consumer `0x1A72068F`: `pow(GTAO, SHAOParam.w)`, `min` with the GI AO (`tGIAO.w`), applied to the
+  ambient / SH GI term only; fake colored multi-bounce for some materials. Other consumer variants not
+  in the trace: `0x68D436B4`, `0xA597F2F3`, `0xE8BDA349`.
+- Plan: CORTAO (port of the FFXIV mod's SM5 version) as a body replacement of `0x697A4878` without a
+  prepass first; bent normals later need a format upgrade of the AO target and the consumers.
+
+## Open list
+
+- Test in game: all four tone mappers, LUT rebuild after a settings change, the four output variants,
+  scRGB output (`cOutputColorSpace` 1, if the game offers it).
+- Check that the tone map pass's render target is a float format (vanilla writes values up to 58, so
+  it should be).
+- Compare Vanilla+ (172 nits, game peak) with Vanilla: only the black crush may differ.
+- AO (see above).

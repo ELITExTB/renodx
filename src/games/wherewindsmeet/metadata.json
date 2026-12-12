@@ -1,0 +1,12 @@
+{
+  "$schema": "https://cdn.jsdelivr.net/gh/clshortfuse/renodx/renodx-metadata-schema.json",
+  "id": "wherewindsmeet",
+  "title": "Where Winds Meet",
+  "maintainers": [
+    "ELITExTB"
+  ],
+  "status": "experimental",
+  "deploy": {
+    "steam_appid": 3564740
+  }
+}

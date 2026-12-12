@@ -1,0 +1,18 @@
+# Changelog – RenoDX Where Winds Meet
+
+Before a release, `## Unreleased` is renamed to the version.
+
+## Unreleased
+
+### Added
+- **Tone Mapper**: *Vanilla*, *None*, *Vanilla+* (the game's roll-off with adjustable peak) and
+  *PsychoV* (default). The game's color grading LUT no longer bakes in the peak roll-off; it runs per
+  pixel in the tone map pass and follows the settings live.
+- **Peak Brightness** (detected from Windows), **Game Brightness** (default 203 nits, the game uses
+  172) and **UI Brightness** (default 203 nits, replaces the game's HUD brightness).
+- **Color grading** for PsychoV: Exposure, Highlights, Shadows, Contrast, Saturation.
+- Settings menu with pages and search (from the FFXIV mod).
+
+### Fixed
+- Black crush below about 3 nits from the game's output pass (ACES fit + inexact inverse); only the
+  Vanilla tone mapper keeps it.
