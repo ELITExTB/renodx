@@ -1275,9 +1275,10 @@ renodx::utils::settings::Settings settings = {
         .section = "Color Grading",
         .tooltip = "Color of lights the game clips. Its clip shifts their hue and pales them\n"
                    "(purple neon turns pale pink). 100 = hue and saturation like SDR where the game clips,\n"
-                   "0 = the light's own color. Brightness stays HDR; unclipped colors are untouched.",
+                   "0 = the light's own color. Brightness stays HDR; unclipped colors are untouched.\n"
+                   "Off with the tone mapper None, which shows the game's signal untouched.",
         .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
+        .is_enabled = []() { return shader_injection.tone_map_type >= 2; },
         .parse = [](float value) { return value * 0.01f; },
         .is_visible = &IsAdvancedMode,
     },

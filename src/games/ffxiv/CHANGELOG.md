@@ -18,6 +18,9 @@ Before a release, `## Unreleased` is renamed to the version.
   of the tone mapped color instead of its lightness, as the clip does. Blue/purple neon the tone
   mapper took to the peak in one channel ended up at a third of its brightness (RenoDRT per channel:
   240 nits on a pillar that None shows at 680).
+- **Tone mapper None shows the game's signal untouched**: Hue Shift no longer runs there (it
+  changed the brightness of saturated lights, so None measured 1800 or 10,000 nits on the same
+  neon depending on the Hue Shift version). Use None with a measuring tool for raw game values.
 - **White Clip tooltip**: RenoDRT never goes below Peak / Game Brightness, lower values act like it.
 
 ## 1.11.1

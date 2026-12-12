@@ -84,7 +84,8 @@ void main(
   // RenoDRT 302 deg / 0.39: too blue and too saturated.
   float3 vanilla = 0.f;
   float clip_amount = 0.f;
-  if (CUSTOM_HUE_SHIFT > 0.f) {
+  // None stays the untouched game signal (a reference for measuring), so no Hue Shift there.
+  if (CUSTOM_HUE_SHIFT > 0.f && RENODX_TONE_MAP_TYPE != TONE_MAP_TYPE_NONE) {
     vanilla = DecodeGame(saturate(encoded));
     clip_amount = CUSTOM_HUE_SHIFT * saturate((max(hdr.r, max(hdr.g, hdr.b)) - 1.f) * 2.f);
   }
