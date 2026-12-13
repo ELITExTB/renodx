@@ -842,6 +842,11 @@ Open, not changed:
     the gi_prepass geometry) so two surfaces at the same depth (wall / floor in a corner) don't
     share history; the 3x3 clamp already limits it (Balthasar).
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
+- **Maintenance round (after the open fixes, when there is time; Tom, Dec 13)**: split addon.cpp
+  (settings, shader table, hooks, presets) into modules, and make every module save and restore
+  its compute state the same way (ComputeBackup everywhere instead of ao_full's SaveUavs and the
+  like). No visible change; easier to keep working on. From Melchior's rating after 1.12.0
+  (maintainability 7.5 / 10).
 
 ## Hue Shift and PsychoV (Dec 2026)
 
