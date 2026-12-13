@@ -41,6 +41,7 @@ struct State {
   ComPtr<ID3D11ShaderResourceView> srv;
   bool valid = false;
   bool copied_this_frame = false;  // frames without the bloom draw (loading screens) invalidate it
+  bool mips_valid = false;         // mips generated from the current mip 0
 
   // A user (GI or SSR) ran this frame; frames in a row without one.
   bool used_this_frame = false;
@@ -86,6 +87,17 @@ inline ID3D11ShaderResourceView* ViewFor(uint32_t width, uint32_t height) {
   return state.srv.Get();
 }
 
+// Mips from the current mip 0, if the copy has them and they are stale: after each copy while the
+// reflections are on, and at their first frame after being switched on (the copy was made without
+// them, its mips would hold another place or uninitialized memory).
+inline void EnsureMips(ID3D11DeviceContext* context) {
+  if (!state.valid || state.mips_valid || state.texture == nullptr) return;
+  D3D11_TEXTURE2D_DESC desc;
+  state.texture->GetDesc(&desc);
+  if (desc.MipLevels > 1u) context->GenerateMips(state.srv.Get());
+  state.mips_valid = true;
+}
+
 // Draw 0x749A1AA3 adds the bloom to the scene color (its render target): copies the scene before.
 inline bool OnBloomCompositeDraw(reshade::api::command_list* cmd_list) {
   if (!Needed()) return true;
@@ -118,8 +130,11 @@ inline bool OnBloomCompositeDraw(reshade::api::command_list* cmd_list) {
     ComPtr<ID3D11Device> native;
     context->GetDevice(&native);
     UINT support = 0u;
-    const bool mips = SUCCEEDED(native->CheckFormatSupport(rtv_desc.Format, &support))
-                      && (support & D3D11_FORMAT_SUPPORT_MIP_AUTOGEN) != 0u;
+    // 5 levels need 16 pixels (a minimized window's tiny target fails the creation).
+    constexpr UINT kNeeded = D3D11_FORMAT_SUPPORT_MIP_AUTOGEN | D3D11_FORMAT_SUPPORT_RENDER_TARGET;
+    const bool mips = std::max(desc.Width, desc.Height) >= (1u << (kMips - 1u))
+                      && SUCCEEDED(native->CheckFormatSupport(rtv_desc.Format, &support))
+                      && (support & kNeeded) == kNeeded;
     desc.MipLevels = mips ? kMips : 1u;
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | (mips ? D3D11_BIND_RENDER_TARGET : 0u);
@@ -137,13 +152,10 @@ inline bool OnBloomCompositeDraw(reshade::api::command_list* cmd_list) {
     }
   }
   context->CopySubresourceRegion(state.texture.Get(), 0u, 0u, 0u, 0u, scene.Get(), 0u, nullptr);
-  if (injection->custom_ssr != 0.f) {
-    D3D11_TEXTURE2D_DESC texture_desc;
-    state.texture->GetDesc(&texture_desc);
-    if (texture_desc.MipLevels > 1u) context->GenerateMips(state.srv.Get());
-  }
   state.valid = true;
   state.copied_this_frame = true;
+  state.mips_valid = false;
+  if (injection->custom_ssr != 0.f) EnsureMips(context);
   return true;
 }
 

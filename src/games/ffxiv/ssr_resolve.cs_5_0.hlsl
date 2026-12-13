@@ -9,7 +9,7 @@
 //     near mirrors by the distance to the traced pixel instead (a mirror takes its own ray),
 //   - bilateral: same plane (distance along this pixel's normal), similar normal and roughness, so
 //     a stair's tread and riser don't mix,
-//   - colors averaged compressed (c / (1 + luma)) and expanded after: one bright 1 px hit next to
+//   - colors averaged compressed (c / (1 + max channel), SsrCompress) and expanded after: one bright 1 px hit next to
 //     dark ones no longer flickers in, an evenly bright area keeps its value,
 //   - misses count for the confidence (sparse hits stay transparent), not for the color.
 // Outputs: resolved = premultiplied color (rgb * confidence, confidence); resolved_surface = this

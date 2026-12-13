@@ -996,3 +996,17 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   new name). gi_prepass binds them at t3 and takes no light where last frame saw another surface.
   SSR keeps its own history validity (history_written / history_valid), since the positions can
   now be valid while SSR was off (GI on).
+- Melchior's second review (Dec 13, checked by Claude):
+  1. Stale mips: with GI on and SSR off the copy skips GenerateMips; switching SSR on, the first
+     trace read mips of another place or uninitialized memory (NaN could stick in the history).
+     scene_color::EnsureMips (mips_valid, reset at each copy) runs at the copy while SSR is on and
+     in ssr's OnBackgroundCompositeDraw before the trace. Mips only from 16 px (5 levels) and with
+     RENDER_TARGET support too. Taken.
+  2. SSR_CONE_SHARE 1/32 instead of 1/16 (sharper, less sqrt mip darkening on roughness 0.08-0.2):
+     not taken for now. The lod only prefilters a fraction of the lobe's own blur (at roughness 0.1
+     the reflection is ~70 px blurry, mip 2 = 4 px), and 216 rays x (1/16)^2 just about cover the
+     cone, 1/32 leaves gaps (more noise). Worth an A/B if neon on medium glossy floors looks dull.
+  3. SsrRadiance scales by the mip's actual size (1080p: mip 4 is 67 high, not 67.5). Taken.
+  4. GenerateMips state, typeless + GENERATE_MIPS, CopySubresourceRegion into mip 0, copy order,
+     history validity, Prio 5b side effects, GI "no light" on rejection: all confirmed fine.
+  5. Three outdated comments (resolve luma, ssr_sample source, trace previous positions). Fixed.

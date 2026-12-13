@@ -171,6 +171,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     release();
     return;
   }
+  scene_color::EnsureMips(context);  // the first frame after switching the reflections on
   if (desc.Width != state.width || desc.Height != state.height) {
     DestroyTextures(device);
     const uint32_t half_width = (desc.Width + 1u) / 2u;

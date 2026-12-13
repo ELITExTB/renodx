@@ -22,7 +22,7 @@ Texture2D<float4> gbuffer1 : register(t2);       // the game's G-buffer 1: .x sp
 Texture2D<float4> radiance : register(t3);       // previous frame's scene color (sqrt encoded, mips)
 Texture2D<float4> gbuffer4 : register(t4);       // the game's G-buffer 4: reflection normal (see main)
 Texture2D<float2> hiz : register(t5);            // Hi-Z levels 1.. (ssr_common.hlsli)
-Texture2D<float4> previous_position : register(t6);  // last frame's view positions (ssr.hpp), unbound without
+Texture2D<float4> previous_position : register(t6);  // last frame's view positions (previous_positions.hpp), unbound without
 RWTexture2D<float4> traced_color : register(u0);
 RWTexture2D<float4> traced_ray : register(u1);
 RWTexture2D<float4> traced_surface : register(u2);
@@ -41,11 +41,12 @@ float2 SsrThickness(float scene_depth, float start_depth) {
 static const float SSR_CONE_SHARE = 1.f / 16.f;
 
 // Scene color (sqrt encoded) at a full res pixel position (pixel centers at x + 0.5) in a mip,
-// bilinear by hand (no sampler in the compute stage).
-float3 SsrRadiance(float2 pixel, uint mip) {
+// bilinear by hand (no sampler in the compute stage). Scaled by the mip's actual size: odd sizes
+// round down (1080 -> 67 at mip 4, not 67.5), a plain / 2^mip drifted towards the bottom edge.
+float3 SsrRadiance(float2 pixel, float2 full_size, uint mip) {
   uint width, height, levels;
   radiance.GetDimensions(mip, width, height, levels);
-  const float2 p = pixel / float(1u << mip) - 0.5f;
+  const float2 p = pixel / full_size * float2(width, height) - 0.5f;
   const int2 base = int2(floor(p));
   const float2 f = p - float2(base);
   const int2 last = int2(width, height) - 1;
@@ -263,7 +264,8 @@ void main(uint3 id : SV_DispatchThreadID) {
   const float lod = pdf > 0.f ? clamp(log2(max(cone_pixels * SSR_CONE_SHARE, 1.f)), 0.f, float(levels - 1u)) : 0.f;
   [branch] if (lod > 0.f) {
     const uint mip = uint(lod);
-    encoded = lerp(SsrRadiance(pixel_previous, mip), SsrRadiance(pixel_previous, min(mip + 1u, levels - 1u)), frac(lod));
+    encoded = lerp(SsrRadiance(pixel_previous, float2(width, height), mip),
+                   SsrRadiance(pixel_previous, float2(width, height), min(mip + 1u, levels - 1u)), frac(lod));
   } else {
     encoded = max(radiance.Load(int3(int2(pixel_previous), 0)).rgb, 0.f);
   }

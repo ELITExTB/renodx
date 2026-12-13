@@ -2,9 +2,9 @@
 #define SRC_GAMES_FFXIV_SSR_SAMPLE_HLSLI_
 
 // Screen space reflections in the background composite (Composite_0x3ED01E99): composite.hpp binds
-// the resolved reflection (ssr_resolve: premultiplied color, confidence; full res) at t21.
+// the finished reflection (ssr_blur_b: premultiplied color, confidence; full res) at t21.
 // Unbound (SSR off, or a composite of another size) it reads 0: no reflection. The roughness is
-// already in the rays (GGX VNDF) and their resolve, nothing is blurred here.
+// already in the rays (GGX VNDF), their resolve and the blur, nothing is blurred here.
 #include "./shared.h"
 
 Texture2D<float4> ssr_result : register(t21);
