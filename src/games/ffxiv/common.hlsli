@@ -77,7 +77,8 @@ float3 ApplyRenoDRT(float3 hdr) {
 // FFXIV primaries (Tom, Dec 2026, from Jon's Prism Primary & Grading Tester on a scene EXR of
 // Solution Nine): neutral primaries in BT.2020 (inset = BT.709 -> BT.2020, outset its inverse), so
 // the shoulder runs per channel in BT.2020. Prism's default primaries (made for games that tone map
-// in BT.709) kept bright purple neon saturated where FFXIV's clip pales it.
+// in BT.709) kept bright purple neon saturated where FFXIV's clip pales it. Being tested (Dec 13):
+// Prism's High Integration primaries, suggested by Jon, and its defaults (setting Prism Primaries).
 #define PRISM_FFXIV_INSET float3x3( \
   0.627403899f, 0.329283040f, 0.043313066f, \
   0.069097289f, 0.919540395f, 0.011362316f, \
@@ -93,8 +94,20 @@ float3 ApplyRenoDRT(float3 hdr) {
 
 float3 ApplyPrism(float3 hdr) {
   float3 clipped = clamp(hdr, 0.f, PeakRatio());
+  float3x3 inset = PRISM_FFXIV_INSET;
+  float3x3 outset = PRISM_FFXIV_OUTSET;
+  float3x3 inset_to_xyz = PRISM_FFXIV_INSET_TO_XYZ;
+  if (CUSTOM_PRISM_PRIMARIES == 1.f) {
+    inset = PRISM_HIGH_INTEGRATION_INSET;
+    outset = PRISM_HIGH_INTEGRATION_OUTSET;
+    inset_to_xyz = PRISM_HIGH_INTEGRATION_INSET_TO_XYZ;
+  } else if (CUSTOM_PRISM_PRIMARIES == 2.f) {
+    inset = PRISM_DEFAULT_INSET;
+    outset = PRISM_DEFAULT_OUTSET;
+    inset_to_xyz = PRISM_DEFAULT_INSET_TO_XYZ;
+  }
   renodx::tonemap::prism::Config config = renodx::tonemap::prism::config::CreateResolved(
-      PeakRatio(), 0.18f, 0.18f, PRISM_FFXIV_INSET, PRISM_FFXIV_OUTSET, PRISM_FFXIV_INSET_TO_XYZ);
+      PeakRatio(), 0.18f, 0.18f, inset, outset, inset_to_xyz);
   config.highlight_intensity = RENODX_TONE_MAP_HIGHLIGHTS;
   config.shadow_brightness = RENODX_TONE_MAP_SHADOWS;
   config.contrast = RENODX_TONE_MAP_CONTRAST;

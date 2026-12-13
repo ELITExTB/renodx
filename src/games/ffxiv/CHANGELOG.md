@@ -5,6 +5,10 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Added
+- **Prism Primaries** (Advanced, Prism only, for testing): Prism's working primaries. BT.2020 (the
+  current neutral ones), High Integration (suggested by Jon for FFXIV) or Prism Default.
+
 ### Fixed
 - **Fullscreen resolution change with ReShade Before UI**: switching resolution in fullscreen could
   fail with ReShade Before UI on; the game kept the old size, its image shifted to the left and the

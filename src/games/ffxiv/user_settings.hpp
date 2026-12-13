@@ -295,6 +295,20 @@ inline renodx::utils::settings::Settings settings = {
         },
     },
     new renodx::utils::settings::Setting{
+        .key = "PrismPrimaries",
+        .binding = &shader_injection.custom_prism_primaries,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Prism Primaries",
+        .section = "Tone Mapping",
+        .tooltip = "Test of Prism's working primaries (the basis its shoulder runs in, per channel).\n"
+                   "BT.2020: neutral, needs Hue Shift at 100 so bright neon pales like in SDR.\n"
+                   "High Integration: Prism's primaries for very wide colors (suggested by Jon for FFXIV).\n"
+                   "Prism Default: Prism's primaries for games that tone map in BT.709.",
+        .labels = {"BT.2020", "High Integration", "Prism Default"},
+        .is_visible = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PRISM; },
+    },
+    new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
         .label = "SDR display (Windows HDR off): brightness fixed at 80 nits (and SDR gamma with scRGB output).",
         .section = "Tone Mapping",
