@@ -949,4 +949,9 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   2 px apart in compressed space, count up to 4 (mirror) .. 16 (roughness 0.3+). The history is
   bound only with previous_valid (same passes write both). Debug 4 Resolved, 5 History (instead of
   "Temporal Weight": red none, green surface, blue virtual; writes count 0, so leaving it starts the
-  history over). Step 3 next: t22 / s10 out of composite.hpp, docs.
+  history over).
+- Step 2 tested: better, but grain stayed even standing still (Raw Trace / Resolved / History
+  screenshots Dec 13 12:38). Cause: the clamp's taps 2 px apart see the same rays (the resolve
+  spreads each over ~6x6 px), so mean +- k sigma sat on this frame's noise and the history followed
+  it. Now taps 4 px apart, window 3..5 sigma while the reprojection moved < 1.5 px (1.25..2.5 in
+  motion), rough surfaces up to 24 frames. Step 3 next: t22 / s10 out of composite.hpp, docs.

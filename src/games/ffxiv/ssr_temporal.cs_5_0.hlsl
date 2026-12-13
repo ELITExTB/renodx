@@ -12,8 +12,9 @@
 // fails. Fetched bilinearly by hand: a tap only counts if last frame's view position there is this
 // surface (surface: SsrReprojectionError, virtual: on this surface's plane), so no other surface
 // leaks in at edges (no sampler needed). The history is clamped to the current frame's neighborhood
-// (mean +- k standard deviations, 3x3 taps 2 pixels apart, which reaches separate half res rays),
-// all averaging in compressed colors (SsrCompress). No history (disocclusion, first frame): the
+// (mean +- k standard deviations of 3x3 taps 4 pixels apart, which see separate half res rays; k
+// wide while the history holds still, narrow when it moved 1.5 pixels or more), all averaging in
+// compressed colors (SsrCompress). No history (disocclusion, first frame): the
 // current frame alone, the count starts over.
 // Output: premultiplied color (rgb * confidence, confidence), read by the composite at t21, and the
 // frame count per pixel; both are next frame's history (ssr.hpp swaps two pairs).
@@ -30,7 +31,7 @@ Texture2D<float4> previous_position : register(t5);  // last frame's view positi
 RWTexture2D<float4> output : register(u0);
 RWTexture2D<float> output_count : register(u1);
 
-static const float SSR_HISTORY_ROUGH = 16.f;
+static const float SSR_HISTORY_ROUGH = 24.f;
 static const float SSR_HISTORY_MIRROR = 4.f;
 
 // Last frame's output around a pixel center (GiClipToPixel), compressed. Taps that saw another
@@ -84,14 +85,16 @@ void main(uint3 id : SV_DispatchThreadID) {
   const float roughness = surface.z;
   const float hit_distance = surface.w;
 
-  // Current frame's neighborhood (compressed), for the clamp.
+  // Current frame's neighborhood (compressed), for the clamp. Taps 4 pixels apart: the resolve
+  // spreads each half res ray over about 6x6 pixels, closer taps see the same rays and the window
+  // shrinks around this frame's noise (the history then follows the noise instead of averaging it).
   float4 sum = 0.f;
   float4 sum_squared = 0.f;
   [unroll]
   for (int y = -1; y <= 1; ++y) {
     [unroll]
     for (int x = -1; x <= 1; ++x) {
-      const float4 texel = resolved.Load(int3(clamp(int2(id.xy) + 2 * int2(x, y), 0, int2(size) - 1), 0));
+      const float4 texel = resolved.Load(int3(clamp(int2(id.xy) + 4 * int2(x, y), 0, int2(size) - 1), 0));
       const float4 value = float4(SsrCompress(texel.rgb), texel.a);
       sum += value;
       sum_squared += value * value;
@@ -104,12 +107,12 @@ void main(uint3 id : SV_DispatchThreadID) {
   // Rough reflections are noisier: a wider clamp window and more frames.
   const float rough = saturate(roughness / 0.3f);
   const float max_count = lerp(SSR_HISTORY_MIRROR, SSR_HISTORY_ROUGH, rough);
-  const float window = lerp(1.25f, 2.5f, rough);
 
   bool has_history = false;
   float virtual_amount = 0.f;
   float4 previous = 0.f;
   float count = 0.f;
+  float motion = 0.f;  // pixels the history moved since last frame
   uint2 history_size;
   history.GetDimensions(history_size.x, history_size.y);
   uint2 previous_size;
@@ -122,20 +125,26 @@ void main(uint3 id : SV_DispatchThreadID) {
     float4 surface_value = 0.f;
     float surface_count = 0.f;
     bool surface_found = false;
+    float surface_motion = 0.f;
     const float4 clip = GiTransform(GI_PROJECTION_PREV, expected);
     if (clip.w > 0.f) {
-      surface_found = SsrFetchHistory(GiClipToPixel(clip), int2(size), expected, previous_normal, plane_tolerance,
-                                      false, surface_value, surface_count);
+      const float2 pixel = GiClipToPixel(clip);
+      surface_motion = length(pixel - (float2(id.xy) + 0.5f));
+      surface_found = SsrFetchHistory(pixel, int2(size), expected, previous_normal, plane_tolerance, false,
+                                      surface_value, surface_count);
     }
     float4 virtual_value = 0.f;
     float virtual_count = 0.f;
     bool virtual_found = false;
+    float virtual_motion = 0.f;
     if (hit_distance > 0.f) {
       const float3 virtual_point = position * (1.f + hit_distance / max(length(position), 1e-4f));
       const float4 virtual_clip = GiTransform(GI_PROJECTION_PREV, GiViewToPrevView(virtual_point));
       if (virtual_clip.w > 0.f) {
-        virtual_found = SsrFetchHistory(GiClipToPixel(virtual_clip), int2(size), expected, previous_normal,
-                                        2.f * plane_tolerance, true, virtual_value, virtual_count);
+        const float2 pixel = GiClipToPixel(virtual_clip);
+        virtual_motion = length(pixel - (float2(id.xy) + 0.5f));
+        virtual_found = SsrFetchHistory(pixel, int2(size), expected, previous_normal, 2.f * plane_tolerance, true,
+                                        virtual_value, virtual_count);
       }
     }
     if (surface_found || virtual_found) {
@@ -143,6 +152,7 @@ void main(uint3 id : SV_DispatchThreadID) {
       virtual_amount = virtual_found ? (surface_found ? saturate(1.f - 2.f * roughness) : 1.f) : 0.f;
       previous = lerp(surface_value, virtual_value, virtual_amount);
       count = lerp(surface_count, virtual_count, virtual_amount);
+      motion = lerp(surface_motion, virtual_motion, virtual_amount);
     }
   }
 
@@ -155,6 +165,9 @@ void main(uint3 id : SV_DispatchThreadID) {
   float4 result = now;
   count = has_history ? min(count + 1.f, max_count) : 1.f;
   if (has_history) {
+    // Window in standard deviations: wide while the camera holds still (the noise averages out,
+    // only large changes such as a reflected character walking by are cut), narrow in motion.
+    const float window = lerp(lerp(3.f, 5.f, rough), lerp(1.25f, 2.5f, rough), saturate(motion / 1.5f));
     previous = clamp(previous, mean - window * sigma, mean + window * sigma);
     result = lerp(previous, now, 1.f / count);
   }
