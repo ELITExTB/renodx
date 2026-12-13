@@ -139,7 +139,7 @@ inline bool UseXegtao() {
 
 // The mod's full res chain: CORTAO (only exists at full resolution), GT-VBAO Full, Vanilla Full
 // (the game's XeGTAO at full res). custom_ao_resolution holds the active mode's own setting
-// (addon.cpp, ApplyDerivedSettings). Vanilla Half and GT-VBAO Half run in the game's chain.
+// (user_settings.hpp, ApplyDerivedSettings). Vanilla Half and GT-VBAO Half run in the game's chain.
 inline bool Enabled() {
   if (injection == nullptr) return false;
   return UseCortao() || injection->custom_ao_resolution != 0.f;

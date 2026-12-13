@@ -24,6 +24,7 @@
 
 #include <include/reshade.hpp>
 
+#include "./shader_injection.hpp"
 #include "./shared.h"
 
 namespace scene_capture {
