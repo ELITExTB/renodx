@@ -1010,3 +1010,14 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   4. GenerateMips state, typeless + GENERATE_MIPS, CopySubresourceRegion into mip 0, copy order,
      history validity, Prio 5b side effects, GI "no light" on rejection: all confirmed fine.
   5. Three outdated comments (resolve luma, ssr_sample source, trace previous positions). Fixed.
+
+## Release 1.12.0 (Dec 13, 2026)
+- SSR stage 2, water reflections, Prism, Save Scene EXR, GI reprojection check, Hue Shift fixes.
+- Prism is experimental and only offered in Advanced mode: the Tone Mapper setting's is_visible
+  resizes its labels to 4 (no Prism) in Simple mode unless Prism is selected (so the label for the
+  selected value exists and it can be switched away). Needs Hue Shift 100 until Jon's primaries for
+  FFXIV are in.
+- Known issue in the notes: Tjoma's motion blur at the right side / thin line bottom left (goes away
+  with Motion Blur off); not reproduced by Tom yet. Suspect: viewport / DLSS render region clamp
+  in the motion blur sampling.
+

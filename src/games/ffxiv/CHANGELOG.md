@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.12.0
 
 ### Changed
 - **Screen Space Reflections, stage 2**: rays now follow the surface's roughness (GGX, sampled at
@@ -25,10 +25,12 @@ Before a release, `## Unreleased` is renamed to the version.
   result instead of the blurred copy the game mostly showed (0 = vanilla). Ships, rocks and buildings show in the
   water instead of a faint smear. Needs Real-time Reflections in the game's settings; still half
   resolution, waves distort it as before.
-- **Prism tone mapper** by Jon as a fifth Tone Mapper option: tonal grading and a smooth shoulder
-  per channel in BT.2020 (FFXIV primaries tuned in Jon's tool, so bright purple neon pales like
-  in SDR), gamut compressed to Display P3 in HDR (BT.709 on SDR displays). Exposure, Highlights, Shadows, Contrast, Saturation, Highlight Saturation, Blowout,
-  Flare and White Clip work with it. PsychoV stays the default.
+- **Prism tone mapper** by Jon (experimental, Advanced settings only) as a fifth Tone Mapper option:
+  tonal grading and a smooth shoulder per channel in BT.2020, gamut compressed to Display P3 in HDR
+  (BT.709 on SDR displays). Exposure, Highlights, Shadows, Contrast, Saturation, Highlight
+  Saturation, Blowout, Flare and White Clip work with it. For now it needs **Hue Shift at 100**
+  (the default) so bright neon pales like in SDR; once its primaries are tuned for FFXIV, that won't
+  be needed anymore. PsychoV stays the default.
 
 - **Save Scene EXR** (Display Output, Advanced): saves the image the tone mappers get as an
   OpenEXR file in the game folder (scene linear BT.709, game white = 1, no UI, before exposure, Hue
@@ -55,6 +57,11 @@ Before a release, `## Unreleased` is renamed to the version.
   changed the brightness of saturated lights, so None measured 1800 or 10,000 nits on the same
   neon depending on the Hue Shift version). Use None with a measuring tool for raw game values.
 - **White Clip tooltip**: RenoDRT never goes below Peak / Game Brightness, lower values act like it.
+
+### Known issues
+- **Motion blur at the screen edges** (reported by Tjoma): motion blur affects the right side and a
+  thin line at the bottom left of the screen; turning Motion Blur off makes it go away. Not
+  reproduced yet, still being investigated.
 
 ## 1.11.1
 

@@ -777,6 +777,7 @@ bool IsRenoDrtOrPrism() { return IsRenoDrt() || shader_injection.tone_map_type =
 
 renodx::utils::settings::Setting* output_mode_setting = nullptr;
 renodx::utils::settings::Setting* peak_nits_setting = nullptr;
+renodx::utils::settings::Setting* tone_map_setting = nullptr;
 renodx::utils::settings::Setting* game_nits_setting = nullptr;
 renodx::utils::settings::Setting* ui_nits_setting = nullptr;
 
@@ -1002,7 +1003,7 @@ renodx::utils::settings::Settings settings = {
         .labels = {"Simple", "Advanced"},
         .is_global = true,
     },
-    new renodx::utils::settings::Setting{
+    tone_map_setting = new renodx::utils::settings::Setting{
         .key = "ToneMapType",
         .binding = &shader_injection.tone_map_type,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
@@ -1014,8 +1015,17 @@ renodx::utils::settings::Settings settings = {
                    "None: no tone mapping, highlights clip at peak brightness.\n"
                    "PsychoV: ShortFuse's perceptual tone mapper.\n"
                    "RenoDRT: RenoDX's display rendering transform, with its own fine tuning options.\n"
-                   "Prism: Jon's tone mapper, per channel in BT.2020 (primaries tuned for FFXIV).",
+                   "Prism (Advanced, experimental): Jon's tone mapper, per channel in BT.2020. For now it needs\n"
+                   "Hue Shift at 100 (default) so bright neon pales like in SDR; primaries tuned for FFXIV will\n"
+                   "make that unnecessary.",
         .labels = {"Vanilla", "None", "PsychoV", "RenoDRT", "Prism"},
+        // Drawn right after: Prism only in advanced mode, or while it is selected (so it can be
+        // switched away from, and the label exists for the selected value).
+        .is_visible = []() {
+          tone_map_setting->labels.resize(
+              (IsAdvancedMode() || tone_map_setting->value_as_int >= static_cast<int>(TONE_MAP_TYPE_PRISM)) ? 5u : 4u, "Prism");
+          return true;
+        },
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
