@@ -223,15 +223,25 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   done_this_frame = false;
 }
 
+// Before the swap chain's buffers are resized or released: ReShade Before UI's view of the back
+// buffer holds a reference, with it ResizeBuffers fails (DXGI_ERROR_INVALID_CALL) and the game keeps
+// the old size (fullscreen 2560x1440 on a 3440x1440 buffer: the image shifted left, the rest smeared).
+// Set up again at the next scene copy.
+inline void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool) {
+  DestroyPasses(swapchain->get_device());
+}
+
 inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
   switch (fdw_reason) {
     case DLL_PROCESS_ATTACH:
       injection = data;
       reshade::register_event<reshade::addon_event::destroy_device>(DestroyPasses);
+      reshade::register_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
       reshade::register_event<reshade::addon_event::present>(OnPresent);
       break;
     case DLL_PROCESS_DETACH:
       reshade::unregister_event<reshade::addon_event::destroy_device>(DestroyPasses);
+      reshade::unregister_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
       reshade::unregister_event<reshade::addon_event::present>(OnPresent);
       break;
   }

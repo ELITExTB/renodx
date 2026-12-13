@@ -3,6 +3,13 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Fixed
+- **Fullscreen resolution change with ReShade Before UI**: switching resolution in fullscreen could
+  fail with ReShade Before UI on; the game kept the old size, its image shifted to the left and the
+  rest of the screen smeared. Its view of the back buffer is now released before the resize.
+
 ## 1.12.0
 
 ### Changed
