@@ -65,8 +65,11 @@ void main(uint3 id : SV_DispatchThreadID) {
   float pdf = -1.f;
   float3 direction = reflect(-view, normal);
   if (roughness >= SSR_MIRROR_ROUGHNESS) {
-    const float2 p = float2(traced_pixel);
-    const float u1 = frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))) + 5.588238f * CUSTOM_FRAME_INDEX);
+    // On the half res texel (on the traced pixel, 2 apart, R2 fell into a 2 column pattern:
+    // 2 * 0.7549 ~ 1.5), IGN's frame shift on the position (as gi_main; added after the hash, u1
+    // and u2 advanced in lockstep every 4 frames).
+    const float2 p = float2(id.xy);
+    const float u1 = frac(52.9829189f * frac(dot(p + 5.588238f * CUSTOM_FRAME_INDEX, float2(0.06711056f, 0.00583715f))));
     const float u2 = frac(0.5f + dot(p, float2(0.7548776662f, 0.5698402910f)) + 0.3247179572f * CUSTOM_FRAME_INDEX);
     const float alpha = roughness * roughness;
     direction = SsrSampleVndf(view, normal, alpha, u1, u2 * 0.85f, pdf);
@@ -225,8 +228,23 @@ void main(uint3 id : SV_DispatchThreadID) {
       && SsrReprojectionError(previous_position.Load(int3(int2(pixel_previous), 0)).xyz, GiViewToPrevView(hit)) > 1.f) {
     return;
   }
-  const float3 encoded = max(radiance.Load(int3(int2(pixel_previous), 0)).rgb, 0.f) / max(gi_common[3].x, 1e-4f);
-  const float3 color = min(encoded * encoded, 64.f);  // linear; capped against single glints
+  // One pixel of the scene stands for the whole cone a rough ray represents: a 1 to 2 px neon tube
+  // next to a dark wall read as 0 or 64. Rough rays average the hit pixel and 4 diagonal neighbors
+  // (1 px apart from roughness 0.15, 2 px from 0.28) in the sqrt encoding, which damps single
+  // bright pixels more than areas; the cap falls from 64 (mirrors) to 16 (roughness 0.4).
+  const int2 hit_previous = int2(pixel_previous);
+  float3 encoded = max(radiance.Load(int3(hit_previous, 0)).rgb, 0.f);
+  if (roughness >= 0.15f) {
+    const int spread = roughness >= 0.28f ? 2 : 1;
+    encoded *= 0.2f;
+    [unroll]
+    for (int corner = 0; corner < 4; ++corner) {
+      const int2 offset = int2((corner & 1) != 0 ? spread : -spread, (corner & 2) != 0 ? spread : -spread);
+      encoded += 0.2f * max(radiance.Load(int3(clamp(hit_previous + offset, 0, int2(size) - 1), 0)).rgb, 0.f);
+    }
+  }
+  encoded /= max(gi_common[3].x, 1e-4f);
+  const float3 color = min(encoded * encoded, lerp(64.f, 16.f, saturate((roughness - 0.08f) / 0.32f)));  // linear
 
   // Confidence: the soft end of the thickness, faded towards the screen edges (no information
   // behind them), towards the ray's maximum length and near the roughness limit.

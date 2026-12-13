@@ -88,21 +88,28 @@ void main(uint3 id : SV_DispatchThreadID) {
   // Current frame's neighborhood (compressed), for the clamp. Taps 4 pixels apart: the resolve
   // spreads each half res ray over about 6x6 pixels, closer taps see the same rays and the window
   // shrinks around this frame's noise (the history then follows the noise instead of averaging it).
-  float4 sum = 0.f;
-  float4 sum_squared = 0.f;
+  // Taps without a reflection (sky, too rough) are skipped: their 0 pulled the mean down and the
+  // deviation up at edges. The center always counts.
+  const float4 now = float4(SsrCompress(current.rgb), current.a);
+  float4 sum = now;
+  float4 sum_squared = now * now;
+  float taps = 1.f;
   [unroll]
   for (int y = -1; y <= 1; ++y) {
     [unroll]
     for (int x = -1; x <= 1; ++x) {
-      const float4 texel = resolved.Load(int3(clamp(int2(id.xy) + 4 * int2(x, y), 0, int2(size) - 1), 0));
+      if (x == 0 && y == 0) continue;
+      const int2 tap = clamp(int2(id.xy) + 4 * int2(x, y), 0, int2(size) - 1);
+      if (resolved_surface.Load(int3(tap, 0)).z < 0.f) continue;
+      const float4 texel = resolved.Load(int3(tap, 0));
       const float4 value = float4(SsrCompress(texel.rgb), texel.a);
       sum += value;
       sum_squared += value * value;
+      taps += 1.f;
     }
   }
-  const float4 mean = sum / 9.f;
-  const float4 sigma = sqrt(max(sum_squared / 9.f - mean * mean, 0.f));
-  const float4 now = float4(SsrCompress(current.rgb), current.a);
+  const float4 mean = sum / taps;
+  const float4 sigma = sqrt(max(sum_squared / taps - mean * mean, 0.f));
 
   // Rough reflections are noisier: a wider clamp window and more frames.
   const float rough = saturate(roughness / 0.3f);

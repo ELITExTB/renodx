@@ -963,4 +963,20 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   ssr_blur.cs_5_0.hlsl (t0 view positions, t1 temporal output, t2 resolved_surface; u0 blurred,
   read by the composite): 5x5 bilateral, tap spacing 1 px at roughness 0.05 to 3 px at 0.4, mirrors
   untouched, the history stays unblurred (SSSR's order: resolve, temporal, blur).
+- Still restless (Dec 13 13:00), colored pixels flying in Resolved. Melchior's review (checked by
+  Claude, all taken except where noted):
+  1. SsrCompress / SsrExpand by the brightest channel (SsrPeak) instead of the luma: blue 64 stayed
+     11.4 compressed, saturated neon passed resolve, clamp and blur nearly undamped. Correct.
+  2. Trace noise on the half res texel (id.xy; traced_pixel's step 2 folded R2 into 2 columns) and
+     IGN's frame shift on the position (as gi_main). Correct.
+  3. Blur: two 3x3 passes (ssr_blur.hlsli, ssr_blur_a / _b), compressed, second spaced 1..3 by
+     roughness: gapless (the single 5x5 at spacing 3 read a grid and copied bright pixels into dots),
+     18 taps instead of 25. Pass A writes into resolved (free after the temporal). Mirrors and
+     pixels without reflection pass through linear and are skipped as taps. Correct.
+  4. Rough hits read the scene color over 4 diagonal neighbors (1 px from roughness 0.15, 2 px from
+     0.28) in the sqrt encoding, cap 64 -> 16 by roughness. Changed: the hit pixel itself counts
+     too (weight 0.2 each); his 4 diagonals alone could miss a 1 to 2 px neon tube the ray hit.
+  5. Temporal neighborhood skips taps without reflection (their 0 pulled mean down, sigma up). Taken
+     now; his static clamp of the current value (now within previous +- 0.35) only if still needed.
+  Later if distant neon still shimmers: mips on scene_color (GenerateMips) read by cone size.
   Step 3 next: t22 / s10 out of composite.hpp, docs.

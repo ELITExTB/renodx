@@ -97,10 +97,6 @@ uint2 SsrTracedPixel(uint2 half_pixel, uint2 size) {
   return min(half_pixel * 2u + SSR_HALF_OFFSETS[uint(CUSTOM_FRAME_INDEX) & 3u], size - 1u);
 }
 
-float SsrLuma(float3 color) {
-  return dot(color, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
 // GGX normal distribution (alpha = roughness^2).
 float SsrDggx(float n_dot_h, float alpha) {
   const float a2 = alpha * alpha;
@@ -144,13 +140,18 @@ float3 SsrSampleVndf(float3 view, float3 normal, float alpha, float u1, float u2
   return reflect(-view, h);
 }
 
-// Compressed colors (c / (1 + luma)) for averaging: single bright samples weigh little, an evenly
-// bright area keeps its value after SsrExpand.
+// Compressed colors (c / (1 + max channel)) for averaging: single bright samples weigh little, an
+// evenly bright area keeps its value after SsrExpand. The brightest channel, not the luma: with
+// luma a saturated neon (blue 64: luma 4.6) stayed at 11 in its blue channel and went through the
+// resolve, the temporal clamp and the blur almost undamped (Melchior, Dec 13).
+float SsrPeak(float3 color) {
+  return max(color.r, max(color.g, color.b));
+}
 float3 SsrCompress(float3 color) {
-  return color / (1.f + SsrLuma(color));
+  return color / (1.f + SsrPeak(color));
 }
 float3 SsrExpand(float3 compressed) {
-  return max(compressed / max(1.f - SsrLuma(compressed), 1e-2f), 0.f);
+  return max(compressed / max(1.f - SsrPeak(compressed), 1e-2f), 0.f);
 }
 
 // Reprojection check: how far last frame's view position at the reprojected pixel lies from where
