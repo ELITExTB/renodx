@@ -763,9 +763,12 @@ renodx::mods::shader::CustomShaders custom_shaders = {
 
 const float TONE_MAP_TYPE_PSYCHOV = 2.f;
 const float TONE_MAP_TYPE_RENODRT = 3.f;  // = renodx::draw::TONE_MAP_TYPE_RENO_DRT
+const float TONE_MAP_TYPE_PRISM = 4.f;
 
 bool IsToneMapperActive() { return shader_injection.tone_map_type >= TONE_MAP_TYPE_PSYCHOV; }
 bool IsRenoDrt() { return shader_injection.tone_map_type == TONE_MAP_TYPE_RENODRT; }
+// Highlight Saturation, Blowout, Flare and White Clip are shared by RenoDRT and Prism.
+bool IsRenoDrtOrPrism() { return IsRenoDrt() || shader_injection.tone_map_type == TONE_MAP_TYPE_PRISM; }
 
 renodx::utils::settings::Setting* output_mode_setting = nullptr;
 renodx::utils::settings::Setting* peak_nits_setting = nullptr;
@@ -1005,8 +1008,9 @@ renodx::utils::settings::Settings settings = {
         .tooltip = "Vanilla: the game's own look (clipped).\n"
                    "None: no tone mapping, highlights clip at peak brightness.\n"
                    "PsychoV: ShortFuse's perceptual tone mapper.\n"
-                   "RenoDRT: RenoDX's display rendering transform, with its own fine tuning options.",
-        .labels = {"Vanilla", "None", "PsychoV", "RenoDRT"},
+                   "RenoDRT: RenoDX's display rendering transform, with its own fine tuning options.\n"
+                   "Prism: Jon's tone mapper, per channel in its own wide color space.",
+        .labels = {"Vanilla", "None", "PsychoV", "RenoDRT", "Prism"},
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
@@ -1127,11 +1131,11 @@ renodx::utils::settings::Settings settings = {
         .label = "White Clip",
         .section = "Tone Mapping",
         .tooltip = "Scene brightness (relative to game white) that reaches peak brightness.\n"
-                   "Lower: highlights reach the peak sooner and look brighter. RenoDRT never goes below\n"
-                   "Peak Brightness / Game Brightness (1050 / 203 = 5.2), lower values act like that.",
+                   "Lower: highlights reach the peak sooner and look brighter. RenoDRT and Prism never go\n"
+                   "below Peak Brightness / Game Brightness (1050 / 203 = 5.2), lower values act like that.",
         .min = 1.f,
         .max = 100.f,
-        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
+        .is_visible = []() { return IsRenoDrtOrPrism() && IsAdvancedMode(); },
     },
     new renodx::utils::settings::Setting{
         .key = "ToneMapClampColorSpace",
@@ -1214,10 +1218,10 @@ renodx::utils::settings::Settings settings = {
         .default_value = 50.f,
         .label = "Highlight Saturation",
         .section = "Color Grading",
-        .tooltip = "RenoDRT: adds or removes color in highlights. 50 = neutral.",
+        .tooltip = "RenoDRT and Prism: adds or removes color in highlights. 50 = neutral.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.02f; },
-        .is_visible = &IsRenoDrt,
+        .is_visible = &IsRenoDrtOrPrism,
     },
     new renodx::utils::settings::Setting{
         .key = "ColorGradeBlowout",
@@ -1225,10 +1229,10 @@ renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Blowout",
         .section = "Color Grading",
-        .tooltip = "RenoDRT: desaturates very bright highlights towards white, like overexposure.",
+        .tooltip = "RenoDRT and Prism: desaturates very bright highlights towards white, like overexposure.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsRenoDrt,
+        .is_visible = &IsRenoDrtOrPrism,
     },
     new renodx::utils::settings::Setting{
         .key = "ColorGradeFlare",
@@ -1236,10 +1240,10 @@ renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Flare",
         .section = "Color Grading",
-        .tooltip = "RenoDRT: flare/glare compensation, deepens the darkest shadows.",
+        .tooltip = "RenoDRT and Prism: flare/glare compensation, deepens the darkest shadows.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.02f; },
-        .is_visible = &IsRenoDrt,
+        .is_visible = &IsRenoDrtOrPrism,
     },
     new renodx::utils::settings::Setting{
         .key = "ColorGradeLUTStrength",
@@ -1968,7 +1972,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Global illumination after Therrien et al. (visibility bitmask), own implementation. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Menu layout after Rat's Endfield mod (MIT).",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Global illumination after Therrien et al. (visibility bitmask), own implementation. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon. Menu layout after Rat's Endfield mod (MIT).",
         .section = "About",
     },
 };

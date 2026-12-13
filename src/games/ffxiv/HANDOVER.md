@@ -867,3 +867,18 @@ every tone mapper; the clip based pre tone map shift and the PsychoV restore are
 the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (clip 327), hair
 55 -> 68 (clip 108), face 51 -> 64 (clip 106).
 
+
+## Prism tone mapper (Dec 2026)
+
+- Jon (author of several RenoDX mods, Dragon's Dogma 2 among them) shared `prism.hlsl` on the
+  RenoDX Discord for FFXIV and offered to tune new primaries from screenshots of problems.
+- Kept byte for byte in `include/prism.hlsl`, so a new version from Jon just replaces the file.
+  Its includes use `../../../shaders/...`, which resolves from `src/games/ffxiv/include/` (not from
+  the mod folder itself, despite the comment in the file).
+- Tone Mapper option 4 (`TONE_MAP_TYPE_PRISM`), `ApplyPrism` in common.hlsli: default primaries
+  (Prism Default, BT.2020 D65), anchor 0.18 -> 0.18, peak = PeakRatio(), Reinhard C-infinity
+  shoulder. Exposure multiplies the input; Highlights, Shadows, Contrast, Saturation, Highlight
+  Saturation, Blowout, Flare (-> deep_shadow) and RenoDRT's White Clip slider map onto the config
+  (all 1 = neutral, like Prism's own defaults). Gamut compression Display P3 in HDR, BT.709 when
+  Windows HDR is off. Hue Shift runs after it like for the other tone mappers.
+- Untested in game so far; compile-checked with slangc only.

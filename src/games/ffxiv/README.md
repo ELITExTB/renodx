@@ -36,7 +36,7 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 
 | Setting | Default | What it does |
 |---|---|---|
-| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper) or *RenoDRT* (RenoDX's display rendering transform, with the extra options below). |
+| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper), *RenoDRT* (RenoDX's display rendering transform, with the extra options below) or *Prism* (Jon's tone mapper, per channel in its own wide color space, gamut compressed to Display P3 in HDR). |
 | Peak Brightness | 1000 nits | Brightest white your display can show. Set it to your display's peak. |
 | Game Brightness | 203 nits | Brightness of 100% white in the game image. |
 | UI Brightness | 203 nits | Brightness of the UI and HUD (also Dalamud windows with scRGB output). |
@@ -46,7 +46,7 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 | Working Color Space *(Advanced, RenoDRT)* | BT709 | Color space RenoDRT tone maps in (BT709, BT2020, AP1). |
 | Hue Processor *(Advanced, RenoDRT)* | OKLab | Color model for hue correction, saturation and blowout (OKLab, ICtCp, darkTable UCS). |
 | Hue Correction *(Advanced, RenoDRT)* | 100 | How much RenoDRT keeps the hue of its input (Hue Shift comes after it). |
-| White Clip *(Advanced, RenoDRT)* | 100 | Scene brightness (relative to game white) that reaches peak brightness. |
+| White Clip *(Advanced, RenoDRT, Prism)* | 100 | Scene brightness (relative to game white) that reaches peak brightness. |
 | Clamp Color Space / Clamp Peak *(Advanced, RenoDRT)* | None / BT709 | Removes colors outside a color space / limits each channel to peak brightness after RenoDRT. |
 
 On an SDR display (Windows HDR off, also when toggled while the game runs) peak, game and UI
@@ -60,9 +60,9 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Highlights / Shadows | 50 | Brightens or darkens highlights and shadows (50 = neutral). |
 | Contrast | 50 | 50 = neutral (PsychoV: cone response, 50 = vanilla contrast). |
 | Saturation | 50 | 50 = neutral. |
-| Highlight Saturation *(RenoDRT)* | 50 | Adds or removes color in highlights (50 = neutral). |
-| Blowout *(RenoDRT)* | 0 | Desaturates very bright highlights towards white, like overexposure. |
-| Flare *(RenoDRT)* | 0 | Flare/glare compensation, deepens the darkest shadows. |
+| Highlight Saturation *(RenoDRT, Prism)* | 50 | Adds or removes color in highlights (50 = neutral). |
+| Blowout *(RenoDRT, Prism)* | 0 | Desaturates very bright highlights towards white, like overexposure. |
+| Flare *(RenoDRT, Prism)* | 0 | Flare/glare compensation, deepens the darkest shadows. |
 | LUT Strength *(Advanced)* | 100 | Strength of the game's color grading LUT and color filters. |
 | Black Floor Offset *(Advanced)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
 | Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |
@@ -220,7 +220,7 @@ CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF 
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
 inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),
 inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty:
-Advanced Warfare, SIGGRAPH 2014). PsychoV and RenoDRT by ShortFuse. Hue Shift after the hue correction of Ersh's original mod. Menu layout after Rat's Endfield mod (MIT). Sharpening: AMD FidelityFX RCAS (MIT).
+Advanced Warfare, SIGGRAPH 2014). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon. Hue Shift after the hue correction of Ersh's original mod. Menu layout after Rat's Endfield mod (MIT). Sharpening: AMD FidelityFX RCAS (MIT).
 
 Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).
 

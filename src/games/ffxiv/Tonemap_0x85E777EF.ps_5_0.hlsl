@@ -93,6 +93,8 @@ void main(
     hdr = ApplyPsychoV(hdr);
   } else if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_RENODRT) {
     hdr = ApplyRenoDRT(hdr);
+  } else if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PRISM) {
+    hdr = ApplyPrism(hdr);
   } else {
     hdr *= RENODX_TONE_MAP_EXPOSURE;
   }

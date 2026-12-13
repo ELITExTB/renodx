@@ -9,7 +9,7 @@
 //   0xF6E81A1B  in-game gamma + optional 3D filter LUT
 //
 // Mod chain:
-//   0x85E777EF  vanilla luminance LUT kept unclamped (extended vanilla), PsychoV or RenoDRT display map
+//   0x85E777EF  vanilla luminance LUT kept unclamped (extended vanilla), PsychoV, RenoDRT or Prism display map
 //   0xF8F57F0A  clip removed
 //   0x1F264D17  SDR LUT bridge (gamut compress + max-channel Neutwo into 0-1, vanilla LUT,
 //               undo), film grain, RenderIntermediatePass (game/UI brightness split)
@@ -17,11 +17,13 @@
 
 #include "./shared.h"
 #include "../../shaders/tonemap/psychov/test35.hlsl"
+#include "./include/prism.hlsl"
 
 static const float TONE_MAP_TYPE_VANILLA = 0.f;
 static const float TONE_MAP_TYPE_NONE = 1.f;
 static const float TONE_MAP_TYPE_PSYCHOV = 2.f;
 static const float TONE_MAP_TYPE_RENODRT = 3.f;  // = renodx::draw::TONE_MAP_TYPE_RENO_DRT (BuildConfig)
+static const float TONE_MAP_TYPE_PRISM = 4.f;
 
 // fxc may fold isnan() away, check the exponent bits instead.
 bool IsFiniteColor(float3 color) {
@@ -67,6 +69,26 @@ float3 ApplyPsychoV(float3 hdr) {
 float3 ApplyRenoDRT(float3 hdr) {
   float3 clipped = clamp(hdr, 0.f, PeakRatio());
   return SanitizeColor(renodx::draw::ToneMapPass(hdr), clipped);
+}
+
+// Prism by Jon (include/prism.hlsl, kept unchanged so updates drop in): tonal grading and a
+// C-infinity Reinhard shoulder per channel in its own wide basis, then chroma grading and gamut
+// compression (Display P3 for HDR, BT.709 for SDR). Same neutral 18% anchor as PsychoV and RenoDRT.
+float3 ApplyPrism(float3 hdr) {
+  float3 clipped = clamp(hdr, 0.f, PeakRatio());
+  renodx::tonemap::prism::Config config = renodx::tonemap::prism::config::CreateResolved(PeakRatio());
+  config.highlight_intensity = RENODX_TONE_MAP_HIGHLIGHTS;
+  config.shadow_brightness = RENODX_TONE_MAP_SHADOWS;
+  config.contrast = RENODX_TONE_MAP_CONTRAST;
+  config.saturation = RENODX_TONE_MAP_SATURATION;
+  config.highlight_saturation = RENODX_TONE_MAP_HIGHLIGHT_SATURATION;
+  config.blowout = RENODX_TONE_MAP_BLOWOUT;
+  config.deep_shadow = RENODX_TONE_MAP_FLARE;
+  config.tone_map_white_clip = RENODX_RENO_DRT_WHITE_CLIP;
+  config.gamut_compression_mode = (CUSTOM_SDR_DISPLAY != 0.f)
+                                      ? renodx::tonemap::prism::GAMUT_COMPRESSION_BT709
+                                      : renodx::tonemap::prism::GAMUT_COMPRESSION_P3;
+  return SanitizeColor(renodx::tonemap::prism::BT709(hdr * RENODX_TONE_MAP_EXPOSURE, config), clipped);
 }
 
 // SDR LUT bridge: brings an HDR color into 0-1 for the vanilla SDR LUTs and back.
