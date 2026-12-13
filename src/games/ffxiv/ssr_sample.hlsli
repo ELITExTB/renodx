@@ -28,7 +28,7 @@ float4 SsrSample(int2 pixel, float3 view_normal, float n_dot_v, float roughness)
   const float axis_length = length(axis);
   const float graze = saturate(1.f - abs(n_dot_v) * 2.5f);  // below about 24 degrees
   const float stretch_pixels = graze * roughness * roughness * 120.f;
-  [branch] if (axis_length > 1e-3f && stretch_pixels > 1.5f) {
+  [branch] if (axis_length > 1e-3f && stretch_pixels > 1.5f && CUSTOM_SSR_DEBUG < 2.f) {
     const float2 step_uv = axis / axis_length * stretch_pixels / float2(width, height);
     const float stretch_level = max(level, 1.f);
     premultiplied = 0.30f * ssr_pyramid.SampleLevel(ssr_sampler, uv, stretch_level)

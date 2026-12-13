@@ -44,4 +44,13 @@ float SsrRoughness(float4 gbuffer1) {
   return lerp(gbuffer1.y, 0.2f, saturate((gbuffer1.w - 0.2f) * 1.25f));
 }
 
+// Reprojection check: how far last frame's view position at the reprojected pixel lies from where
+// this frame's surface was last frame (both in last frame's view space), relative to a tolerance
+// (> 1: another surface was there, e.g. the wall behind a thin branch, or the sky).
+float SsrReprojectionError(float3 previous_position, float3 expected) {
+  if (!GiIsSurface(previous_position)) return 2.f;
+  const float expected_distance = length(expected);
+  return abs(length(previous_position) - expected_distance) / (0.05f + 0.02f * expected_distance);
+}
+
 #endif  // SRC_GAMES_FFXIV_SSR_COMMON_HLSLI_

@@ -11,8 +11,9 @@
  *     farthest 1 / depth per cell, levels 1 to 6),
  *   - ssr_trace: full res, one ray in the mirror direction per pixel smoother than the roughness
  *     limit, through the Hi-Z cells down to the view positions; a hit takes the previous frame's scene color
- *     (scene_color.hpp) at the hit surface. Writes mip 0 of the pyramid (premultiplied color,
- *     confidence) and the blur level (cone of the roughness at the hit distance),
+ *     (scene_color.hpp) at the hit surface, if last frame's view positions (a copy made behind the
+ *     trace, previous_positions) show the same surface there. Writes mip 0 of the pyramid
+ *     (premultiplied color, confidence) and the blur level (cone of the roughness at the hit distance),
  *   - ssr_downsample: mips 1 to 5,
  * and the composite reads the pyramid at t21 and the blur level at t22, bound by composite.hpp.
  * The game's own screen space reflections ("Real-time Reflections", traced and blurred after the
@@ -53,6 +54,11 @@ struct State {
   ao_full::Pyramid pyramid;  // r16g16b16a16_float: color * confidence, confidence
   ao_full::Texture blur;     // r16_float: pyramid level to read
   ao_full::Pyramid hiz;      // r32g32_float, half size: Hi-Z levels 1 to 6 (ssr_common.hlsli)
+  // Last frame's view positions (copied behind the trace), for the reprojection check of the hits.
+  ComPtr<ID3D11Texture2D> previous_positions;
+  ComPtr<ID3D11ShaderResourceView> previous_positions_srv;
+  bool previous_copied = false;  // copied this frame
+  bool previous_valid = false;   // holds last frame's positions
 
   // Traced this frame (main scene composite found, the passes run once per frame).
   bool ran_this_frame = false;
@@ -69,6 +75,10 @@ inline void DestroyTextures(reshade::api::device* device) {
   ao_full::DestroyPyramid(device, state.pyramid);
   ao_full::DestroyTexture(device, state.blur);
   ao_full::DestroyPyramid(device, state.hiz);
+  state.previous_positions.Reset();
+  state.previous_positions_srv.Reset();
+  state.previous_valid = false;
+  state.previous_copied = false;
   state.width = 0u;
   state.height = 0u;
 }
@@ -89,6 +99,42 @@ inline void OnDestroyDevice(reshade::api::device* device) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
   }
   state = {};
+}
+
+// Behind the trace: this frame's view positions (mip 0) for the next frame's reprojection check.
+inline void CopyPreviousPositions(ID3D11DeviceContext* context, ID3D11Texture2D* source, ID3D11ShaderResourceView* source_srv) {
+  D3D11_TEXTURE2D_DESC desc;
+  source->GetDesc(&desc);
+  D3D11_TEXTURE2D_DESC copy_desc = {};
+  if (state.previous_positions != nullptr) state.previous_positions->GetDesc(&copy_desc);
+  if (state.previous_positions == nullptr || copy_desc.Width != desc.Width || copy_desc.Height != desc.Height
+      || copy_desc.Format != desc.Format) {
+    state.previous_positions.Reset();
+    state.previous_positions_srv.Reset();
+    state.previous_valid = false;
+    if (desc.SampleDesc.Count != 1u) return;
+    desc.MipLevels = 1u;
+    desc.ArraySize = 1u;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    desc.CPUAccessFlags = 0u;
+    desc.MiscFlags = 0u;
+    D3D11_SHADER_RESOURCE_VIEW_DESC srv_desc;
+    source_srv->GetDesc(&srv_desc);
+    srv_desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srv_desc.Texture2D.MostDetailedMip = 0u;
+    srv_desc.Texture2D.MipLevels = 1u;
+    ComPtr<ID3D11Device> native;
+    context->GetDevice(&native);
+    if (FAILED(native->CreateTexture2D(&desc, nullptr, &state.previous_positions))
+        || FAILED(native->CreateShaderResourceView(state.previous_positions.Get(), &srv_desc, &state.previous_positions_srv))) {
+      state.previous_positions.Reset();
+      state.previous_positions_srv.Reset();
+      return;
+    }
+  }
+  context->CopySubresourceRegion(state.previous_positions.Get(), 0u, 0u, 0u, 0u, source, 0u, nullptr);
+  state.previous_copied = true;
 }
 
 // Before every background composite: the passes at the first one of the frame whose view positions
@@ -167,13 +213,15 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     }
     ao_full::PushUavs(cmd_list, 0u, {{0u}});
 
+    ID3D11ShaderResourceView* previous_srv = state.previous_valid ? state.previous_positions_srv.Get() : nullptr;
     ao_full::PushSrvs(cmd_list, 0u, {{reinterpret_cast<uint64_t>(view_position_srv)}, {reinterpret_cast<uint64_t>(gbuffer_srv)},
                                      {reinterpret_cast<uint64_t>(gbuffer1_srv)}, {reinterpret_cast<uint64_t>(radiance_srv)},
-                                     {reinterpret_cast<uint64_t>(gbuffer4_srv)}, state.hiz.srv});
+                                     {reinterpret_cast<uint64_t>(gbuffer4_srv)}, state.hiz.srv,
+                                     {reinterpret_cast<uint64_t>(previous_srv)}});
     ao_full::PushUavs(cmd_list, 0u, {state.pyramid.mip_uav[0], state.blur.uav});
     ao_full::Dispatch(cmd_list, state.trace, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
-    ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
+    ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
 
     for (uint32_t mip = 1u; mip < ao_full::kPyramidMips; ++mip) {
       ao_full::PushSrvs(cmd_list, 0u, {state.pyramid.mip_srv[mip - 1u]});
@@ -183,6 +231,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     }
     ao_full::PushSrvs(cmd_list, 0u, {{0u}});
   }
+  CopyPreviousPositions(context, view_position_texture.Get(), view_position_srv);
   release();
   state.ran_this_frame = true;
   scene_color::state.used_this_frame = true;
@@ -213,6 +262,9 @@ inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(reshade::api::com
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
   state.ran_this_frame = false;
+  // Next frame compares with this frame's positions, only if they were copied (else another place or time).
+  state.previous_valid = state.previous_copied;
+  state.previous_copied = false;
   // Off: free the textures (about 75 MB at 3440x1440).
   if (!Enabled() && state.device != nullptr && state.width != 0u) DestroyTextures(state.device);
 }

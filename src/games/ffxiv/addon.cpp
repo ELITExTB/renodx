@@ -1856,12 +1856,16 @@ renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "SSRDebug",
         .binding = &shader_injection.custom_ssr_debug,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
         .label = "Debug View",
         .section = "Screen Space Reflections",
-        .tooltip = "Shows only the screen space reflection on the world (black = no hit), before Fresnel\n"
-                   "and the surface's specular color.",
+        .tooltip = "Reflection: only the screen space reflection on the world (black = no hit), before Fresnel\n"
+                   "and the surface's specular color.\n"
+                   "Reprojection: whether last frame saw the same surface at each pixel (green yes, red no,\n"
+                   "yellow off screen, blue no last frame). Edges of objects turn red while moving; whole areas\n"
+                   "turning red would mean the reflections read last frame's image at the wrong place.",
+        .labels = {"Off", "Reflection", "Reprojection"},
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
     },
     new renodx::utils::settings::Setting{

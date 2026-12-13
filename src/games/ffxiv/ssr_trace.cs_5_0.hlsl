@@ -3,7 +3,9 @@
 // (ssr_hiz_*, ideas from AMD FidelityFX SSSR): cells entirely in front of their closest surface
 // or entirely behind their farthest surface's thickness are skipped whole, at the pixel level the
 // ray is tested exactly against the game's view positions. A hit takes the previous frame's scene
-// color at the hit surface (reprojected, scene_color.hpp). Output:
+// color at the hit surface (reprojected, scene_color.hpp), only if last frame saw the same surface
+// there (last frame's view positions, ssr.hpp; else the reprojection reads what was next to or
+// behind it: in motion, a thin dark branch took the bright wall behind it). Output:
 //   traced (mip 0 of the pyramid): rgb = color * confidence, a = confidence (premultiplied, so the
 //     downsampled mips average the hits and their coverage),
 //   blur: the pyramid level the composite reads here: the footprint of the roughness' reflection
@@ -19,6 +21,7 @@ Texture2D<float4> gbuffer1 : register(t2);       // the game's G-buffer 1: .x sp
 Texture2D<float4> radiance : register(t3);       // previous frame's scene color (sqrt encoded)
 Texture2D<float4> gbuffer4 : register(t4);       // the game's G-buffer 4: reflection normal (see main)
 Texture2D<float2> hiz : register(t5);            // Hi-Z levels 1.. (ssr_common.hlsli)
+Texture2D<float4> previous_position : register(t6);  // last frame's view positions (ssr.hpp), unbound without
 RWTexture2D<float4> traced : register(u0);
 RWTexture2D<float> blur : register(u1);
 
@@ -41,6 +44,27 @@ void main(uint3 id : SV_DispatchThreadID) {
 
   const float3 position = view_position.Load(int3(id.xy, 0)).xyz;
   if (!GiIsSurface(position)) return;
+  uint2 previous_size;
+  previous_position.GetDimensions(previous_size.x, previous_size.y);
+  const bool has_previous = all(previous_size == size);
+
+  // Debug View "Reprojection": the check for the surface itself, every pixel. Green: last frame saw
+  // the same surface there, red: another one (disocclusion, or wrong previous matrices if whole
+  // areas turn red while the camera moves), blue: no last frame.
+  if (CUSTOM_SSR_DEBUG >= 2.f) {
+    float3 check = float3(0.f, 0.f, 0.3f);
+    const float3 expected = GiViewToPrevView(position);
+    const float4 clip = GiTransform(GI_PROJECTION_PREV, expected);
+    if (has_previous && clip.w > 0.f) {
+      const float2 pixel = GiClipToPixel(clip);
+      check = (all(pixel >= 0.f) && all(pixel < float2(size)))
+                  ? lerp(float3(0.f, 0.3f, 0.f), float3(1.f, 0.f, 0.f),
+                         saturate(SsrReprojectionError(previous_position.Load(int3(int2(pixel), 0)).xyz, expected) - 0.5f))
+                  : float3(0.3f, 0.3f, 0.f);  // off screen last frame
+    }
+    traced[id.xy] = float4(check, 1.f);
+    return;
+  }
   const float4 material = gbuffer1.Load(int3(id.xy, 0));
   const float roughness = SsrRoughness(material);
   if (roughness >= CUSTOM_SSR_MAX_ROUGHNESS) return;
@@ -202,6 +226,11 @@ void main(uint3 id : SV_DispatchThreadID) {
   if (clip_previous.w <= 0.f) return;
   const float2 pixel_previous = GiClipToPixel(clip_previous);
   if (any(pixel_previous < 0.f) || any(pixel_previous >= float2(size))) return;
+  // Last frame saw another surface there (or the sky): no color for this hit, the cubemap stays.
+  if (has_previous
+      && SsrReprojectionError(previous_position.Load(int3(int2(pixel_previous), 0)).xyz, GiViewToPrevView(hit)) > 1.f) {
+    return;
+  }
   const float3 encoded = max(radiance.Load(int3(int2(pixel_previous), 0)).rgb, 0.f) / max(gi_common[3].x, 1e-4f);
   const float3 color = min(encoded * encoded, 64.f);  // linear; capped against single glints
 

@@ -24,6 +24,11 @@ Before a release, `## Unreleased` is renamed to the version.
   click shows the raw image once.
 
 ### Fixed
+- **Screen Space Reflections lit up in motion**: a hit takes its color from last frame's image at
+  the reprojected position; while the camera moved, that could be next to or behind the hit surface
+  (a thin dark tree took the bright wall behind it, and its reflection glowed). Hits now keep their
+  color only if last frame saw the same surface there, else the cubemap stays. New Debug View
+  option **Reprojection** shows that check for every pixel.
 - **Hue Shift: bright saturated neon too dark**: the pale SDR color now keeps the strongest channel
   of the tone mapped color instead of its lightness, as the clip does. Blue/purple neon the tone
   mapper took to the peak in one channel ended up at a third of its brightness (RenoDRT per channel:

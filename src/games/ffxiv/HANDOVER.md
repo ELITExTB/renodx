@@ -902,3 +902,17 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   writes an uncompressed half float B/G/R OpenEXR with BT.709/D65 chromaticities (own writer, no
   library) to the game folder: FINAL_FANTASY_XIV_<date>_scene.exr. The next frame shows the raw
   image once. Purpose: tuning Prism primaries in Jon's web tool on real FFXIV scenes.
+
+## SSR reprojection check (Dec 13, 2026)
+- Tom: in motion (TAA off too) reflections lit up: the tree's reflection showed the bright wall
+  behind it. ssr_trace takes a hit's color from last frame's scene color at the hit reprojected
+  with m_ViewToViewPrevMatrix / m_ProjectionMatrixPrev, without checking what was there.
+- ssr.hpp copies this frame's view positions (mip 0, same format, CopyPreviousPositions behind the
+  trace) as previous_positions; valid next frame only if copied (OnPresent). ssr_trace (t6) compares
+  last frame's view position at the reprojected pixel with the hit in last frame's view space
+  (SsrReprojectionError, ssr_common.hlsli: distance difference / (0.05 + 0.02 d)); > 1 = no hit.
+- Debug View is now Off / Reflection / Reprojection (2): the check for every surface pixel
+  itself (green same surface, red another, yellow off screen, blue no last frame); the 5 tap
+  stretch is skipped in that mode. Purpose: see whether whole areas turn red while the camera
+  moves (previous matrices out of step with the scene copy) or only object edges (disocclusion).
+- Not yet: the GI reads last frame's color the same way (gi_prepass), noise hides it there.
