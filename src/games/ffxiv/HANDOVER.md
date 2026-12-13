@@ -873,6 +873,11 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 - Jon (author of several RenoDX mods, Dragon's Dogma 2 among them) shared `prism.hlsl` on the
   RenoDX Discord for FFXIV and offered to tune new primaries from screenshots of problems.
 - Kept byte for byte in `include/prism.hlsl`, so a new version from Jon just replaces the file.
+- License: MIT, confirmed by Jon in the mod's Discord (Dec 13, 2026); he will add the header to the
+  file himself. Credits (README, menu) say "Prism tone mapper by Jon (MIT)". He also posted a second
+  primary set tuned for a BT.709 tone mapped game (inset / inset to XYZ / outset matrices, can be
+  passed to CreateResolved without touching his file) and his tool
+  https://oopydoopy.github.io/Prism-Primary-Tool/ ; Tom tests the default primaries first.
   Its includes use `../../../shaders/...`, which resolves from `src/games/ffxiv/include/` (not from
   the mod folder itself, despite the comment in the file).
 - Tone Mapper option 4 (`TONE_MAP_TYPE_PRISM`), `ApplyPrism` in common.hlsli: default primaries
