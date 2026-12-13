@@ -10,7 +10,7 @@
 //     which move against the surface when the camera moves),
 // blended by roughness (virtual on mirrors, surface from roughness 0.5 on), each alone if the other
 // fails. Fetched bilinearly by hand: a tap only counts if last frame's view position there is this
-// surface (surface: SsrReprojectionError, virtual: on this surface's plane), so no other surface
+// surface (surface: GiReprojectionError, virtual: on this surface's plane), so no other surface
 // leaks in at edges (no sampler needed). The history is clamped to the current frame's neighborhood
 // (mean +- k standard deviations of 3x3 taps 4 pixels apart, which see separate half res rays; k
 // wide while the history holds still, narrow when it moved 1.5 pixels or more), all averaging in
@@ -55,7 +55,7 @@ bool SsrFetchHistory(float2 pixel_center, int2 size, float3 expected, float3 pre
     const float3 previous = previous_position.Load(int3(tap, 0)).xyz;
     const bool same = virtual_image
                           ? GiIsSurface(previous) && abs(dot(previous - expected, previous_normal)) < plane_tolerance
-                          : SsrReprojectionError(previous, expected) < 1.f;
+                          : GiReprojectionError(previous, expected) < 1.f;
     if (!same) continue;
     const float4 texel = history.Load(int3(tap, 0));
     value += weight * float4(SsrCompress(texel.rgb), texel.a);

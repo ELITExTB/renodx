@@ -58,7 +58,7 @@ void main(uint3 id : SV_DispatchThreadID) {
       const float2 pixel = GiClipToPixel(clip);
       check = (all(pixel >= 0.f) && all(pixel < float2(size)))
                   ? lerp(float3(0.f, 0.3f, 0.f), float3(1.f, 0.f, 0.f),
-                         saturate(SsrReprojectionError(previous_position.Load(int3(int2(pixel), 0)).xyz, expected) - 0.5f))
+                         saturate(GiReprojectionError(previous_position.Load(int3(int2(pixel), 0)).xyz, expected) - 0.5f))
                   : float3(0.3f, 0.3f, 0.f);
     }
     resolved[id.xy] = float4(check, 1.f);

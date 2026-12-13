@@ -6,7 +6,8 @@
  * composites then multiply it by the material color. The mod adds the bounce light to that buffer
  * right before the background composite, so every surface gets it in its own color without
  * touching the material shaders:
- *   - the light source is the previous frame's scene color (scene_color.hpp),
+ *   - the light source is the previous frame's scene color (scene_color.hpp), where last frame
+ *     saw the same surface (previous_positions.hpp),
  *   - at the first background composite: from its bound view positions (t10), G-buffer normals
  *     (t5) and camera constants (b0/b1, rebound to the compute stage) the half res passes
  *     gi_prepass (position, normal and previous frame's color per texel), gi_main (visibility
@@ -28,6 +29,7 @@
 
 #include "./ao_full.hpp"
 #include "./compute_backup.hpp"
+#include "./previous_positions.hpp"
 #include "./scene_color.hpp"
 #include "./shared.h"
 
@@ -231,15 +233,17 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     const reshade::api::resource_view view_position = {reinterpret_cast<uint64_t>(view_position_srv)};
     const reshade::api::resource_view gbuffer = {reinterpret_cast<uint64_t>(gbuffer_srv)};
     const reshade::api::resource_view radiance = {reinterpret_cast<uint64_t>(radiance_srv)};
+    const reshade::api::resource_view previous = {
+        reinterpret_cast<uint64_t>(previous_positions::ViewFor(full_desc.Width, full_desc.Height))};
     const auto& history_previous = state.history[state.current ^ 1u];
     const auto& history_current = state.history[state.current];
 
-    ao_full::PushSrvs(cmd_list, 0u, {view_position, gbuffer, radiance});
+    ao_full::PushSrvs(cmd_list, 0u, {view_position, gbuffer, radiance, previous});
     ao_full::PushUavs(cmd_list, 0u, {state.geometry.uav, state.light.uav});
     ao_full::Dispatch(cmd_list, state.prepass, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
 
-    ao_full::PushSrvs(cmd_list, 0u, {state.geometry.srv, state.light.srv, {0u}});
+    ao_full::PushSrvs(cmd_list, 0u, {state.geometry.srv, state.light.srv, {0u}, {0u}});
     ao_full::PushUavs(cmd_list, 0u, {state.traced.uav});
     ao_full::Dispatch(cmd_list, state.main, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}});

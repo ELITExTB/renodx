@@ -42,6 +42,11 @@ Before a release, `## Unreleased` is renamed to the version.
   (a thin dark tree took the bright wall behind it, and its reflection glowed). Hits now keep their
   color only if last frame saw the same surface there, else the cubemap stays. New Debug View
   option **Reprojection** shows that check for every pixel.
+- **Global Illumination: light from behind edges in motion**: the bounce light took last frame's
+  image at the reprojected position the same way; while the camera moved, the edge of a character
+  or pillar could take the light of the wall behind it. It now only takes light where last frame
+  saw the same surface (the same check as the reflections, sharing one copy of last frame's
+  positions).
 - **Hue Shift: bright saturated neon too dark**: the pale SDR color now keeps the strongest channel
   of the tone mapped color instead of its lightness, as the clip does. Blue/purple neon the tone
   mapper took to the peak in one channel ended up at a third of its brightness (RenoDRT per channel:

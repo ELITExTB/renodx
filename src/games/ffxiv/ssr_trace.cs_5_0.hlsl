@@ -245,7 +245,7 @@ void main(uint3 id : SV_DispatchThreadID) {
   if (any(pixel_previous < 0.f) || any(pixel_previous >= float2(size))) return;
   // Last frame saw another surface there (or the sky): no color for this hit, the cubemap stays.
   if (has_previous
-      && SsrReprojectionError(previous_position.Load(int3(int2(pixel_previous), 0)).xyz, GiViewToPrevView(hit)) > 1.f) {
+      && GiReprojectionError(previous_position.Load(int3(int2(pixel_previous), 0)).xyz, GiViewToPrevView(hit)) > 1.f) {
     return;
   }
   // One pixel of the scene stands for the whole cone a rough ray represents: a 1 to 2 px neon tube

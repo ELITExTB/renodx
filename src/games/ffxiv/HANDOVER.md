@@ -910,7 +910,7 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 - ssr.hpp copies this frame's view positions (mip 0, same format, CopyPreviousPositions behind the
   trace) as previous_positions; valid next frame only if copied (OnPresent). ssr_trace (t6) compares
   last frame's view position at the reprojected pixel with the hit in last frame's view space
-  (SsrReprojectionError, ssr_common.hlsli: distance difference / (0.05 + 0.02 d)); > 1 = no hit.
+  (GiReprojectionError, ssr_common.hlsli: distance difference / (0.05 + 0.02 d)); > 1 = no hit.
 - Debug View is now Off / Reflection / Reprojection (2): the check for every surface pixel
   itself (green same surface, red another, yellow off screen, blue no last frame); the 5 tap
   stretch is skipped in that mode. Purpose: see whether whole areas turn red while the camera
@@ -943,7 +943,7 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 - Step 2 done (untested): the resolve also writes resolved_surface (u1: oct normal, roughness, -1
   none, mean hit distance). ssr_temporal.cs_5_0.hlsl (t0 view positions, t1 resolved, t2
   resolved_surface, t3/t4 history color / count, t5 previous positions; u0/u1 the other pair):
-  surface reprojection (SsrReprojectionError per tap) and virtual image (plane check per tap),
+  surface reprojection (GiReprojectionError per tap) and virtual image (plane check per tap),
   blended by roughness (virtual weight 1 - 2r), bilinear by hand with per tap rejection instead of
   a sampler (no CS sampler, ComputeBackup unchanged), clamp to mean +- 1.25..2.5 sigma of 3x3 taps
   2 px apart in compressed space, count up to 4 (mirror) .. 16 (roughness 0.3+). The history is
@@ -989,3 +989,10 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 - Tested Dec 13 13:33: clearly better, accepted by Tom. Stage 2 done.
 - Step 3 done: composite.hpp binds only t21 (ssr::CompositeView, one view; t22 and the s10
   sampler of the old pyramid are gone), SSR_MIPS removed, README SSR section updated.
+- GI reprojection check (Dec 13): last frame's view positions moved out of ssr.hpp into
+  previous_positions.hpp (copied in addon.cpp's OnBackgroundCompositeDraw behind the SSR and GI
+  passes, once per frame, while either is on; valid if copied last frame). The check is
+  GiReprojectionError in gi_common.hlsli now (was SsrReprojectionError; older notes above use the
+  new name). gi_prepass binds them at t3 and takes no light where last frame saw another surface.
+  SSR keeps its own history validity (history_written / history_valid), since the positions can
+  now be valid while SSR was off (GI on).

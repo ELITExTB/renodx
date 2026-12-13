@@ -47,6 +47,7 @@ ShaderInjectData shader_injection;
 #include "./gi.hpp"
 #include "./motion_blur.hpp"
 #include "./scene_capture.hpp"
+#include "./previous_positions.hpp"
 #include "./scene_color.hpp"
 #include "./ssr.hpp"
 #include "./irises.hpp"
@@ -637,6 +638,8 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     const D3D11StateBackup state_backup(context);
     gi::OnBackgroundCompositeDraw(cmd_list);
   }
+  // Behind both: this frame's view positions for next frame's reprojection checks.
+  if (ssr::Ran() || (gi::Enabled() && gi::state.ran_this_frame)) previous_positions::Copy(context);
   composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeView(cmd_list));
   return true;
 }
@@ -2629,6 +2632,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   composite::Use(fdw_reason);
   fog::Use(fdw_reason, &shader_injection);
   scene_color::Use(fdw_reason, &shader_injection);
+  previous_positions::Use(fdw_reason, &shader_injection);
   gi::Use(fdw_reason, &shader_injection);
   ssr::Use(fdw_reason, &shader_injection);
   motion_blur::Use(fdw_reason, &shader_injection);
