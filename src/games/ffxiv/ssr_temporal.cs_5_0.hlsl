@@ -14,8 +14,9 @@
 // leaks in at edges (no sampler needed). The history is clamped to the current frame's neighborhood
 // (mean +- k standard deviations of 3x3 taps 4 pixels apart, which see separate half res rays; k
 // wide while the history holds still, narrow when it moved 1.5 pixels or more), all averaging in
-// compressed colors (SsrCompress). No history (disocclusion, first frame): the
-// current frame alone, the count starts over.
+// compressed colors (SsrCompress). With a still camera and a settled history the current frame may
+// only differ from it by a bounded step (single bright hits don't flash in). No history
+// (disocclusion, first frame): the current frame alone, the count starts over.
 // Output: premultiplied color (rgb * confidence, confidence), read by the composite at t21, and the
 // frame count per pixel; both are next frame's history (ssr.hpp swaps two pairs).
 // Debug views: 2 Reprojection, 3 Raw Trace, 4 Resolved pass ssr_resolve's result through, 5 History
@@ -176,7 +177,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     // only large changes such as a reflected character walking by are cut), narrow in motion.
     const float window = lerp(lerp(3.f, 5.f, rough), lerp(1.25f, 2.5f, rough), saturate(motion / 1.5f));
     previous = clamp(previous, mean - window * sigma, mean + window * sigma);
-    result = lerp(previous, now, 1.f / count);
+    // Still camera and a settled history (rough surfaces only, mirrors stop at 4 frames): this
+    // frame may differ from it by at most 0.35 (compressed), so a single frame's rare bright hit
+    // doesn't flash in. A light switching on still gets through within a few frames. (Melchior)
+    const float4 limited = (motion < 0.5f && count >= 7.f) ? clamp(now, previous - 0.35f, previous + 0.35f) : now;
+    result = lerp(previous, limited, 1.f / count);
   }
   output[id.xy] = float4(SsrExpand(result.rgb), saturate(result.a));
   output_count[id.xy] = count;

@@ -324,7 +324,7 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   // Next frame compares with this frame's positions, only if they were copied (else another place or time).
   state.previous_valid = state.previous_copied;
   state.previous_copied = false;
-  // Off: free the textures (about 270 MB at 3440x1440 with the previous positions).
+  // Off: free the textures (about 270 MB at 3440x1440, plus the scene color's mips with the previous positions).
   if (!Enabled() && state.device != nullptr && state.width != 0u) DestroyTextures(state.device);
 }
 

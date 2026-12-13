@@ -12,8 +12,8 @@ Before a release, `## Unreleased` is renamed to the version.
   bright hits damped) and averaged over frames (last frame's reflection found on the surface and
   at the reflection's mirror image, clamped to the current frame so nothing trails), then blurred
   in proportion to roughness (near mirrors stay sharp). Saturated neon (blue, violet, red) no
-  longer slips through as single colored pixels, and rough surfaces read the scene's color over a
-  few pixels instead of one. Replaces the
+  longer slips through as single colored pixels, and rough surfaces read the scene's color
+  prefiltered to their reflection's spread instead of single pixels. Replaces the
   blurred mip pyramid and the grazing stretch, which smeared bright edges into vertical lines on
   stair fronts. Debug View gets **Raw Trace** (the rays), **Resolved** (before the frame average)
   and **History** (where last frame's reflection was found).

@@ -978,5 +978,12 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
      too (weight 0.2 each); his 4 diagonals alone could miss a 1 to 2 px neon tube the ray hit.
   5. Temporal neighborhood skips taps without reflection (their 0 pulled mean down, sigma up). Taken
      now; his static clamp of the current value (now within previous +- 0.35) only if still needed.
-  Later if distant neon still shimmers: mips on scene_color (GenerateMips) read by cone size.
+- Tested Dec 13 13:20: no flying pixels, much calmer. Some noise left on rougher surfaces, so:
+  scene_color gets 5 mips (CheckFormatSupport MIP_AUTOGEN, GENERATE_MIPS + render target bind,
+  CopySubresourceRegion into mip 0, GenerateMips while SSR is on; single level otherwise). Rough
+  hits read the mip of their cone share (half angle ~2 alpha, diameter 4 alpha * distance in
+  pixels at the hit depth, 1/16 of it: about 9 x 24 rays gather per pixel), trilinear with a
+  hand made bilinear (SsrRadiance); replaces the 4 diagonal taps. Mirror rays (pdf -1) read mip 0
+  as before. Temporal: with motion < 0.5 px and count >= 7 (rough only, mirrors stop at 4) the
+  current frame is limited to the history +- 0.35 compressed (Melchior's prio 5).
   Step 3 next: t22 / s10 out of composite.hpp, docs.

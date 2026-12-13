@@ -19,7 +19,7 @@
 Texture2D<float4> view_position : register(t0);  // the game's g_SamplerViewPosition
 Texture2D<float4> gbuffer : register(t1);        // the game's G-buffer 0: world normal + 0.5
 Texture2D<float4> gbuffer1 : register(t2);       // the game's G-buffer 1: .x specular, .y roughness, .w wetness
-Texture2D<float4> radiance : register(t3);       // previous frame's scene color (sqrt encoded)
+Texture2D<float4> radiance : register(t3);       // previous frame's scene color (sqrt encoded, mips)
 Texture2D<float4> gbuffer4 : register(t4);       // the game's G-buffer 4: reflection normal (see main)
 Texture2D<float2> hiz : register(t5);            // Hi-Z levels 1.. (ssr_common.hlsli)
 Texture2D<float4> previous_position : register(t6);  // last frame's view positions (ssr.hpp), unbound without
@@ -35,6 +35,26 @@ float2 SsrThickness(float scene_depth, float start_depth) {
   return float2(0.15f + 0.04f * travel, 0.45f + 0.08f * travel);
 }
 
+// Share of a rough ray's cone footprint it reads prefiltered from the scene color's mips: the
+// resolve and the frame average gather about 9 x 24 rays, so each one covers 1/16 of the cone's
+// diameter (the whole cone would blur twice).
+static const float SSR_CONE_SHARE = 1.f / 16.f;
+
+// Scene color (sqrt encoded) at a full res pixel position (pixel centers at x + 0.5) in a mip,
+// bilinear by hand (no sampler in the compute stage).
+float3 SsrRadiance(float2 pixel, uint mip) {
+  uint width, height, levels;
+  radiance.GetDimensions(mip, width, height, levels);
+  const float2 p = pixel / float(1u << mip) - 0.5f;
+  const int2 base = int2(floor(p));
+  const float2 f = p - float2(base);
+  const int2 last = int2(width, height) - 1;
+  const float3 top = lerp(radiance.Load(int3(clamp(base, 0, last), mip)).rgb,
+                          radiance.Load(int3(clamp(base + int2(1, 0), 0, last), mip)).rgb, f.x);
+  const float3 bottom = lerp(radiance.Load(int3(clamp(base + int2(0, 1), 0, last), mip)).rgb,
+                             radiance.Load(int3(clamp(base + 1, 0, last), mip)).rgb, f.x);
+  return max(lerp(top, bottom, f.y), 0.f);
+}
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -229,27 +249,29 @@ void main(uint3 id : SV_DispatchThreadID) {
     return;
   }
   // One pixel of the scene stands for the whole cone a rough ray represents: a 1 to 2 px neon tube
-  // next to a dark wall read as 0 or 64. Rough rays average the hit pixel and 4 diagonal neighbors
-  // (1 px apart from roughness 0.15, 2 px from 0.28) in the sqrt encoding, which damps single
-  // bright pixels more than areas; the cap falls from 64 (mirrors) to 16 (roughness 0.4).
-  const int2 hit_previous = int2(pixel_previous);
-  float3 encoded = max(radiance.Load(int3(hit_previous, 0)).rgb, 0.f);
-  if (roughness >= 0.15f) {
-    const int spread = roughness >= 0.28f ? 2 : 1;
-    encoded *= 0.2f;
-    [unroll]
-    for (int corner = 0; corner < 4; ++corner) {
-      const int2 offset = int2((corner & 1) != 0 ? spread : -spread, (corner & 2) != 0 ? spread : -spread);
-      encoded += 0.2f * max(radiance.Load(int3(clamp(hit_previous + offset, 0, int2(size) - 1), 0)).rgb, 0.f);
-    }
+  // next to a dark wall read as 0 or 64. Rough rays read the mip matching their share of the cone
+  // (half angle about 2 alpha, its diameter at the hit in pixels; trilinear between two levels),
+  // mirror rays the pixel itself. The mips average the sqrt encoding, which damps single bright
+  // pixels more than areas; the cap falls from 64 (mirrors) to 16 (roughness 0.4).
+  const float ray_distance = length(hit - position);
+  const float hit_depth = SsrDepth(hit);
+  float3 encoded;
+  uint width, height, levels;
+  radiance.GetDimensions(0u, width, height, levels);
+  const float pixels_per_meter = abs(gi_camera[GI_PROJECTION + 1u].y / (hit_depth * gi_common[1].y));
+  const float cone_pixels = 4.f * min(roughness * roughness, 0.5f) * ray_distance * pixels_per_meter;
+  const float lod = pdf > 0.f ? clamp(log2(max(cone_pixels * SSR_CONE_SHARE, 1.f)), 0.f, float(levels - 1u)) : 0.f;
+  [branch] if (lod > 0.f) {
+    const uint mip = uint(lod);
+    encoded = lerp(SsrRadiance(pixel_previous, mip), SsrRadiance(pixel_previous, min(mip + 1u, levels - 1u)), frac(lod));
+  } else {
+    encoded = max(radiance.Load(int3(int2(pixel_previous), 0)).rgb, 0.f);
   }
   encoded /= max(gi_common[3].x, 1e-4f);
   const float3 color = min(encoded * encoded, lerp(64.f, 16.f, saturate((roughness - 0.08f) / 0.32f)));  // linear
 
   // Confidence: the soft end of the thickness, faded towards the screen edges (no information
   // behind them), towards the ray's maximum length and near the roughness limit.
-  const float ray_distance = length(hit - position);
-  const float hit_depth = SsrDepth(hit);
   const float2 thickness = SsrThickness(hit_depth, start_depth);
   float confidence = saturate((thickness.y - (1.f / (start_k + delta_k * hit_s) - hit_depth)) / (thickness.y - thickness.x));
   const float2 uv = (float2(hit_pixel) + 0.5f) / float2(size);
