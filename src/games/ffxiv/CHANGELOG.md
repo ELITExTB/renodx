@@ -17,6 +17,12 @@ Before a release, `## Unreleased` is renamed to the version.
   displays). Exposure, Highlights, Shadows, Contrast, Saturation, Highlight Saturation, Blowout,
   Flare and White Clip work with it. PsychoV stays the default.
 
+- **Save Scene EXR** (Display Output, Advanced): saves the image the tone mappers get as an
+  OpenEXR file in the game folder (scene linear BT.709, game white = 1, no UI, before exposure, Hue
+  Shift and LUTs), to tune tone mappers outside the game, e.g. Prism's primaries in Jon's Prism
+  Primary & Grading Tester (https://oopydoopy.github.io/Prism-Primary-Tool/). The frame after the
+  click shows the raw image once.
+
 ### Fixed
 - **Hue Shift: bright saturated neon too dark**: the pale SDR color now keeps the strongest channel
   of the tone mapped color instead of its lightness, as the clip does. Blue/purple neon the tone

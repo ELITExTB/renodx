@@ -65,6 +65,11 @@ void main(
   // The output is converted to the intermediate (game brightness relative to the UI) here, as the
   // tone map always runs; the color grading 0x1F264D17 is skipped in some places (housing, gpose).
   float3 encoded = sqrt(r0.xyz);
+  // Scene EXR capture (scene_capture.hpp): for one draw, write what the tone mappers get.
+  if (CUSTOM_SCENE_CAPTURE != 0.f) {
+    o0 = float4(DecodeGame(encoded), 1.f);
+    return;
+  }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_VANILLA) {
     // Vanilla clips in the saturate copy 0xF8F57F0A; clip here, before the brightness scale.
     o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(saturate(encoded)));

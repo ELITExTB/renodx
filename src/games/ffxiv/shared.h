@@ -88,6 +88,8 @@ struct ShaderInjectData {
   float custom_ssr_max_roughness;   // 0..1, rougher surfaces keep the cubemap
   float custom_ssr_debug;           // 1 = only the screen space reflection
   float custom_water_reflection_sharpness;  // 0 = vanilla mix of trace and blur, 1 = sharp (WaterReflectionMix)
+  float custom_scene_capture;  // 1 for one tone map draw: write the scene signal (scene_capture.hpp)
+  float padding_capture[3];
 };
 
 #ifdef __cplusplus
@@ -190,6 +192,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SSR_MAX_ROUGHNESS   shader_injection.custom_ssr_max_roughness
 #define CUSTOM_SSR_DEBUG           shader_injection.custom_ssr_debug
 #define CUSTOM_WATER_REFLECTION_SHARPNESS shader_injection.custom_water_reflection_sharpness
+#define CUSTOM_SCENE_CAPTURE       shader_injection.custom_scene_capture
 
 #include "../../shaders/renodx.hlsl"
 #endif

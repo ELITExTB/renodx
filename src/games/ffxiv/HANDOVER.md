@@ -887,3 +887,13 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   (all 1 = neutral, like Prism's own defaults). Gamut compression Display P3 in HDR, BT.709 when
   Windows HDR is off. Hue Shift runs after it like for the other tone mappers.
 - Untested in game so far; compile-checked with slangc only.
+
+## Scene EXR capture (Dec 2026)
+- `scene_capture.hpp`, button "Save Scene EXR" (Display Output, Advanced). Sets
+  `custom_scene_capture`; Tonemap_0x85E777EF then writes `DecodeGame(encoded)` (the tone mappers'
+  input: after the game's exposure, tint LUT and motion blur, before RENODX exposure, Hue Shift and
+  the LUT bridge) instead of its output for one draw. OnToneMapDrawn copies the bound RTV
+  (RGBA16F, cropped to the viewport for DLSS/FSR render sizes) to a staging texture, maps it and
+  writes an uncompressed half float B/G/R OpenEXR with BT.709/D65 chromaticities (own writer, no
+  library) to the game folder: FINAL_FANTASY_XIV_<date>_scene.exr. The next frame shows the raw
+  image once. Purpose: tuning Prism primaries in Jon's web tool on real FFXIV scenes.
