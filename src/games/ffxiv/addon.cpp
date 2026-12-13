@@ -43,12 +43,14 @@ ShaderInjectData shader_injection;
 #include "./ao_masks.hpp"
 #include "./bloom.hpp"
 #include "./composite.hpp"
+#include "./d3d11_state_backup.hpp"
 #include "./fog.hpp"
 #include "./gi.hpp"
 #include "./motion_blur.hpp"
 #include "./scene_capture.hpp"
 #include "./previous_positions.hpp"
 #include "./scene_color.hpp"
+#include "./scene_finish.hpp"
 #include "./ssr.hpp"
 #include "./irises.hpp"
 #include "./menu.hpp"
@@ -234,362 +236,6 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::OnMainPassDrawn(cmd_list);
 }
 
-// Passes on the game's image behind the first scene draw into the back buffer, once per frame (after
-// DLSS / FSR, before the UI): the scene copy (0x6CFFD968 behind DLSS, 0xB0CE42B9 without; both are
-// used elsewhere in the frame too, the back buffer check picks the copy), else the vignette
-// composite 0x712EB335 on top of it (the game skips it with its vignette option off). Frames without
-// them (loading screens) get neither, ReShade then renders at present as usual.
-// - Sharpening (RCAS) and film grain (scene_finish.ps_5_0.hlsl): after the upscaler, which would
-//   otherwise accumulate the grain over frames (DLSS) or scale it (FSR1).
-// - ReShade Before UI: until the final pass the game's image (the back buffer with scRGB output, its
-//   FP16 clone with HDR10) is 2.2 encoded with 1 = UI white; the effects expect the swap chain's
-//   encoding (scRGB, or PQ with HDR10 output). The image is copied (scratch) and decoded
-//   (reshade_before_ui_*.ps_5_0.hlsl) into the swap chain's current back buffer, the effects run
-//   on that, and it is copied (effects_copy) and encoded back into the game's image. The decode pass
-//   sharpens, the encode pass adds the film grain. The final pass overwrites the back buffer at present anyway. The effects must render on
-//   the back buffer itself: for any other render target ReShade compiles a permutation with an
-//   unknown color space, which fails for effects whose uniforms or techniques depend on it (Lilium's
-//   HDR shaders). If the passes can't be set up, ReShade renders at present.
-float render_reshade_before_ui = 0.f;
-bool scene_passes_done = false;
-
-struct ScenePasses {
-  reshade::api::resource scratch = {0u};  // copy of the game's image, read by the decode / finish pass
-  reshade::api::resource_view scratch_srv = {0u};
-  reshade::api::resource_view target = {0u};  // the game's image view the passes were set up for
-  renodx::utils::render::RenderPass finish;  // sharpening + film grain without ReShade Before UI
-  // ReShade Before UI, set up on first use:
-  reshade::api::resource effects_copy = {0u};  // copy of the back buffer after the effects (scratch if same format)
-  reshade::api::resource_view effects_copy_srv = {0u};
-  reshade::api::resource back_buffer = {0u};
-  reshade::api::resource_view back_buffer_rtv = {0u};
-  renodx::utils::render::RenderPass decode;
-  renodx::utils::render::RenderPass encode;
-};
-ScenePasses scene_passes;
-
-void DestroyScenePasses(reshade::api::device* device) {
-  auto& passes = scene_passes;
-  passes.finish.DestroyAll(device);
-  passes.decode.DestroyAll(device);
-  passes.encode.DestroyAll(device);
-  if (passes.effects_copy.handle == passes.scratch.handle) {
-    passes.effects_copy = {0u};
-    passes.effects_copy_srv = {0u};
-  }
-  for (auto view : {passes.scratch_srv, passes.effects_copy_srv, passes.back_buffer_rtv}) {
-    if (view.handle != 0u) {
-      device->destroy_resource_view(view);
-    }
-  }
-  for (auto resource : {passes.scratch, passes.effects_copy}) {
-    if (resource.handle != 0u) {
-      device->destroy_resource(resource);
-    }
-  }
-  passes = {};
-}
-
-// Full screen pass on the game's image size, with the shader data at b13.
-void SetupScenePass(renodx::utils::render::RenderPass* pass, reshade::api::resource_view rtv, reshade::api::resource_view srv,
-                    reshade::api::format format, std::span<const uint8_t> pixel_shader, const reshade::api::resource_desc& desc) {
-  pass->render_target_slots.views = {rtv};
-  pass->shader_resource_slots.views = {srv};
-  pass->pipeline_subobjects.vertex_shader = __final_vertex_shader;
-  pass->pipeline_subobjects.pixel_shader = pixel_shader;
-  pass->pipeline_subobjects.render_target_formats = {format};
-  pass->auto_generate_render_target_formats = false;
-  pass->auto_generate_viewport = false;
-  pass->viewports = {{
-      .x = 0.f,
-      .y = 0.f,
-      .width = static_cast<float>(desc.texture.width),
-      .height = static_cast<float>(desc.texture.height),
-      .min_depth = 0.f,
-      .max_depth = 1.f,
-  }};
-  pass->push_constants = {{{.slot = 13, .space = 0},
-                           std::span<const float>(reinterpret_cast<const float*>(&shader_injection),
-                                                  sizeof(shader_injection) / sizeof(float))}};
-}
-
-// The decode / encode passes and the back buffer view for ReShade Before UI. False if they can't be
-// set up (ReShade then renders at present).
-bool SetupReShadePasses(reshade::api::device* device, reshade::api::resource back_buffer, reshade::api::resource_view rtv,
-                        const reshade::api::resource_desc& image_desc) {
-  auto& passes = scene_passes;
-  const auto back_buffer_desc = device->get_resource_desc(back_buffer);
-  if (back_buffer_desc.texture.width != image_desc.texture.width
-      || back_buffer_desc.texture.height != image_desc.texture.height) {
-    return false;
-  }
-  const auto shader_resource = reshade::api::resource_usage::shader_resource;
-  const auto image_format = reshade::api::format_to_default_typed(image_desc.texture.format);
-  const auto back_buffer_format = reshade::api::format_to_default_typed(back_buffer_desc.texture.format);
-  if (!device->create_resource_view(
-          back_buffer, reshade::api::resource_usage::render_target,
-          reshade::api::resource_view_desc(reshade::api::resource_view_type::texture_2d, back_buffer_format, 0, 1, 0, 1),
-          &passes.back_buffer_rtv)) {
-    return false;
-  }
-  passes.back_buffer = back_buffer;
-  if (back_buffer_format == image_format) {
-    passes.effects_copy = passes.scratch;
-    passes.effects_copy_srv = passes.scratch_srv;
-  } else if (!device->create_resource(
-                 reshade::api::resource_desc(image_desc.texture.width, image_desc.texture.height, 1, 1,
-                                             back_buffer_desc.texture.format, 1, reshade::api::memory_heap::gpu_only,
-                                             shader_resource | reshade::api::resource_usage::copy_dest),
-                 nullptr, shader_resource, &passes.effects_copy)
-             || !device->create_resource_view(passes.effects_copy, shader_resource,
-                                              reshade::api::resource_view_desc(back_buffer_format), &passes.effects_copy_srv)) {
-    return false;
-  }
-  SetupScenePass(&passes.decode, passes.back_buffer_rtv, passes.scratch_srv, back_buffer_format, __reshade_before_ui_decode, image_desc);
-  SetupScenePass(&passes.encode, rtv, passes.effects_copy_srv, image_format, __reshade_before_ui_encode, image_desc);
-  return true;
-}
-
-// Saves the D3D11 pipeline state that the scene passes change and puts it back afterwards, directly
-// on the device context. The game caches its bound state and does not rebind what it thinks is
-// still bound (the vignette mask after the scene copy inherits the blend state), so anything the
-// passes leave behind leaks into the game's later draws. Constant buffers keep their D3D11.1 offsets
-// (the 11.0 setters would reset them).
-class D3D11StateBackup {
- public:
-  explicit D3D11StateBackup(ID3D11DeviceContext* context) : context_(context) {
-    if (context_ == nullptr) return;
-    context_->IAGetInputLayout(&input_layout_);
-    context_->IAGetPrimitiveTopology(&topology_);
-    context_->IAGetVertexBuffers(0u, kVertexBuffers, vertex_buffers_.data(), strides_.data(), offsets_.data());
-    context_->IAGetIndexBuffer(&index_buffer_, &index_format_, &index_offset_);
-
-    context_->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&context1_));
-    context_->VSGetShader(&vertex_shader_, vs_instances_.data(), &vs_instance_count_);
-    if (context1_ != nullptr) {
-      context1_->VSGetConstantBuffers1(0u, kConstantBuffers, vs_constant_buffers_.data(), vs_first_constants_.data(), vs_num_constants_.data());
-    } else {
-      context_->VSGetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
-    }
-    context_->HSGetShader(&hull_shader_, nullptr, nullptr);
-    context_->DSGetShader(&domain_shader_, nullptr, nullptr);
-    context_->GSGetShader(&geometry_shader_, nullptr, nullptr);
-    context_->PSGetShader(&pixel_shader_, ps_instances_.data(), &ps_instance_count_);
-    if (context1_ != nullptr) {
-      context1_->PSGetConstantBuffers1(0u, kConstantBuffers, ps_constant_buffers_.data(), ps_first_constants_.data(), ps_num_constants_.data());
-    } else {
-      context_->PSGetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
-    }
-    context_->PSGetShaderResources(0u, kShaderResources, ps_shader_resources_.data());
-    context_->PSGetSamplers(0u, kSamplers, ps_samplers_.data());
-
-    context_->RSGetState(&rasterizer_);
-    viewport_count_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-    context_->RSGetViewports(&viewport_count_, viewports_.data());
-    scissor_count_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-    context_->RSGetScissorRects(&scissor_count_, scissors_.data());
-
-    context_->OMGetBlendState(&blend_, blend_factor_.data(), &sample_mask_);
-    context_->OMGetDepthStencilState(&depth_stencil_, &stencil_ref_);
-    context_->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, render_targets_.data(), &depth_stencil_view_);
-  }
-
-  D3D11StateBackup(const D3D11StateBackup&) = delete;
-  D3D11StateBackup& operator=(const D3D11StateBackup&) = delete;
-
-  ~D3D11StateBackup() {
-    if (context_ == nullptr) return;
-    // Unbind the mod's render targets first: D3D11 silently drops a shader resource bind of a
-    // resource still bound as render target (the GI writes into the light buffer the composite
-    // then reads at t3; restored in the other order the composite saw no light at all).
-    context_->OMSetRenderTargets(0u, nullptr, nullptr);
-    context_->IASetInputLayout(input_layout_);
-    context_->IASetPrimitiveTopology(topology_);
-    context_->IASetVertexBuffers(0u, kVertexBuffers, vertex_buffers_.data(), strides_.data(), offsets_.data());
-    context_->IASetIndexBuffer(index_buffer_, index_format_, index_offset_);
-
-    context_->VSSetShader(vertex_shader_, vs_instances_.data(), vs_instance_count_);
-    if (context1_ != nullptr) {
-      context1_->VSSetConstantBuffers1(0u, kConstantBuffers, vs_constant_buffers_.data(), vs_first_constants_.data(), vs_num_constants_.data());
-    } else {
-      context_->VSSetConstantBuffers(0u, kConstantBuffers, vs_constant_buffers_.data());
-    }
-    context_->HSSetShader(hull_shader_, nullptr, 0u);
-    context_->DSSetShader(domain_shader_, nullptr, 0u);
-    context_->GSSetShader(geometry_shader_, nullptr, 0u);
-    context_->PSSetShader(pixel_shader_, ps_instances_.data(), ps_instance_count_);
-    if (context1_ != nullptr) {
-      context1_->PSSetConstantBuffers1(0u, kConstantBuffers, ps_constant_buffers_.data(), ps_first_constants_.data(), ps_num_constants_.data());
-    } else {
-      context_->PSSetConstantBuffers(0u, kConstantBuffers, ps_constant_buffers_.data());
-    }
-    context_->PSSetShaderResources(0u, kShaderResources, ps_shader_resources_.data());
-    context_->PSSetSamplers(0u, kSamplers, ps_samplers_.data());
-
-    context_->RSSetState(rasterizer_);
-    context_->RSSetViewports(viewport_count_, viewports_.data());
-    context_->RSSetScissorRects(scissor_count_, scissors_.data());
-
-    context_->OMSetBlendState(blend_, blend_factor_.data(), sample_mask_);
-    context_->OMSetDepthStencilState(depth_stencil_, stencil_ref_);
-    context_->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, render_targets_.data(), depth_stencil_view_);
-
-    // The getters add references.
-    Release(input_layout_);
-    for (auto* buffer : vertex_buffers_) Release(buffer);
-    Release(index_buffer_);
-    Release(vertex_shader_);
-    for (UINT i = 0; i < vs_instance_count_; ++i) Release(vs_instances_[i]);
-    for (auto* buffer : vs_constant_buffers_) Release(buffer);
-    Release(hull_shader_);
-    Release(domain_shader_);
-    Release(geometry_shader_);
-    Release(pixel_shader_);
-    for (UINT i = 0; i < ps_instance_count_; ++i) Release(ps_instances_[i]);
-    for (auto* buffer : ps_constant_buffers_) Release(buffer);
-    for (auto* view : ps_shader_resources_) Release(view);
-    for (auto* sampler : ps_samplers_) Release(sampler);
-    Release(rasterizer_);
-    Release(blend_);
-    Release(depth_stencil_);
-    for (auto* view : render_targets_) Release(view);
-    Release(depth_stencil_view_);
-    Release(context1_);
-  }
-
- private:
-  static constexpr UINT kVertexBuffers = 4u;
-  static constexpr UINT kConstantBuffers = D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT;
-  static constexpr UINT kShaderResources = 16u;
-  static constexpr UINT kSamplers = D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT;
-  static constexpr UINT kClassInstances = 256u;
-
-  template <typename T>
-  static void Release(T* object) {
-    if (object != nullptr) object->Release();
-  }
-
-  ID3D11DeviceContext* context_ = nullptr;
-  ID3D11DeviceContext1* context1_ = nullptr;
-
-  ID3D11InputLayout* input_layout_ = nullptr;
-  D3D11_PRIMITIVE_TOPOLOGY topology_ = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-  std::array<ID3D11Buffer*, kVertexBuffers> vertex_buffers_ = {};
-  std::array<UINT, kVertexBuffers> strides_ = {};
-  std::array<UINT, kVertexBuffers> offsets_ = {};
-  ID3D11Buffer* index_buffer_ = nullptr;
-  DXGI_FORMAT index_format_ = DXGI_FORMAT_UNKNOWN;
-  UINT index_offset_ = 0u;
-
-  ID3D11VertexShader* vertex_shader_ = nullptr;
-  std::array<ID3D11ClassInstance*, kClassInstances> vs_instances_ = {};
-  UINT vs_instance_count_ = kClassInstances;
-  std::array<ID3D11Buffer*, kConstantBuffers> vs_constant_buffers_ = {};
-  std::array<UINT, kConstantBuffers> vs_first_constants_ = {};
-  std::array<UINT, kConstantBuffers> vs_num_constants_ = {};
-  ID3D11HullShader* hull_shader_ = nullptr;
-  ID3D11DomainShader* domain_shader_ = nullptr;
-  ID3D11GeometryShader* geometry_shader_ = nullptr;
-  ID3D11PixelShader* pixel_shader_ = nullptr;
-  std::array<ID3D11ClassInstance*, kClassInstances> ps_instances_ = {};
-  UINT ps_instance_count_ = kClassInstances;
-  std::array<ID3D11Buffer*, kConstantBuffers> ps_constant_buffers_ = {};
-  std::array<UINT, kConstantBuffers> ps_first_constants_ = {};
-  std::array<UINT, kConstantBuffers> ps_num_constants_ = {};
-  std::array<ID3D11ShaderResourceView*, kShaderResources> ps_shader_resources_ = {};
-  std::array<ID3D11SamplerState*, kSamplers> ps_samplers_ = {};
-
-  ID3D11RasterizerState* rasterizer_ = nullptr;
-  UINT viewport_count_ = 0u;
-  std::array<D3D11_VIEWPORT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> viewports_ = {};
-  UINT scissor_count_ = 0u;
-  std::array<D3D11_RECT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> scissors_ = {};
-
-  ID3D11BlendState* blend_ = nullptr;
-  std::array<FLOAT, 4> blend_factor_ = {};
-  UINT sample_mask_ = 0xFFFFFFFFu;
-  ID3D11DepthStencilState* depth_stencil_ = nullptr;
-  UINT stencil_ref_ = 0u;
-  std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> render_targets_ = {};
-  ID3D11DepthStencilView* depth_stencil_view_ = nullptr;
-};
-
-void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
-  const bool finish = shader_injection.custom_film_grain != 0.f || shader_injection.custom_sharpening > 0.f;
-  if ((!finish && render_reshade_before_ui == 0.f) || scene_passes_done
-      || !renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list)) {
-    return;
-  }
-  auto* cmd_list_data = renodx::utils::data::Get<renodx::utils::swapchain::CommandListData>(cmd_list);
-  if (cmd_list_data == nullptr || cmd_list_data->current_render_targets.empty()) return;
-  auto rtv = cmd_list_data->current_render_targets[0];
-  if (rtv.handle == 0u) return;
-  // With HDR10 output the back buffer is cloned to FP16; the game's image is the clone.
-  renodx::utils::resource::GetResourceViewInfo(rtv, [&rtv](const auto& info) {
-    if (info.clone.handle != 0u) {
-      rtv = info.clone;
-    }
-  });
-  auto* device = cmd_list->get_device();
-  auto* data = renodx::utils::data::Get<renodx::utils::swapchain::DeviceData>(device);
-  if (data == nullptr) return;
-  // Not under the lock while rendering: render_effects runs ReShade's effect events.
-  std::vector<reshade::api::effect_runtime*> runtimes;
-  if (render_reshade_before_ui != 0.f) {
-    const std::shared_lock lock(data->mutex);
-    runtimes.assign(data->effect_runtimes.begin(), data->effect_runtimes.end());
-  }
-
-  auto& passes = scene_passes;
-  const auto image = device->get_resource_from_view(rtv);
-  const auto image_desc = device->get_resource_desc(image);
-  const auto back_buffer = runtimes.empty() ? reshade::api::resource{0u} : runtimes.front()->get_current_back_buffer();
-  if (passes.scratch.handle != 0u) {
-    const auto scratch_desc = device->get_resource_desc(passes.scratch);
-    if (passes.target.handle != rtv.handle
-        || (passes.back_buffer.handle != 0u && back_buffer.handle != 0u && passes.back_buffer.handle != back_buffer.handle)
-        || scratch_desc.texture.width != image_desc.texture.width
-        || scratch_desc.texture.height != image_desc.texture.height
-        || scratch_desc.texture.format != image_desc.texture.format) {
-      DestroyScenePasses(device);
-    }
-  }
-  if (passes.scratch.handle == 0u) {
-    const auto shader_resource = reshade::api::resource_usage::shader_resource;
-    const auto image_format = reshade::api::format_to_default_typed(image_desc.texture.format);
-    if (!device->create_resource(
-            reshade::api::resource_desc(image_desc.texture.width, image_desc.texture.height, 1, 1,
-                                        image_desc.texture.format, 1, reshade::api::memory_heap::gpu_only,
-                                        shader_resource | reshade::api::resource_usage::copy_dest),
-            nullptr, shader_resource, &passes.scratch)
-        || !device->create_resource_view(passes.scratch, shader_resource,
-                                         reshade::api::resource_view_desc(image_format), &passes.scratch_srv)) {
-      DestroyScenePasses(device);
-      return;
-    }
-    passes.target = rtv;
-    SetupScenePass(&passes.finish, rtv, passes.scratch_srv, image_format, __scene_finish, image_desc);
-  }
-  const bool effects = back_buffer.handle != 0u;
-  if (effects && passes.back_buffer_rtv.handle == 0u && !SetupReShadePasses(device, back_buffer, rtv, image_desc)) {
-    DestroyScenePasses(device);
-    return;
-  }
-
-  const D3D11StateBackup state_backup(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
-  cmd_list->copy_resource(image, passes.scratch);
-  if (effects && passes.decode.Render(cmd_list)) {
-    scene_passes_done = true;
-    for (auto* runtime : runtimes) {
-      runtime->render_effects(cmd_list, passes.back_buffer_rtv, passes.back_buffer_rtv);
-    }
-    cmd_list->copy_resource(back_buffer, passes.effects_copy);
-    passes.encode.Render(cmd_list);
-  } else if (finish && passes.finish.Render(cmd_list)) {
-    scene_passes_done = true;
-  }
-}
-
 // Cutscene letterbox on displays wider than 16:9: the game renders the full width, then draws both
 // bars as one indexed draw (2 quads, 12 indices) of its generic sprite shader 0xF902BB07 into the
 // back buffer, right after the scene copy. The shader is used elsewhere too (offscreen, 3 vertices).
@@ -700,9 +346,9 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
     // Scene copy into the back buffer (behind DLSS / without), vignette composite: ReShade before UI
-    {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &OnSceneToBackBufferDrawn}},
-    {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &OnSceneToBackBufferDrawn}},
-    {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &OnSceneToBackBufferDrawn}},
+    {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
+    {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
+    {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
     {0xB5910EBC, {.crc32 = 0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},  // eye adaptation (1x1)
     // GI and SSR: previous frame's scene copied before the bloom is added (scene_color.hpp).
     {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &scene_color::OnBloomCompositeDraw}},
@@ -1346,7 +992,7 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .key = "RenderReShadeBeforeUI",
-        .binding = &render_reshade_before_ui,
+        .binding = &scene_finish::render_reshade_before_ui,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "ReShade Before UI",
@@ -2325,7 +1971,6 @@ void OnInitDevice(reshade::api::device* device) {
 }
 
 void OnDestroyDevice(reshade::api::device* device) {
-  DestroyScenePasses(device);
   auto* data = device->get_private_data<DeviceData>();
   if (data == nullptr) return;
   device->destroy_pipeline(data->final_pipeline);
@@ -2428,7 +2073,6 @@ void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain
   // Captured again each frame by the AO temporal pass (before the tone map). Without it (game AO
   // off, some cutscenes) the old views would stay, the game may reuse those textures.
   motion_blur_inputs = {};
-  scene_passes_done = false;
   light_gbuffers = {};
 
   // Smoothed frame time for the motion blur shutter.
@@ -2642,6 +2286,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   composite::Use(fdw_reason);
   fog::Use(fdw_reason, &shader_injection);
   scene_color::Use(fdw_reason, &shader_injection);
+  scene_finish::Use(fdw_reason, &shader_injection);
   previous_positions::Use(fdw_reason, &shader_injection);
   gi::Use(fdw_reason, &shader_injection);
   ssr::Use(fdw_reason, &shader_injection);
