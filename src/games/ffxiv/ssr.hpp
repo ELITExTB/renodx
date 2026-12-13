@@ -200,6 +200,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   {
     // Compute passes with the composite's constants at b0/b1 (the game's own bindings restored after).
     const ComputeBackup compute_backup(cmd_list);
+    BindCompositeConstants(cmd_list);
     // Hi-Z: level 1 from the view positions, then each level from the one below (UAV first: D3D11
     // drops an SRV bind of a subresource still bound as UAV).
     ao_full::PushUavs(cmd_list, 0u, {state.hiz.mip_uav[0]});

@@ -16,6 +16,7 @@
 
 #include "../../utils/state.hpp"
 #include "./ao_full.hpp"
+#include "./compute_backup.hpp"
 #include "./shared.h"
 
 namespace motion_blur {
@@ -106,10 +107,9 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     state.height = desc.texture.height;
   }
 
-  const auto saved_uavs = ao_full::SaveUavs(cmd_list);
+  const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   ao_full::PushUavs(cmd_list, 0, {state.camera_velocity.uav});
   ao_full::Dispatch(cmd_list, state.camera_pass, state.width, state.height);
-  ao_full::RestoreUavs(cmd_list, saved_uavs);
   state.ready = true;
 }
 

@@ -23,6 +23,7 @@
 
 #include "../../utils/state.hpp"
 #include "./ao_full.hpp"
+#include "./compute_backup.hpp"
 #include "./shared.h"
 
 namespace bloom {
@@ -138,7 +139,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
 
   // The render target is still bound: unbind it, D3D11 drops an SRV bind of a bound target.
   cmd_list->bind_render_targets_and_depth_stencil(0, nullptr);
-  const auto saved_uavs = ao_full::SaveUavs(cmd_list);
+  const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   cmd_list->push_descriptors(
       reshade::api::shader_stage::compute, reshade::api::pipeline_layout{0u}, 0,
       reshade::api::descriptor_table_update{{}, kSamplerSlot, 0, 1, reshade::api::descriptor_type::sampler,
@@ -166,7 +167,6 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::Dispatch(cmd_list, state.upsample_final, width, height);
 
   ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});  // t20, t21
-  ao_full::RestoreUavs(cmd_list, saved_uavs);
   state.result_ready = true;
 }
 

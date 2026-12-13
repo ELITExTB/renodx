@@ -32,6 +32,7 @@
 #include <include/reshade.hpp>
 
 #include "../../utils/state.hpp"
+#include "./compute_backup.hpp"
 #include "./cortao/occluder_lut.h"
 #include "./shared.h"
 
@@ -385,28 +386,6 @@ inline void PushUavs(reshade::api::command_list* cmd_list, uint32_t slot, std::i
   PushViews(cmd_list, reshade::api::descriptor_type::unordered_access_view, slot, views);
 }
 
-// The game's compute UAV bindings, restored after the mod's passes (u0-u7 are shared with them).
-struct SavedUavs {
-  std::array<reshade::api::resource_view, 8> views = {};
-};
-
-inline SavedUavs SaveUavs(reshade::api::command_list* cmd_list) {
-  SavedUavs saved;
-  for (uint32_t slot = 0; slot < saved.views.size(); ++slot) {
-    saved.views[slot] = renodx::utils::state::GetBoundResourceView(
-        cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::unordered_access_view, slot);
-  }
-  return saved;
-}
-
-inline void RestoreUavs(reshade::api::command_list* cmd_list, const SavedUavs& saved) {
-  cmd_list->push_descriptors(
-      reshade::api::shader_stage::compute, reshade::api::pipeline_layout{0u}, 0,
-      reshade::api::descriptor_table_update{{}, 0, 0, static_cast<uint32_t>(saved.views.size()),
-                                            reshade::api::descriptor_type::unordered_access_view,
-                                            saved.views.data()});
-}
-
 inline void Dispatch(reshade::api::command_list* cmd_list, reshade::api::pipeline pipeline,
                      uint32_t width = 0u, uint32_t height = 0u, uint32_t group_size = 8u) {
   if (width == 0u) width = state.width;
@@ -431,7 +410,7 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   if (state.normal_resource.handle == 0u) return;
   auto normal_desc = device->get_resource_desc(state.normal_resource);
   if (!EnsureTextures(device, normal_desc.texture.width, normal_desc.texture.height)) return;
-  const auto saved_uavs = SaveUavs(cmd_list);
+  const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
 
   if (UseCortao()) {
     // CORTAO: packed depth + normal with all mips in one pass, then the main pass (AO + edges).
@@ -478,7 +457,6 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   PushUavs(cmd_list, 0, {{0u}});
 
   PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}, {0u}});
-  RestoreUavs(cmd_list, saved_uavs);
   state.spatial_ready = true;
 }
 
@@ -503,14 +481,13 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
     state.game_outputs.push_back({game_resource.handle, state.frame});
   }
 
-  const auto saved_uavs = SaveUavs(cmd_list);
+  const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   const uint32_t history = state.current ^ 1u;
   PushSrvs(cmd_list, 22, {state.ao_a.srv, state.sky_occlusion,
                           state.history_valid ? state.result[history].srv : reshade::api::resource_view{0u}});
   PushUavs(cmd_list, 0, {state.result[state.current].uav});
   Dispatch(cmd_list, state.temporal);
   PushSrvs(cmd_list, 22, {{0u}, {0u}, {0u}});
-  RestoreUavs(cmd_list, saved_uavs);
 
   state.result_ready = true;
 }

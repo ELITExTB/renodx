@@ -854,9 +854,13 @@ Open, not changed:
   per mode values, ApplyDerivedSettings, preset Off), presets.hpp (preset switching, Remember Last
   Preset, hotkeys), info_page.hpp, debug_views.hpp (AO / GI debug views), light_prepass.hpp
   (G-buffer capture, point light hooks); motion_blur.hpp took the motion blur inputs. Modules get
-  the shader data through Use() and register their own destroy / present handlers. Still open:
-  ComputeBackup everywhere (ao_full's SaveUavs / RestoreUavs in motion_blur, ao_full, sky
-  occlusion, bloom ...).
+  the shader data through Use() and register their own destroy / present handlers.
+  ComputeBackup everywhere (Dec 13): ao_full's SaveUavs / RestoreUavs (UAVs only, through
+  ReShade) are gone; ao_full (main, temporal), sky occlusion, bloom and motion blur use
+  ComputeBackup, which now also puts back the game's CS shader, constant buffers (incl. b13, where
+  the mod pushes its shader data) and SRVs t0-t7. The composite's constants at CS b0/b1 are a
+  separate call (BindCompositeConstants) for GI and SSR only; the passes behind game compute
+  passes need the game's constants, which stay bound.
 
 ## Hue Shift and PsychoV (Dec 2026)
 
