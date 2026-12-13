@@ -38,6 +38,7 @@
 #include "./ao_masks.hpp"
 #include "./bloom.hpp"
 #include "./composite.hpp"
+#include "./debug_views.hpp"
 #include "./d3d11_state_backup.hpp"
 #include "./fog.hpp"
 #include "./gi.hpp"
@@ -48,6 +49,7 @@
 #include "./scene_finish.hpp"
 #include "./ssr.hpp"
 #include "./irises.hpp"
+#include "./light_prepass.hpp"
 #include "./menu.hpp"
 #include "./point_lights.hpp"
 #include "./pupils.hpp"
@@ -58,170 +60,20 @@
 
 namespace {
 
-// AO debug view: the game's AO texture (u5 of the main pass; after its two denoise passes it
-// holds the final, spatially denoised AO) shown in place of the image in the grading pass.
-struct AoDebugView {
-  reshade::api::resource resource = {0u};
-  reshade::api::resource_view srv = {0u};
-} ao_debug;
-
-void ReleaseAoDebugView(reshade::api::device* device) {
-  if (ao_debug.srv.handle != 0u) device->destroy_resource_view(ao_debug.srv);
-  ao_debug = {};
-}
-
-void CaptureAoTexture(reshade::api::command_list* cmd_list) {
-  auto uav = renodx::utils::state::GetBoundResourceView(
-      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::unordered_access_view, 5u);
-  if (uav.handle == 0u) return;
-  auto* device = cmd_list->get_device();
-  auto resource = device->get_resource_from_view(uav);
-  if (resource.handle == 0u) return;
-  if (resource.handle == ao_debug.resource.handle && ao_debug.srv.handle != 0u) return;
-
-  ReleaseAoDebugView(device);
-  auto desc = device->get_resource_desc(resource);
-  reshade::api::resource_view srv = {0u};
-  if (device->create_resource_view(
-          resource, reshade::api::resource_usage::shader_resource,
-          reshade::api::resource_view_desc(reshade::api::format_to_default_typed(desc.texture.format)), &srv)) {
-    ao_debug.resource = resource;
-    ao_debug.srv = srv;
-  }
-}
-
-// Debug views of the tone map pass: AO at t10, GI at t11.
-void PushDebugView(reshade::api::command_list* cmd_list, uint32_t slot, reshade::api::resource_view view) {
-  cmd_list->push_descriptors(
-      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
-      reshade::api::descriptor_table_update{{}, slot, 0, 1, reshade::api::descriptor_type::texture_shader_resource_view, &view});
-}
-
-// Material G-buffers for the light pre-pass lights (not all of them bind them): captured at the
-// sun draw, which comes first in the light pre-pass, and pushed to t20/t21. Every sun variant
-// captures (the shadowless ones from point_lights::kSuns bind them at t3 or t5); kGBuffer1Slot is
-// its G-buffer 1 register (G-buffer 2 follows). Dropped at present: stale views would show whatever the game reuses those
-// textures for.
-struct LightGBuffers {
-  reshade::api::resource_view gbuffer1 = {0u};
-  reshade::api::resource_view gbuffer2 = {0u};
-} light_gbuffers;
-
-template <uint32_t kGBuffer1Slot>
-bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
-  light_gbuffers.gbuffer1 = renodx::utils::state::GetBoundResourceView(
-      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, kGBuffer1Slot);
-  light_gbuffers.gbuffer2 = renodx::utils::state::GetBoundResourceView(
-      cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, kGBuffer1Slot + 1u);
-  return true;
-}
-
-// Also replaced while the sky occlusion is on: the generated lights read the AO without it (.y).
-bool OnPointLightReplace(reshade::api::command_list*) {
-  return shader_injection.custom_brdf_diffuse != 0.f
-         || (shader_injection.custom_sss != 0.f && shader_injection.custom_sss_point_lights != 0.f
-             && shader_injection.custom_sss_strength > 0.f)
-         || sky_occlusion::Enabled();
-}
-
-bool OnPointLightDraw(reshade::api::command_list* cmd_list) {
-  if (shader_injection.custom_brdf_diffuse == 0.f) return true;
-  // Always bind both slots: without captured G-buffers they are cleared (the shader then stays
-  // vanilla), otherwise the bloom pyramid or the motion blur inputs could still be bound there.
-  const bool ready = light_gbuffers.gbuffer1.handle != 0u && light_gbuffers.gbuffer2.handle != 0u;
-  reshade::api::resource_view views[2] = {ready ? light_gbuffers.gbuffer1 : reshade::api::resource_view{0u},
-                                          ready ? light_gbuffers.gbuffer2 : reshade::api::resource_view{0u}};
-  cmd_list->push_descriptors(
-      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
-      reshade::api::descriptor_table_update{{}, 20, 0, 2, reshade::api::descriptor_type::texture_shader_resource_view, views});
-  return true;
-}
-
-// Motion blur inputs, bound by the game's AO temporal pass 0x595895C7 (compute t0 velocity,
-// t3 hardware depth), pushed to the tone map at t20/t21.
-struct {
-  reshade::api::resource_view velocity = {0u};
-  reshade::api::resource_view depth = {0u};
-} motion_blur_inputs;
-
-bool OnAoTemporalDraw(reshade::api::command_list* cmd_list) {
-  motion_blur_inputs.velocity = renodx::utils::state::GetBoundResourceView(
-      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::shader_resource_view, 0u);
-  motion_blur_inputs.depth = renodx::utils::state::GetBoundResourceView(
-      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::shader_resource_view, 3u);
-  return true;
-}
-
-reshade::api::resource_view AoDebugSource() {
-  if (ao_full::Active()) return ao_full::ResultView();
-  return ao_debug.srv;
-}
-
-// AO debug view at t10 of the tone map pass and the grading pass. The tone map always runs, the
-// grading pass is skipped in some areas (housing, gpose, some open world zones); where it runs it
-// shows the same view again on top of the tone map's.
-bool OnAoDebugDraw(reshade::api::command_list* cmd_list) {
-  if (shader_injection.custom_ao_debug != 0.f) {
-    auto view = AoDebugSource();
-    if (view.handle != 0u) PushDebugView(cmd_list, 10u, view);
-  }
-  return true;
-}
-
-void OnAoDebugDrawn(reshade::api::command_list* cmd_list) {
-  if (shader_injection.custom_ao_debug != 0.f && AoDebugSource().handle != 0u) {
-    PushDebugView(cmd_list, 10u, {0u});
-  }
-}
-
-// AO and GI debug views, for the tone map and the grading pass.
-void OnDebugViewsDrawn(reshade::api::command_list* cmd_list) {
-  OnAoDebugDrawn(cmd_list);
-  if (shader_injection.custom_gi_debug != 0.f) {
-    PushDebugView(cmd_list, 11u, {0u});
-  }
-}
-
-bool OnDebugViewsDraw(reshade::api::command_list* cmd_list) {
-  OnAoDebugDraw(cmd_list);
-  if (shader_injection.custom_gi_debug != 0.f) {
-    PushDebugView(cmd_list, 11u, gi::DebugView());
-  }
-  return true;
-}
-
 void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
-  OnDebugViewsDrawn(cmd_list);
+  debug_views::OnDrawn(cmd_list);
   scene_capture::OnToneMapDrawn(cmd_list);
-  // The camera velocity is written as a compute UAV next frame.
-  if (motion_blur::CameraVelocityView().handle != 0u) PushDebugView(cmd_list, 22u, {0u});
+  motion_blur::OnToneMapDrawn(cmd_list);
 }
 
 bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
-  OnDebugViewsDraw(cmd_list);
-  if (shader_injection.custom_motion_blur == 0.f) return true;
-  // Always bind all slots: without captured inputs they are cleared (the shader then skips the
-  // blur, or the camera / object split), otherwise the point lights' G-buffers could still be
-  // bound at t20/t21.
-  const bool ready = motion_blur_inputs.velocity.handle != 0u && motion_blur_inputs.depth.handle != 0u;
-  reshade::api::resource_view views[3] = {ready ? motion_blur_inputs.velocity : reshade::api::resource_view{0u},
-                                          ready ? motion_blur_inputs.depth : reshade::api::resource_view{0u},
-                                          motion_blur::CameraVelocityView()};
-  cmd_list->push_descriptors(
-      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
-      reshade::api::descriptor_table_update{{}, 20, 0, 3, reshade::api::descriptor_type::texture_shader_resource_view, views});
+  debug_views::OnDraw(cmd_list);
+  motion_blur::OnToneMapDraw(cmd_list);
   return true;
 }
 
-void OnDestroyResourceViewLights(reshade::api::device*, reshade::api::resource_view view) {
-  if (view.handle == light_gbuffers.gbuffer1.handle) light_gbuffers.gbuffer1 = {0u};
-  if (view.handle == light_gbuffers.gbuffer2.handle) light_gbuffers.gbuffer2 = {0u};
-  if (view.handle == motion_blur_inputs.velocity.handle) motion_blur_inputs.velocity = {0u};
-  if (view.handle == motion_blur_inputs.depth.handle) motion_blur_inputs.depth = {0u};
-}
-
 bool OnAoMainPass(reshade::api::command_list* cmd_list) {
-  if (shader_injection.custom_ao_debug != 0.f) CaptureAoTexture(cmd_list);
+  if (shader_injection.custom_ao_debug != 0.f) debug_views::CaptureGameAo(cmd_list);
   // Half res GT-VBAO in the game's pass. With the full res passes active, the game's own result
   // is replaced anyway, so its pass stays vanilla (cheap, and the fallback if full res fails).
   return shader_injection.custom_ao_mode == 1.f && shader_injection.custom_ao_resolution == 0.f;
@@ -237,7 +89,6 @@ void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 // Cutscene letterbox on displays wider than 16:9: the game renders the full width, then draws both
 // bars as one indexed draw (2 quads, 12 indices) of its generic sprite shader 0xF902BB07 into the
 // back buffer, right after the scene copy. The shader is used elsewhere too (offscreen, 3 vertices).
-
 bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index_count, uint32_t, uint32_t,
                             int32_t, uint32_t) {
   if (user_settings::remove_cutscene_letterbox == 0.f || index_count != 12u) return false;
@@ -245,26 +96,16 @@ bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index
          && renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list);
 }
 
-void OnDestroyResource(reshade::api::device* device, reshade::api::resource resource) {
-  if (resource.handle != 0u && resource.handle == ao_debug.resource.handle) ReleaseAoDebugView(device);
-}
-
-void OnDestroyDeviceAoDebug(reshade::api::device* device) {
-  ReleaseAoDebugView(device);
-}
-
 // Bounce light into the game's light buffer before the background composite (gi.hpp); the
 // composite's pipeline state is restored before its own draw.
 // A/B test of the mod's copy of the background composite (Composite_0x3ED01E99; composite.hpp binds
 // its ambient probes and the screen space reflections). SSR needs the copy too.
-
 bool ReplaceComposite(reshade::api::command_list*) {
   return user_settings::replace_composite != 0.f || ssr::Enabled();
 }
 
 // Water reflections: the mod's trace and mix in the game's half resolution water chain
 // (water_reflection_trace.hlsli, WaterReflectionMix_0x8DBE0BBF). Off = vanilla.
-
 bool ReplaceWaterReflections(reshade::api::command_list*) {
   return user_settings::water_reflections != 0.f;
 }
@@ -298,8 +139,8 @@ renodx::mods::shader::CustomShaders custom_shaders = {
      {
          .crc32 = 0x1F264D17,
          .code = __0x1F264D17,
-         .on_draw = &OnDebugViewsDraw,
-         .on_drawn = &OnDebugViewsDrawn,
+         .on_draw = &debug_views::OnDraw,
+         .on_drawn = &debug_views::OnDrawn,
      }},  // Color grading LUT + filters (7.2+), AO / GI debug views
     {0xB88AE7DF,
      {
@@ -311,7 +152,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0x595895C7,
      {
          .crc32 = 0x595895C7,
-         .on_draw = &OnAoTemporalDraw,
+         .on_draw = &motion_blur::OnAoTemporalDraw,
          .on_drawn = &ao_full::OnTemporalPassDrawn,
      }},  // AO temporal pass (not replaced), full res temporal behind it
     {0x4C699FFE,
@@ -395,7 +236,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
-#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw<4u>}}
+#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &light_prepass::OnSunLightDraw<4u>}}
     SUN_LIGHT_ENTRY(0x9DC59665),  // opaque, 3 fake specular lights (main)
     SUN_LIGHT_ENTRY(0xEEB01C17),  // opaque, 2 fake specular lights
     SUN_LIGHT_ENTRY(0xEFF706B6),  // opaque, 1 fake specular light
@@ -575,10 +416,6 @@ void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain
   user_settings::ApplyDerivedSettings();
   static uint32_t frame = 0u;
   shader_injection.custom_frame_index = static_cast<float>(++frame % 64u);
-  // Captured again each frame by the AO temporal pass (before the tone map). Without it (game AO
-  // off, some cutscenes) the old views would stay, the game may reuse those textures.
-  motion_blur_inputs = {};
-  light_gbuffers = {};
 
   // Smoothed frame time for the motion blur shutter.
   static auto last = std::chrono::steady_clock::now();
@@ -729,15 +566,15 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       custom_shaders[crc32] = renodx::mods::shader::CustomShader{
           .crc32 = crc32,
           .code = code,
-          .on_replace = &OnPointLightReplace,
-          .on_draw = &OnPointLightDraw,
+          .on_replace = &light_prepass::OnPointLightReplace,
+          .on_draw = &light_prepass::OnPointLightDraw,
       };
     }
     for (const auto& sun : point_lights::kSuns) {
       custom_shaders[sun.crc32] = renodx::mods::shader::CustomShader{
           .crc32 = sun.crc32,
           .code = sun.code,
-          .on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>),
+          .on_draw = (sun.gbuffer1_slot == 3u ? &light_prepass::OnSunLightDraw<3u> : &light_prepass::OnSunLightDraw<5u>),
       };
     }
     // Lamp shadow and occlusion volume masks multiply in the AO; with the sky occlusion they read the
@@ -756,9 +593,6 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .on_replace = [](reshade::api::command_list*) { return pupils::Enabled(); },
       };
     }
-    reshade::register_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceViewLights);
-  } else if (fdw_reason == DLL_PROCESS_DETACH) {
-    reshade::unregister_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceViewLights);
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
   ao_full::Use(fdw_reason, &shader_injection);
@@ -770,18 +604,16 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   gi::Use(fdw_reason, &shader_injection);
   ssr::Use(fdw_reason, &shader_injection);
   motion_blur::Use(fdw_reason, &shader_injection);
+  debug_views::Use(fdw_reason, &shader_injection);
+  light_prepass::Use(fdw_reason, &shader_injection);
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
   pupils::Use(fdw_reason, &shader_injection);
   renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {
-    reshade::register_event<reshade::addon_event::destroy_resource>(OnDestroyResource);
-    reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDeviceAoDebug);
     reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
   } else if (fdw_reason == DLL_PROCESS_DETACH) {
-    reshade::unregister_event<reshade::addon_event::destroy_resource>(OnDestroyResource);
-    reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDeviceAoDebug);
     reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
   }
 
