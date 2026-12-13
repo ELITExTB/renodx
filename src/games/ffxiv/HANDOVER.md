@@ -934,6 +934,19 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   G-buffers 0/1/4; u0 resolved), ssr_sample.hlsli one Load at t21; pyramid, blur level,
   ssr_downsample and the 5 tap stretch removed already (composite.hpp still binds t22 null and the
   s10 sampler: step 3). Debug View: Off / Reflection / Reprojection / Raw Trace.
-- Step 2 next: hit distance output from the resolve, ssr_temporal (history[2] r16g16b16a16_float,
-  optional sample count r8), sampler at CS s0 (ComputeBackup does not save CS samplers yet),
-  Debug "Resolved" and "Temporal Weight". Step 3: t22 / s10 out of composite.hpp, docs.
+- Step 1 tested: no flicker, stair lines gone, but colored dots on rough floors that Raw Trace did
+  not show (Tom's check): the resolve's weight D / pdf (cap 8) is 4 N.V / G1 for an unchanged
+  direction, well below 1 at grazing angles, while a tail sample whose parallax corrected direction
+  lands near this pixel's lobe center hit the cap: one hit outweighed its 8 neighbors many times.
+  Now the pdf ratio pdf_here(l) / pdf_neighbor(l) (SsrVndfPdf; 1 for an unchanged direction), cap
+  SSR_MAX_PDF_RATIO 2.
+- Step 2 done (untested): the resolve also writes resolved_surface (u1: oct normal, roughness, -1
+  none, mean hit distance). ssr_temporal.cs_5_0.hlsl (t0 view positions, t1 resolved, t2
+  resolved_surface, t3/t4 history color / count, t5 previous positions; u0/u1 the other pair):
+  surface reprojection (SsrReprojectionError per tap) and virtual image (plane check per tap),
+  blended by roughness (virtual weight 1 - 2r), bilinear by hand with per tap rejection instead of
+  a sampler (no CS sampler, ComputeBackup unchanged), clamp to mean +- 1.25..2.5 sigma of 3x3 taps
+  2 px apart in compressed space, count up to 4 (mirror) .. 16 (roughness 0.3+). The history is
+  bound only with previous_valid (same passes write both). Debug 4 Resolved, 5 History (instead of
+  "Temporal Weight": red none, green surface, blue virtual; writes count 0, so leaving it starts the
+  history over). Step 3 next: t22 / s10 out of composite.hpp, docs.

@@ -108,6 +108,14 @@ float SsrDggx(float n_dot_h, float alpha) {
   return a2 / (GI_PI * d * d);
 }
 
+// pdf of a reflected direction sampled from GGX's visible normals: D G1 / (4 N.V).
+float SsrVndfPdf(float n_dot_v, float n_dot_h, float alpha) {
+  n_dot_v = max(n_dot_v, 1e-4f);
+  const float a2 = alpha * alpha;
+  const float g1 = 2.f * n_dot_v / (n_dot_v + sqrt(a2 + (1.f - a2) * n_dot_v * n_dot_v));
+  return clamp(SsrDggx(max(n_dot_h, 1e-5f), alpha) * g1 / (4.f * n_dot_v), 1e-4f, 60000.f);
+}
+
 // Reflected direction by GGX visible normals (Heitz 2018, "Sampling the GGX Distribution of
 // Visible Normals"; own implementation) and its pdf (D G1 / (4 N.V)).
 float3 SsrSampleVndf(float3 view, float3 normal, float alpha, float u1, float u2, out float pdf) {
@@ -132,11 +140,17 @@ float3 SsrSampleVndf(float3 view, float3 normal, float alpha, float u1, float u2
   const float3 h_local = normalize(float3(alpha * n_h.x, alpha * n_h.y, max(n_h.z, 0.f)));
   const float3 h = normalize(tangent * h_local.x + bitangent * h_local.y + normal * h_local.z);
 
-  const float n_dot_v = max(dot(normal, view), 1e-4f);
-  const float a2 = alpha * alpha;
-  const float g1 = 2.f * n_dot_v / (n_dot_v + sqrt(a2 + (1.f - a2) * n_dot_v * n_dot_v));
-  pdf = clamp(SsrDggx(max(dot(normal, h), 1e-5f), alpha) * g1 / (4.f * n_dot_v), 1e-4f, 60000.f);
+  pdf = SsrVndfPdf(dot(normal, view), dot(normal, h), alpha);
   return reflect(-view, h);
+}
+
+// Compressed colors (c / (1 + luma)) for averaging: single bright samples weigh little, an evenly
+// bright area keeps its value after SsrExpand.
+float3 SsrCompress(float3 color) {
+  return color / (1.f + SsrLuma(color));
+}
+float3 SsrExpand(float3 compressed) {
+  return max(compressed / max(1.f - SsrLuma(compressed), 1e-2f), 0.f);
 }
 
 // Reprojection check: how far last frame's view position at the reprojected pixel lies from where

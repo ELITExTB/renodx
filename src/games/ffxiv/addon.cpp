@@ -1865,8 +1865,11 @@ renodx::utils::settings::Settings settings = {
                    "Reprojection: whether last frame saw the same surface at each pixel (green yes, red no,\n"
                    "yellow off screen, blue no last frame). Edges of objects turn red while moving; whole areas\n"
                    "turning red would mean the reflections read last frame's image at the wrong place.\n"
-                   "Raw Trace: the half res rays before they are resolved (noisy on rough surfaces).",
-        .labels = {"Off", "Reflection", "Reprojection", "Raw Trace"},
+                   "Raw Trace: the half res rays before they are resolved (noisy on rough surfaces).\n"
+                   "Resolved: the rays combined per pixel, before they are averaged over frames.\n"
+                   "History: where last frame's reflection was found (green on the surface, blue at the\n"
+                   "reflection's mirror image, red nowhere: starts over).",
+        .labels = {"Off", "Reflection", "Reprojection", "Raw Trace", "Resolved", "History"},
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
     },
     new renodx::utils::settings::Setting{

@@ -14,9 +14,12 @@
  *     the previous frame's scene color (scene_color.hpp) at the hit surface, if last frame's view
  *     positions (a copy made behind the passes, previous_positions) show the same surface there.
  *     Writes color, ray (direction, hit distance, pdf) and surface (normal, roughness),
- *   - ssr_resolve: full res, each pixel from the rays of its 3x3 half res neighborhood (BRDF over
- *     pdf, bilateral by plane, normal and roughness, compressed average against single bright hits),
- * and the composite reads the result at t21, bound by composite.hpp.
+ *   - ssr_resolve: full res, each pixel from the rays of its 3x3 half res neighborhood (pdf ratio,
+ *     bilateral by plane, normal and roughness, compressed average against single bright hits),
+ *   - ssr_temporal: full res, averaged over frames (last frame's result found at the surface and at
+ *     the reflection's virtual image, clamped to the current neighborhood), two history pairs
+ *     swapped each frame,
+ * and the composite reads the latest history at t21, bound by composite.hpp.
  * The game's own screen space reflections ("Real-time Reflections", traced and blurred after the
  * composite and blended onto the scene by 0x79367196) are skipped at that blend while these ran,
  * else the world would reflect twice. Its water passes don't read that result.
@@ -47,6 +50,7 @@ struct State {
   reshade::api::device* device = nullptr;
   reshade::api::pipeline trace = {0u};
   reshade::api::pipeline resolve = {0u};
+  reshade::api::pipeline temporal = {0u};
   reshade::api::pipeline hiz_build = {0u};
   reshade::api::pipeline hiz_downsample = {0u};
 
@@ -56,7 +60,14 @@ struct State {
   ao_full::Texture traced_color;    // color * confidence, confidence
   ao_full::Texture traced_ray;      // direction (octahedral), hit distance (0 miss, -1 no ray), pdf
   ao_full::Texture traced_surface;  // normal (octahedral), roughness, 1 (0: no reflection)
-  ao_full::Texture resolved;        // full res, r16g16b16a16_float: color * confidence, confidence
+  // Full res, ssr_resolve's outputs, r16g16b16a16_float.
+  ao_full::Texture resolved;          // color * confidence, confidence
+  ao_full::Texture resolved_surface;  // normal (octahedral), roughness (-1: no reflection), hit distance
+  // Full res, ssr_temporal's output and next frame's history: color * confidence, confidence
+  // (r16g16b16a16_float) and frames averaged (r16_float). history[history_index] is the latest.
+  std::array<ao_full::Texture, 2> history;
+  std::array<ao_full::Texture, 2> history_count;
+  uint32_t history_index = 0u;
   ao_full::Pyramid hiz;      // r32g32_float, half size: Hi-Z levels 1 to 6 (ssr_common.hlsli)
   // Last frame's view positions (copied behind the trace), for the reprojection check of the hits.
   ComPtr<ID3D11Texture2D> previous_positions;
@@ -76,7 +87,9 @@ inline bool Enabled() {
 }
 
 inline void DestroyTextures(reshade::api::device* device) {
-  for (auto* texture : {&state.traced_color, &state.traced_ray, &state.traced_surface, &state.resolved}) {
+  for (auto* texture : {&state.traced_color, &state.traced_ray, &state.traced_surface, &state.resolved,
+                        &state.resolved_surface, &state.history[0], &state.history[1], &state.history_count[0],
+                        &state.history_count[1]}) {
     ao_full::DestroyTexture(device, *texture);
   }
   ao_full::DestroyPyramid(device, state.hiz);
@@ -93,6 +106,7 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.device = device;
   state.trace = ao_full::CreateComputePipeline(device, __ssr_trace);
   state.resolve = ao_full::CreateComputePipeline(device, __ssr_resolve);
+  state.temporal = ao_full::CreateComputePipeline(device, __ssr_temporal);
   state.hiz_build = ao_full::CreateComputePipeline(device, __ssr_hiz_build);
   state.hiz_downsample = ao_full::CreateComputePipeline(device, __ssr_hiz_downsample);
 }
@@ -100,7 +114,7 @@ inline void OnInitDevice(reshade::api::device* device) {
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (device != state.device) return;
   DestroyTextures(device);
-  for (auto* pipeline : {&state.trace, &state.resolve, &state.hiz_build, &state.hiz_downsample}) {
+  for (auto* pipeline : {&state.trace, &state.resolve, &state.temporal, &state.hiz_build, &state.hiz_downsample}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
   }
   state = {};
@@ -147,7 +161,7 @@ inline void CopyPreviousPositions(ID3D11DeviceContext* context, ID3D11Texture2D*
 // the pixel pipeline state.
 inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   if (!Enabled() || state.ran_this_frame || cmd_list->get_device() != state.device) return;
-  if (state.trace.handle == 0u || state.resolve.handle == 0u || state.hiz_build.handle == 0u
+  if (state.trace.handle == 0u || state.resolve.handle == 0u || state.temporal.handle == 0u || state.hiz_build.handle == 0u
       || state.hiz_downsample.handle == 0u || ao_full::state.constants_layout.handle == 0u) return;
   auto* device = cmd_list->get_device();
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
@@ -197,6 +211,11 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
         || !ao_full::CreateTexture(device, half_width, half_height, kFormat, state.traced_ray)
         || !ao_full::CreateTexture(device, half_width, half_height, kFormat, state.traced_surface)
         || !ao_full::CreateTexture(device, desc.Width, desc.Height, kFormat, state.resolved)
+        || !ao_full::CreateTexture(device, desc.Width, desc.Height, kFormat, state.resolved_surface)
+        || !ao_full::CreateTexture(device, desc.Width, desc.Height, kFormat, state.history[0])
+        || !ao_full::CreateTexture(device, desc.Width, desc.Height, kFormat, state.history[1])
+        || !ao_full::CreateTexture(device, desc.Width, desc.Height, reshade::api::format::r16_float, state.history_count[0])
+        || !ao_full::CreateTexture(device, desc.Width, desc.Height, reshade::api::format::r16_float, state.history_count[1])
         || !ao_full::CreatePyramid(device, std::max(desc.Width >> 1u, 1u), std::max(desc.Height >> 1u, 1u),
                                    reshade::api::format::r32g32_float, state.hiz)) {
       DestroyTextures(device);
@@ -236,10 +255,20 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), state.traced_color.srv, state.traced_ray.srv,
                                      state.traced_surface.srv, as_view(previous_srv), as_view(gbuffer_srv),
                                      as_view(gbuffer1_srv), as_view(gbuffer4_srv)});
-    ao_full::PushUavs(cmd_list, 0u, {state.resolved.uav});
+    ao_full::PushUavs(cmd_list, 0u, {state.resolved.uav, state.resolved_surface.uav});
     ao_full::Dispatch(cmd_list, state.resolve, state.width, state.height);
-    ao_full::PushUavs(cmd_list, 0u, {{0u}});
+    ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
+
+    // Last frame's history only with last frame's positions (both written by the same passes).
+    const uint32_t latest = state.history_index ^ 1u;
+    ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), state.resolved.srv, state.resolved_surface.srv,
+                                     previous_srv != nullptr ? state.history[state.history_index].srv : reshade::api::resource_view{0u},
+                                     state.history_count[state.history_index].srv, as_view(previous_srv)});
+    ao_full::PushUavs(cmd_list, 0u, {state.history[latest].uav, state.history_count[latest].uav});
+    ao_full::Dispatch(cmd_list, state.temporal, state.width, state.height);
+    ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
     ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
+    state.history_index = latest;
   }
   CopyPreviousPositions(context, view_position_texture.Get(), view_position_srv);
   release();
@@ -252,7 +281,7 @@ inline bool Ran() {
   return Enabled() && state.ran_this_frame;
 }
 
-// The resolved reflection for the composite being drawn (null without a trace of its size); the
+// The latest temporal result for the composite being drawn (null without a trace of its size); the
 // second slot (t22) stays unbound.
 inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(reshade::api::command_list* cmd_list) {
   if (!Ran() || cmd_list->get_device() != state.device) return {};
@@ -266,7 +295,7 @@ inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(reshade::api::com
   D3D11_TEXTURE2D_DESC desc;
   texture->GetDesc(&desc);
   if (desc.Width != state.width || desc.Height != state.height) return {};
-  return {reinterpret_cast<ID3D11ShaderResourceView*>(state.resolved.srv.handle), nullptr};
+  return {reinterpret_cast<ID3D11ShaderResourceView*>(state.history[state.history_index].srv.handle), nullptr};
 }
 
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
@@ -275,7 +304,7 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   // Next frame compares with this frame's positions, only if they were copied (else another place or time).
   state.previous_valid = state.previous_copied;
   state.previous_copied = false;
-  // Off: free the textures (about 90 MB at 3440x1440 with the previous positions).
+  // Off: free the textures (about 230 MB at 3440x1440 with the previous positions).
   if (!Enabled() && state.device != nullptr && state.width != 0u) DestroyTextures(state.device);
 }
 
