@@ -29,13 +29,12 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // themselves and read as no glow at all (at 40 % it took most of the visible bloom).
   float4 result = max(tent, 0.f);
 #ifdef BLOOM_GLARE
-  // Glare: the streaks (t21, linear) added in linear light: the glow decoded, the streaks added,
-  // encoded again (the game's composite decodes the bloom). Each axis sums both directions halved,
-  // its geometric series is about 1 / (1 - attenuation): scaled by (1 - attenuation), longer
-  // streaks spread their energy instead of adding it.
+  // Glare: the streaks (t21, sqrt encoded like the glow) added. Each axis sums both directions
+  // halved, its geometric series is about 1 / (1 - attenuation): scaled by (1 - attenuation),
+  // longer streaks spread their energy instead of adding it.
   const float3 streaks = max(t_detail.Load(int3(vThreadID.xy, 0)).rgb, 0.f);
-  const float streak_scale = (1.f - GlareAttenuation()) * 4.f * CUSTOM_BLOOM_GLARE;
-  result.rgb = sqrt(result.rgb * result.rgb + streaks * streak_scale);
+  const float streak_scale = (1.f - GlareAttenuation()) * 6.f * CUSTOM_BLOOM_GLARE;
+  result.rgb += streaks * streak_scale;
 #endif
 #else
   // Lerp keeps the result a normalized blend of all levels; each level gets (1 - scatter) and

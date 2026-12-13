@@ -15,10 +15,10 @@
  *
  * Glare mode (concept by Melchior, Dec 2026): the same pyramid, its levels blended with fixed per
  * level weights (a narrow core and a long veil, the radius moving between them), plus star streaks
- * (3 axes, 6 rays) in linear light at the bright pass resolution from what is above a high
- * threshold; the last pass adds them in linear light and encodes back to sqrt for the game's merge.
- * The glow stays in the sqrt encoding: in linear light (the first version) large bright areas such
- * as neon walls washed over the whole screen. Per pass parameters go through the shader data's
+ * (3 axes, 6 rays) at the bright pass resolution from mostly its brightest sources (soft
+ * threshold), added in the last pass. All in the sqrt encoding like Pyramid: in linear light
+ * large bright areas such as neon walls washed over the whole screen, and the streaks' strength
+ * varied about 100x between scenes. Per pass parameters go through the shader data's
  * custom_pass_0..3.
  */
 

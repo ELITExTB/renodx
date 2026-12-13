@@ -1089,4 +1089,8 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   defaults, radius weak. The bright pass values are small (sqrt(scene) * scene.a * masks): the
   hard streak threshold 1.5 (linear) removed everything. Now a soft one: light^2 / (light + 0.5).
   Weights: coarsest three 7 / 21 / 35 % (radius 0 / 100 / 200), about Pyramid's 6 / 17 / 34 %.
+- Third test (21:44): rays now, but far too strong, visible even at Bloom Glare 1 % in Gridania
+  (big stars at the lamps); Solution Nine's bright pass is much darker. Linear streaks scaled with
+  the square of the bright pass. Now streaks in the sqrt encoding: source c * light / (light + 0.5)
+  (light = c^2), added to the glow in sqrt space, scale (1 - a) * 6 * Bloom Glare.
 
