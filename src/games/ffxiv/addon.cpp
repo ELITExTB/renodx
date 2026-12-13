@@ -53,6 +53,8 @@
 #include "./pupils.hpp"
 #include "./sky_occlusion.hpp"
 #include "./user_settings.hpp"
+#include "./presets.hpp"
+#include "./info_page.hpp"
 
 namespace {
 
@@ -405,204 +407,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
 #undef SUN_LIGHT_ENTRY
 };
 
-
 bool initialized = false;
-bool use_hdr10 = false;
-HMODULE addon_module = nullptr;
-
-// RenoDX always starts on preset 1; the active preset is stored and, with Remember Last Preset
-// (global setting, off by default like other RenoDX mods), restored at the next start.
-void OnPresetChanged() {
-  user_settings::ApplyDerivedSettings();
-  reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset",
-                            renodx::utils::settings::preset_index);
-}
-
-
-// Preset hotkeys (global, unbound by default): one key per preset (Off, 1, 2, 3), optionally with
-// Ctrl / Shift / Alt. Stored as virtual key | 0x100 Ctrl | 0x200 Shift | 0x400 Alt in the renodx
-// config section (PresetHotkey0..3). Bound on the Info page; checked every frame, also with the
-// overlay closed, but not while a text field of the overlay has the keyboard.
-constexpr uint32_t kHotkeyCtrl = 0x100u;
-constexpr uint32_t kHotkeyShift = 0x200u;
-constexpr uint32_t kHotkeyAlt = 0x400u;
-std::array<uint32_t, 4> preset_hotkeys = {};
-int hotkey_capture = -1;              // preset whose key is being set, -1 = none
-uint64_t hotkey_capture_tick = 0u;    // last frame the capture was drawn: left the page, closed: cancelled
-bool hotkey_capture_done = false;     // the key just bound must not also switch presets
-
-std::string HotkeyName(uint32_t hotkey) {
-  if (hotkey == 0u) return "None";
-  std::string name;
-  if ((hotkey & kHotkeyCtrl) != 0u) name += "Ctrl + ";
-  if ((hotkey & kHotkeyShift) != 0u) name += "Shift + ";
-  if ((hotkey & kHotkeyAlt) != 0u) name += "Alt + ";
-  const UINT key = hotkey & 0xFFu;
-  LONG scan_code = static_cast<LONG>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC)) << 16;
-  // Keys of the extended block (arrows, Insert ... Page Down, numpad divide) need the extended bit.
-  if ((key >= VK_PRIOR && key <= VK_DOWN) || key == VK_INSERT || key == VK_DELETE || key == VK_DIVIDE) {
-    scan_code |= 1 << 24;
-  }
-  // Wide name converted to UTF-8 for ImGui (the ANSI one breaks keys like Ä on German layouts).
-  std::array<wchar_t, 64> key_name = {};
-  std::array<char, 256> utf8 = {};
-  if (GetKeyNameTextW(scan_code, key_name.data(), static_cast<int>(key_name.size())) > 0
-      && WideCharToMultiByte(CP_UTF8, 0, key_name.data(), -1, utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr) > 0) {
-    name += utf8.data();
-  } else {
-    name += "Key " + std::to_string(key);
-  }
-  return name;
-}
-
-void SwitchPreset(int preset) {
-  if (preset == renodx::utils::settings::preset_index) return;
-  renodx::utils::settings::preset_index = preset;
-  if (preset == 0) {
-    user_settings::OnPresetOff();
-  } else {
-    renodx::utils::settings::LoadSettings(renodx::utils::settings::GetCurrentPresetName());
-  }
-  OnPresetChanged();
-}
-
-uint32_t HeldModifiers(reshade::api::effect_runtime* runtime) {
-  return (runtime->is_key_down(VK_CONTROL) ? kHotkeyCtrl : 0u) | (runtime->is_key_down(VK_SHIFT) ? kHotkeyShift : 0u)
-         | (runtime->is_key_down(VK_MENU) ? kHotkeyAlt : 0u);
-}
-
-void OnReShadePresent(reshade::api::effect_runtime* runtime) {
-  if (hotkey_capture >= 0 && GetTickCount64() - hotkey_capture_tick > 200u) hotkey_capture = -1;
-  if (hotkey_capture_done) {
-    hotkey_capture_done = false;
-    return;
-  }
-  if (hotkey_capture >= 0 || GetTickCount64() - menu::text_input_tick < 200u) return;
-  const uint32_t modifiers = HeldModifiers(runtime);
-  for (int preset = 0; preset < static_cast<int>(preset_hotkeys.size()); ++preset) {
-    const uint32_t hotkey = preset_hotkeys[preset];
-    if (hotkey != 0u && (hotkey & ~0xFFu) == modifiers && runtime->is_key_pressed(hotkey & 0xFFu)) {
-      SwitchPreset(preset);
-      return;
-    }
-  }
-}
-
-// Text fields anywhere in the ReShade overlay (its own search, other add-ons) keep the hotkeys quiet.
-void OnReShadeOverlay(reshade::api::effect_runtime*) {
-  if (ImGui::GetIO().WantTextInput) menu::text_input_tick = GetTickCount64();
-}
-
-void DrawPresetHotkeys(reshade::api::effect_runtime* runtime) {
-  ImGui::SeparatorText("Preset Hotkeys");
-  hotkey_capture_tick = GetTickCount64();
-  if (hotkey_capture >= 0) {
-    // First key pressed that isn't a modifier or a mouse button. Escape cancels (ReShade also closes
-    // its overlay on Escape, so the Cancel button is the way to stay in the menu).
-    for (uint32_t key = 0x08u; key <= 0xFEu; ++key) {
-      if ((key >= VK_SHIFT && key <= VK_MENU) || (key >= VK_LSHIFT && key <= VK_RMENU) || key == VK_LWIN || key == VK_RWIN) {
-        continue;
-      }
-      if (!runtime->is_key_pressed(key)) continue;
-      if (key != VK_ESCAPE) {
-        preset_hotkeys[hotkey_capture] = key | HeldModifiers(runtime);
-        reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(),
-                                  ("PresetHotkey" + std::to_string(hotkey_capture)).c_str(), preset_hotkeys[hotkey_capture]);
-      }
-      hotkey_capture = -1;
-      hotkey_capture_done = true;
-      break;
-    }
-  }
-  static constexpr std::array<const char*, 4> kPresetNames = {"Off", "Preset 1", "Preset 2", "Preset 3"};
-  for (int preset = 0; preset < static_cast<int>(preset_hotkeys.size()); ++preset) {
-    ImGui::PushID(preset);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(kPresetNames[preset]);
-    ImGui::SameLine(ImGui::GetFontSize() * 6.f);
-    const bool capturing = hotkey_capture == preset;
-    if (ImGui::Button((capturing ? "Press a key..." : HotkeyName(preset_hotkeys[preset]).c_str()),
-                      ImVec2(ImGui::GetFontSize() * 14.f, 0.f))) {
-      hotkey_capture = capturing ? -1 : preset;
-    }
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Click, then press a key (Ctrl, Shift and Alt can be held with it).\n"
-                        "The game sees the key too: prefer combinations like Ctrl + F1.");
-    }
-    if (capturing) {
-      ImGui::SameLine();
-      if (ImGui::Button("Cancel")) hotkey_capture = -1;
-    } else if (preset_hotkeys[preset] != 0u) {
-      ImGui::SameLine();
-      if (ImGui::Button("Clear")) {
-        preset_hotkeys[preset] = 0u;
-        reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(),
-                                  ("PresetHotkey" + std::to_string(preset)).c_str(), 0u);
-      }
-    }
-    ImGui::PopID();
-  }
-  ImGui::Spacing();
-}
-
-// Info page of the menu: what a bug report needs. Each value can be clicked to copy it, or all at once.
-void DrawInfo(reshade::api::effect_runtime* runtime) {
-  std::vector<std::pair<std::string, std::string>> rows;
-  auto* device = runtime->get_device();
-  std::array<char, 256> gpu = {};
-  if (device->get_property(reshade::api::device_properties::description, gpu.data())) {
-    gpu.back() = '\0';
-    rows.emplace_back("GPU", gpu.data());
-  }
-  uint32_t vendor = 0u;
-  uint32_t driver = 0u;
-  device->get_property(reshade::api::device_properties::vendor_id, &vendor);
-  if (vendor == 0x10DEu && device->get_property(reshade::api::device_properties::driver_version, &driver) && driver != 0u) {
-    rows.emplace_back("NVIDIA driver", std::to_string(driver / 100u) + "." + (driver % 100u < 10u ? "0" : "") + std::to_string(driver % 100u));
-  }
-  uint32_t width = 0u;
-  uint32_t height = 0u;
-  runtime->get_screenshot_width_and_height(&width, &height);
-  rows.emplace_back("Resolution", std::to_string(width) + " x " + std::to_string(height));
-  rows.emplace_back("Display", (user_settings::IsHdrDisplay() ? "HDR (Windows HDR on)" : "SDR (Windows HDR off)"));
-  std::string output = (use_hdr10 ? "HDR10" : "scRGB");
-  if (user_settings::output_mode_setting->GetValue() != user_settings::active_output_mode) {
-    output += " (restart pending)";
-  }
-  rows.emplace_back("Output", output);
-  const auto* tone_mapper = renodx::utils::settings::FindSetting("ToneMapType");
-  const int tone_mapper_index = std::clamp(static_cast<int>(shader_injection.tone_map_type), 0, static_cast<int>(tone_mapper->labels.size()) - 1);
-  rows.emplace_back("Tone mapper", tone_mapper->labels[tone_mapper_index]);
-  // The values the shaders use (80 each on an SDR display), not only what the sliders show.
-  rows.emplace_back("Brightness in use (nits)",
-                    "peak " + std::to_string(static_cast<int>(shader_injection.peak_white_nits))
-                        + ", game " + std::to_string(static_cast<int>(shader_injection.diffuse_white_nits))
-                        + ", UI " + std::to_string(static_cast<int>(shader_injection.graphics_white_nits)));
-  rows.emplace_back("RenoDX FFXIV", menu::LoadedVersion(addon_module));
-  rows.emplace_back("ReShade", menu::LoadedVersion(reshade::internal::get_reshade_module_handle()));
-  rows.emplace_back("Dalamud", menu::LoadedVersion(GetModuleHandleW(L"Dalamud.Boot.dll")));
-  rows.emplace_back("DLSS", menu::LoadedVersion(GetModuleHandleW(L"nvngx_dlss.dll")));
-
-  ImGui::SeparatorText("Your Setup");
-  if (ImGui::BeginTable("info", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) {
-    ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.4f);
-    ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
-    for (const auto& [label, value] : rows) {
-      menu::InfoRow(label.c_str(), value);
-    }
-    ImGui::EndTable();
-  }
-  if (ImGui::Button("Copy all (for bug reports)")) {
-    std::string text;
-    for (const auto& [label, value] : rows) {
-      text += label + ": " + value + "\n";
-    }
-    ImGui::SetClipboardText(text.c_str());
-  }
-  ImGui::Spacing();
-  DrawPresetHotkeys(runtime);
-}
-
 }  // namespace
 
 // scRGB output: the back buffer itself is upgraded to FP16 and converted on present.
@@ -739,7 +544,6 @@ void OnInitSwapchain(reshade::api::swapchain* swapchain, bool resize) {
   }
 }
 
-
 // Windows HDR on/off can change at any time (Win+Alt+B): checked about every 2 seconds.
 // With HDR off, SDR white is scRGB 1.0 = 80 nits, so all three brightness values are 80.
 void UpdateDisplayMode(reshade::api::swapchain* swapchain) {
@@ -835,11 +639,11 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   switch (fdw_reason) {
     case DLL_PROCESS_ATTACH:
       if (!reshade::register_addon(h_module)) return FALSE;
-      addon_module = h_module;
+      info_page::addon_module = h_module;
 
       if (!initialized) {
         menu::Configure(&user_settings::settings);
-        menu::draw_info = &DrawInfo;
+        menu::draw_info = &info_page::DrawInfo;
         renodx::mods::shader::force_pipeline_cloning = true;
         renodx::mods::shader::expected_constant_buffer_space = 50;
         renodx::mods::shader::expected_constant_buffer_index = 13;
@@ -848,12 +652,12 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         // Output mode is read once at startup (swap chain format can't change live).
         renodx::utils::settings::LoadSetting(renodx::utils::settings::global_name, user_settings::output_mode_setting);
         user_settings::active_output_mode = user_settings::output_mode_setting->GetValue();
-        use_hdr10 = user_settings::active_output_mode >= 0.5f;
-        shader_injection.swap_chain_output_preset = use_hdr10 ? 1.f : 2.f;
+        user_settings::use_hdr10 = user_settings::active_output_mode >= 0.5f;
+        shader_injection.swap_chain_output_preset = user_settings::use_hdr10 ? 1.f : 2.f;
 
-        renodx::mods::swapchain::SetUseHDR10(use_hdr10);
+        renodx::mods::swapchain::SetUseHDR10(user_settings::use_hdr10);
         renodx::mods::swapchain::use_resize_buffer = false;
-        if (use_hdr10) {
+        if (user_settings::use_hdr10) {
           // HDR10 (PQ, BT.2020) through the swap chain proxy.
           renodx::mods::swapchain::use_resource_cloning = true;
           renodx::mods::swapchain::expected_constant_buffer_index = 13;
@@ -873,13 +677,13 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         renodx::mods::swapchain::resource_upgrade_infos.push_back({
             .old_format = reshade::api::format::r8g8b8a8_unorm,
             .new_format = reshade::api::format::r16g16b16a16_float,
-            .use_resource_view_cloning = use_hdr10,
+            .use_resource_view_cloning = user_settings::use_hdr10,
             .usage_include = reshade::api::resource_usage::render_target,
         });
         renodx::mods::swapchain::resource_upgrade_infos.push_back({
             .old_format = reshade::api::format::b8g8r8a8_unorm,
             .new_format = reshade::api::format::r16g16b16a16_float,
-            .use_resource_view_cloning = use_hdr10,
+            .use_resource_view_cloning = user_settings::use_hdr10,
             .usage_include = reshade::api::resource_usage::render_target,
         });
 
@@ -894,35 +698,9 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
 
   // ApplyDerivedSettings after the values are written: on load, on preset changes (settings::Use)
   // and on changes and resets in the menu (on_change_value, on_change runs before the write).
-  renodx::utils::settings::Use(fdw_reason, &user_settings::settings, &user_settings::OnPresetOff, &OnPresetChanged);
+  renodx::utils::settings::Use(fdw_reason, &user_settings::settings, &user_settings::OnPresetOff, &presets::OnPresetChanged);
   menu::Use(fdw_reason);
-  if (fdw_reason == DLL_PROCESS_ATTACH && user_settings::remember_preset != 0.f) {
-    int selected_preset = 1;
-    reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset", selected_preset);
-    renodx::utils::settings::preset_index = std::clamp(selected_preset, 0, 3);
-    if (renodx::utils::settings::preset_index == 0) {
-      user_settings::OnPresetOff();
-    } else if (renodx::utils::settings::preset_index != 1) {
-      renodx::utils::settings::LoadSettings(renodx::utils::settings::GetCurrentPresetName());
-    }
-  } else if (fdw_reason == DLL_PROCESS_ATTACH) {
-    // Off: the game starts on preset 1; stored as well, so turning the option on later doesn't
-    // bring back a preset from an older session.
-    reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), "SelectedPreset",
-                              renodx::utils::settings::preset_index);
-  }
-  if (fdw_reason == DLL_PROCESS_ATTACH) {
-    user_settings::ApplyDerivedSettings();
-    for (size_t preset = 0; preset < preset_hotkeys.size(); ++preset) {
-      reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(),
-                                ("PresetHotkey" + std::to_string(preset)).c_str(), preset_hotkeys[preset]);
-    }
-    reshade::register_event<reshade::addon_event::reshade_present>(OnReShadePresent);
-    reshade::register_event<reshade::addon_event::reshade_overlay>(OnReShadeOverlay);
-  } else if (fdw_reason == DLL_PROCESS_DETACH) {
-    reshade::unregister_event<reshade::addon_event::reshade_present>(OnReShadePresent);
-    reshade::unregister_event<reshade::addon_event::reshade_overlay>(OnReShadeOverlay);
-  }
+  presets::Use(fdw_reason);
   renodx::mods::swapchain::Use(fdw_reason, &shader_injection);
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {
@@ -931,7 +709,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     reshade::unregister_event<reshade::addon_event::present>(OnPresentAlways);
   }
 
-  if (!use_hdr10) {
+  if (!user_settings::use_hdr10) {
     if (fdw_reason == DLL_PROCESS_ATTACH) {
       reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);

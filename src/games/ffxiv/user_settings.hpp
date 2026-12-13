@@ -49,6 +49,7 @@ inline renodx::utils::settings::Setting* ui_nits_setting = nullptr;
 
 inline bool IsHdrDisplay() { return shader_injection.custom_sdr_display == 0.f; }
 inline float active_output_mode = 0.f;
+inline bool use_hdr10 = false;  // the output mode in use (read once at start: HDR10, else scRGB)
 
 // Simple hides the fine tuning sliders (their values still apply).
 inline float settings_mode = 0.f;
