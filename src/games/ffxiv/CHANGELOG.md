@@ -6,6 +6,10 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Added
+- **Bloom Type Glare** (concept by Melchior): bloom in linear light like a lens or the eye, with a
+  tight core and a long faint veil (Bloom Radius moves between them); very bright lights (lamps,
+  the sun, spell cores, neon) outshine the rest and throw six rayed stars. New slider **Bloom
+  Glare** for the rays.
 - **Prism Primaries** (Advanced, Prism only, for testing): Prism's working primaries. BT.2020 (the
   current neutral ones), High Integration (suggested by Jon for FFXIV) or Prism Default.
 

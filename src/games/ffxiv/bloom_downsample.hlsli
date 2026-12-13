@@ -3,9 +3,25 @@
 // thin neon lines (the game's TAA already keeps single bright pixels stable).
 #include "./bloom_common.hlsli"
 
+#ifdef BLOOM_LINEAR_IN
+// Glare: the first level decodes the bright pass (sqrt) to linear light. Each tap sits on a texel
+// corner, so its bilinear value is the mean of 4 texels: gathered and squared one by one (squaring
+// the mean would lose the contrast of thin lights). Capped against extremes.
+static const float kMaxLinear = 256.f;
+
+float4 Tap(float2 uv) {
+  const float4 r = t_source.GatherRed(s_linear_clamp, uv);
+  const float4 g = t_source.GatherGreen(s_linear_clamp, uv);
+  const float4 b = t_source.GatherBlue(s_linear_clamp, uv);
+  const float3 linear_rgb = float3(dot(min(r * r, kMaxLinear), 0.25f), dot(min(g * g, kMaxLinear), 0.25f),
+                                   dot(min(b * b, kMaxLinear), 0.25f));
+  return float4(linear_rgb, t_source.SampleLevel(s_linear_clamp, uv, 0).a);
+}
+#else
 float4 Tap(float2 uv) {
   return t_source.SampleLevel(s_linear_clamp, uv, 0);
 }
+#endif
 
 [numthreads(8, 8, 1)]
 void main(uint3 vThreadID : SV_DispatchThreadID) {

@@ -660,8 +660,21 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Bloom",
         .tooltip = "Vanilla: the game's two blur levels.\n"
                    "Pyramid: six levels, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
-                   "Both use the game's threshold and the settings below.",
-        .labels = {"Vanilla", "Pyramid"},
+                   "Glare: in linear light like a lens or the eye: a tight core and a long faint veil,\n"
+                   "very bright lights outshine the rest and throw six rayed stars (Bloom Glare).\n"
+                   "All use the game's threshold and the settings below.",
+        .labels = {"Vanilla", "Pyramid", "Glare"},
+    },
+    new renodx::utils::settings::Setting{
+        .key = "FxBloomGlare",
+        .binding = &shader_injection.custom_bloom_glare,
+        .default_value = 50.f,
+        .label = "Bloom Glare",
+        .section = "Bloom",
+        .tooltip = "Glare: strength of the star rays of very bright lights. 0 = only the glow.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+        .is_visible = []() { return shader_injection.custom_bloom_mode == 2.f; },
     },
     new renodx::utils::settings::Setting{
         .key = "FxBloomSaturation",
@@ -703,6 +716,7 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Bloom Radius",
         .section = "Bloom",
         .tooltip = "Radius of the game's bloom. Pyramid: how much of the glow goes to the wide levels.\n"
+                   "Glare: from a tight core towards the long veil, and the length of the star rays.\n"
                    "Above 100 the glow spreads further than the game's.",
         .max = 200.f,
         .parse = [](float value) { return value * 0.01f; },

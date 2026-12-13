@@ -28,13 +28,41 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // Only the levels: the bright pass itself is unblurred, its share would land on the lights
   // themselves and read as no glow at all (at 40 % it took most of the visible bloom).
   float4 result = max(tent, 0.f);
+#ifdef BLOOM_GLARE
+  // Glare: the streaks (t21, the first level's size) added, then back to the game's sqrt encoding.
+  // Each axis sums both directions halved, its geometric series is about 1 / (1 - attenuation):
+  // scaled by (1 - attenuation) / 3 axes, longer streaks spread their energy instead of adding it.
+  const float3 streaks = max(t_detail.SampleLevel(s_linear_clamp, uv, 0).rgb, 0.f);
+  const float streak_scale = (1.f - GlareAttenuation()) * (1.f / 3.f) * 1.5f * CUSTOM_BLOOM_GLARE;
+  result.rgb = sqrt(result.rgb + streaks * streak_scale);
+#endif
 #else
   // Lerp keeps the result a normalized blend of all levels; each level gets (1 - scatter) and
   // passes scatter on to the wider ones. The radius setting moves the weight outwards. At 0.7 the
   // three coarsest levels took ~34 % and read as a bright haze over the whole picture; at 0.55
   // the finest level keeps ~45 %, the three coarsest ~17 %.
   float4 detail = t_detail.Load(int3(vThreadID.xy, 0));
+#ifdef BLOOM_GLARE
+  // Glare: each level gets an explicit share of the glow, a strong narrow core and a long faint
+  // veil falling off like a lens / eye's veiling glare (Spencer et al. 1995), the radius moving
+  // weight from the narrow to the wide set. As a blend per level (CUSTOM_PASS_0 = the level being
+  // written): scatter = weight of the coarser levels / weight of this and the coarser ones, so
+  // level i ends up with exactly its weight (sum 1).
+  static const float kNarrow[6] = {0.42f, 0.25f, 0.14f, 0.09f, 0.06f, 0.04f};
+  static const float kWide[6] = {0.22f, 0.20f, 0.18f, 0.16f, 0.13f, 0.11f};
+  const float spread = saturate(CUSTOM_BLOOM_RADIUS * 0.5f);
+  const uint level = uint(CUSTOM_PASS_0);
+  float coarser = 0.f;
+  float total = 0.f;
+  [unroll] for (uint i = 0u; i < 6u; ++i) {
+    const float weight = lerp(kNarrow[i], kWide[i], spread);
+    if (i > level) coarser += weight;
+    if (i >= level) total += weight;
+  }
+  float scatter = coarser / max(total, 1e-6f);
+#else
   float scatter = 0.4f + 0.15f * clamp(CUSTOM_BLOOM_RADIUS, 0.f, 2.f);  // radius 0-200 %: 0.4-0.7
+#endif
   float4 result = max(lerp(detail, tent, scatter), 0.f);
 #endif
   u_output[vThreadID.xy] = result;

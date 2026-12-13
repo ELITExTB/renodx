@@ -1062,3 +1062,20 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 6. Taken: menu::Configure checks the header pass before the setting's own is_visible.
 7. Not taken: LoadSetting is deprecated but works; left as is.
 
+## Bloom Glare (Dec 13, 2026): Melchior's way B, reviewed by Claude
+- FxBloomMode 2 "Glare" (bloom.hpp, bloom_*.hlsl): same pyramid, but level 0 decodes the bright
+  pass to linear (bloom_downsample_linear: Gather per channel and square per texel, the taps sit
+  on texel corners; cap 256), upsample with explicit level weights (bloom_upsample_glare,
+  CUSTOM_PASS_0 = level; narrow {.42,.25,.14,.09,.06,.04} / wide {.22,.20,.18,.16,.13,.11} by
+  radius, as scatter = coarser / (this + coarser)), streaks on down mip 0 (430x180 at 3440x1440;
+  the concept said mip 1, which is 215x90): bloom_streak, 3 axes 15/75/135 deg x 3 stages (tap
+  distance 1/4/16, attenuation^distance, both directions per dispatch, threshold 1.5 linear in the
+  first stage, the last stage adds (+ + -) / 2 to the sum of the axes), bloom_glare_combine: tent
+  of up 0 + streaks * (1 - attenuation) / 3 * 1.5 * Bloom Glare, sqrt for the merge.
+- Per pass parameters: shader data custom_pass_0..3, set before each dispatch (Dispatch pushes the
+  whole shader data), reset to 0 after the bloom passes. No extra constant buffer.
+- Known by design: linear light makes thin bright lights much brighter than Pyramid (sqrt of a
+  linear blur, ~sqrt(N) for a light spread over N texels). Strength to be tuned in game.
+- Way A (FFT convolution) later as a fourth mode; its kernel reach is limited by the padding
+  (~120 of 768 texels), so the wide veil should come from this linear pyramid.
+

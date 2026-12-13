@@ -52,7 +52,7 @@ struct ShaderInjectData {
   float custom_motion_blur;
   float custom_motion_blur_shutter;  // shutter speed, 1/x seconds
   float custom_motion_blur_samples;
-  float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid (bloom.hpp)
+  float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid, 2 = Glare (bloom.hpp)
   float custom_hue_shift;   // 0 = hue of the tone mapped signal, 1 = hue of a soft per channel curve (vanilla like)
   float custom_sky_occlusion;        // 0..1, large scale AO from the height map (sky_occlusion.hpp)
   float custom_sky_occlusion_range;  // meters
@@ -90,7 +90,14 @@ struct ShaderInjectData {
   float custom_water_reflection_sharpness;  // 0 = vanilla mix of trace and blur, 1 = sharp (WaterReflectionMix)
   float custom_scene_capture;  // 1 for one tone map draw: write the scene signal (scene_capture.hpp)
   float custom_prism_primaries;  // 0 = BT.2020 (neutral), 1 = High Integration, 2 = Prism Default
-  float padding_capture[2];
+  float custom_bloom_glare;      // Glare bloom: strength of the star streaks
+  // Per dispatch parameters of the mod's compute passes: set right before a dispatch (which pushes
+  // the whole shader data), back to 0 after (bloom.hpp).
+  float custom_pass_0;
+  float custom_pass_1;
+  float custom_pass_2;
+  float custom_pass_3;
+  float padding_pass;
 };
 
 #ifdef __cplusplus
@@ -195,6 +202,11 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_WATER_REFLECTION_SHARPNESS shader_injection.custom_water_reflection_sharpness
 #define CUSTOM_SCENE_CAPTURE       shader_injection.custom_scene_capture
 #define CUSTOM_PRISM_PRIMARIES     shader_injection.custom_prism_primaries
+#define CUSTOM_BLOOM_GLARE         shader_injection.custom_bloom_glare
+#define CUSTOM_PASS_0              shader_injection.custom_pass_0
+#define CUSTOM_PASS_1              shader_injection.custom_pass_1
+#define CUSTOM_PASS_2              shader_injection.custom_pass_2
+#define CUSTOM_PASS_3              shader_injection.custom_pass_3
 
 #include "../../shaders/renodx.hlsl"
 #endif
