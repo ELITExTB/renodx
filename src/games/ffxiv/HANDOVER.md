@@ -954,4 +954,13 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   screenshots Dec 13 12:38). Cause: the clamp's taps 2 px apart see the same rays (the resolve
   spreads each over ~6x6 px), so mean +- k sigma sat on this frame's noise and the history followed
   it. Now taps 4 px apart, window 3..5 sigma while the reprojection moved < 1.5 px (1.25..2.5 in
-  motion), rough surfaces up to 24 frames. Step 3 next: t22 / s10 out of composite.hpp, docs.
+  motion), rough surfaces up to 24 frames.
+- Tested again (Dec 13 12:49, Raw / Resolved / History / Reflection): better, rough surfaces no
+  longer look like mirrors, but still restless; stage 1 (blurred pyramid) was calmer. The
+  Reflection view showed 4-6 px blocks on the half res grid: glossy neighbors had no distance
+  weight, so a 2x2 block read the same rays with the same weights every frame and the grid stayed
+  visible even averaged. Now glossy weights also exp2(-d^2 / 8) to the traced pixel, and a final
+  ssr_blur.cs_5_0.hlsl (t0 view positions, t1 temporal output, t2 resolved_surface; u0 blurred,
+  read by the composite): 5x5 bilateral, tap spacing 1 px at roughness 0.05 to 3 px at 0.4, mirrors
+  untouched, the history stays unblurred (SSSR's order: resolve, temporal, blur).
+  Step 3 next: t22 / s10 out of composite.hpp, docs.

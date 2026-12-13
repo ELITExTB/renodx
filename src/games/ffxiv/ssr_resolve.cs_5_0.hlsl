@@ -115,16 +115,19 @@ void main(uint3 id : SV_DispatchThreadID) {
         direction = to_hit / max(hit_length, 1e-4f);
         if (dot(direction, surface.normal) <= 0.f) continue;
       }
+      const float2 offset = float2(neighbor_pixel) - float2(id.xy);
       if (glossy) {
         // This pixel's lobe over the neighbor's sampling pdf (a mirror ray of a smoother neighbor
-        // has no pdf: a small fixed weight).
+        // has no pdf: a small fixed weight), and a soft falloff with the distance to the traced
+        // pixel: without it the four pixels of a 2x2 block read the same neighbors with the same
+        // weights and the half res grid stays visible as blocks, even averaged over frames.
         weight *= ray.w > 0.f
                       ? min(SsrVndfPdf(n_dot_v, dot(surface.normal, normalize(view + direction)), alpha) / ray.w,
                             SSR_MAX_PDF_RATIO)
                       : 0.5f;
+        weight *= exp2(-dot(offset, offset) / 8.f);
       } else {
         // Near mirror: the traced pixel's own ray dominates, the others fill in by distance.
-        const float2 offset = float2(neighbor_pixel) - float2(id.xy);
         weight *= exp2(-dot(offset, offset));
       }
 
