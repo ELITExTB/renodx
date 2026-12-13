@@ -74,9 +74,27 @@ float3 ApplyRenoDRT(float3 hdr) {
 // Prism by Jon (include/prism.hlsl, kept unchanged so updates drop in): tonal grading and a
 // C-infinity Reinhard shoulder per channel in its own wide basis, then chroma grading and gamut
 // compression (Display P3 for HDR, BT.709 for SDR). Same neutral 18% anchor as PsychoV and RenoDRT.
+// FFXIV primaries (Tom, Dec 2026, from Jon's Prism Primary & Grading Tester on a scene EXR of
+// Solution Nine): neutral primaries in BT.2020 (inset = BT.709 -> BT.2020, outset its inverse), so
+// the shoulder runs per channel in BT.2020. Prism's default primaries (made for games that tone map
+// in BT.709) kept bright purple neon saturated where FFXIV's clip pales it.
+#define PRISM_FFXIV_INSET float3x3( \
+  0.627403899f, 0.329283040f, 0.043313066f, \
+  0.069097289f, 0.919540395f, 0.011362316f, \
+  0.016391439f, 0.088013307f, 0.895595239f)
+#define PRISM_FFXIV_OUTSET float3x3( \
+  1.660490995f, -0.587641139f, -0.072849864f, \
+  -0.124550474f, 1.132899898f, -0.008349423f, \
+  -0.018150763f, -0.100578898f, 1.118729679f)
+#define PRISM_FFXIV_INSET_TO_XYZ float3x3( \
+  0.636958045f, 0.144616904f, 0.168880978f, \
+  0.262700211f, 0.677998072f, 0.059301717f, \
+  0.000000000f, 0.028072693f, 1.060985074f)
+
 float3 ApplyPrism(float3 hdr) {
   float3 clipped = clamp(hdr, 0.f, PeakRatio());
-  renodx::tonemap::prism::Config config = renodx::tonemap::prism::config::CreateResolved(PeakRatio());
+  renodx::tonemap::prism::Config config = renodx::tonemap::prism::config::CreateResolved(
+      PeakRatio(), 0.18f, 0.18f, PRISM_FFXIV_INSET, PRISM_FFXIV_OUTSET, PRISM_FFXIV_INSET_TO_XYZ);
   config.highlight_intensity = RENODX_TONE_MAP_HIGHLIGHTS;
   config.shadow_brightness = RENODX_TONE_MAP_SHADOWS;
   config.contrast = RENODX_TONE_MAP_CONTRAST;

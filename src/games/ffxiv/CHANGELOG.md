@@ -13,8 +13,8 @@ Before a release, `## Unreleased` is renamed to the version.
   water instead of a faint smear. Needs Real-time Reflections in the game's settings; still half
   resolution, waves distort it as before.
 - **Prism tone mapper** by Jon as a fifth Tone Mapper option: tonal grading and a smooth shoulder
-  per channel in its own wide color space, gamut compressed to Display P3 in HDR (BT.709 on SDR
-  displays). Exposure, Highlights, Shadows, Contrast, Saturation, Highlight Saturation, Blowout,
+  per channel in BT.2020 (FFXIV primaries tuned in Jon's tool, so bright purple neon pales like
+  in SDR), gamut compressed to Display P3 in HDR (BT.709 on SDR displays). Exposure, Highlights, Shadows, Contrast, Saturation, Highlight Saturation, Blowout,
   Flare and White Clip work with it. PsychoV stays the default.
 
 - **Save Scene EXR** (Display Output, Advanced): saves the image the tone mappers get as an

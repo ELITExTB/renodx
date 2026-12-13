@@ -880,6 +880,11 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   https://oopydoopy.github.io/Prism-Primary-Tool/ ; Tom tests the default primaries first.
   Its includes use `../../../shaders/...`, which resolves from `src/games/ffxiv/include/` (not from
   the mod folder itself, despite the comment in the file).
+- FFXIV primaries (Dec 13): Prism's default primaries (BT.2020 inset, made for games that tone map
+  in BT.709) kept Solution Nine's neon purple. Tom tuned in Jon's tool on a scene EXR: neutral
+  primaries in BT.2020 (inset = BT.709 -> BT.2020, outset its inverse, inset to XYZ = BT.2020 ->
+  XYZ). `PRISM_FFXIV_*` in common.hlsli, passed to CreateResolved (Jon's file untouched). Note: the
+  tool's "Download RenoDX HLSL" does not include edited primaries, only "Copy HLSL" shows them.
 - Tone Mapper option 4 (`TONE_MAP_TYPE_PRISM`), `ApplyPrism` in common.hlsli: default primaries
   (Prism Default, BT.2020 D65), anchor 0.18 -> 0.18, peak = PeakRatio(), Reinhard C-infinity
   shoulder. Exposure multiplies the input; Highlights, Shadows, Contrast, Saturation, Highlight

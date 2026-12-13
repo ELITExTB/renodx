@@ -1011,7 +1011,7 @@ renodx::utils::settings::Settings settings = {
                    "None: no tone mapping, highlights clip at peak brightness.\n"
                    "PsychoV: ShortFuse's perceptual tone mapper.\n"
                    "RenoDRT: RenoDX's display rendering transform, with its own fine tuning options.\n"
-                   "Prism: Jon's tone mapper, per channel in its own wide color space.",
+                   "Prism: Jon's tone mapper, per channel in BT.2020 (primaries tuned for FFXIV).",
         .labels = {"Vanilla", "None", "PsychoV", "RenoDRT", "Prism"},
     },
     new renodx::utils::settings::Setting{
