@@ -861,6 +861,8 @@ Open, not changed:
   the mod pushes its shader data) and SRVs t0-t7. The composite's constants at CS b0/b1 are a
   separate call (BindCompositeConstants) for GI and SSR only; the passes behind game compute
   passes need the game's constants, which stay bound.
+  Tested by Tom (Dec 13: all AO modes / resolutions, sky occlusion, bloom, motion blur, GI, SSR):
+  no issues, clean ReShade log. Maintenance round done.
 
 ## Hue Shift and PsychoV (Dec 2026)
 
