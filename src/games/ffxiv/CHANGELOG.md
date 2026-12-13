@@ -10,6 +10,13 @@ Before a release, `## Unreleased` is renamed to the version.
   current neutral ones), High Integration (suggested by Jon for FFXIV) or Prism Default.
 
 ### Fixed
+- **Prism lost from presets in Simple mode**: once the menu had been open in Simple mode, loading
+  a preset with Prism (by hotkey, the preset buttons or Remember Last Preset) switched it to RenoDRT,
+  and the next change saved it that way. Prism is now only hidden from the slider itself.
+- **Sharpening and film grain with ReShade Before UI**: when ReShade Before UI's passes couldn't be
+  set up (back buffer of another size, mode switches), sharpening and film grain were dropped too.
+- **Reset All** applies the settings that depend on others (AO mode values, sky occlusion, BRDF,
+  point light shadows) right away instead of a frame later.
 - **Fullscreen resolution change with ReShade Before UI**: switching resolution in fullscreen could
   fail with ReShade Before UI on; the game kept the old size, its image shifted to the left and the
   rest of the screen smeared. Its view of the back buffer is now released before the resize.

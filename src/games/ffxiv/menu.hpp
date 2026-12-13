@@ -51,6 +51,11 @@ static char search[128] = {};
 
 // Extra content at the top of the info page (runtime info, drawn by the addon).
 static void (*draw_info)(reshade::api::effect_runtime* runtime) = nullptr;
+// Around the drawing of the page's settings only (no presets can load there): for options a slider
+// hides in some modes without its value range shrinking for presets and resets (user_settings.hpp,
+// tone mapper labels).
+static void (*before_page_draw)() = nullptr;
+static void (*after_page_draw)() = nullptr;
 
 // File version of a loaded module from its version resource (no version.lib needed).
 inline std::string LoadedVersion(HMODULE module) {
@@ -111,9 +116,9 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
     }
     setting->is_visible = [setting, section = setting->section, setting_page,
                            visible = std::move(setting->is_visible)]() {
-      if (visible && !visible()) return false;
       if (setting->key == "SettingsMode") return drawing_header;
       if (drawing_header) return false;
+      if (visible && !visible()) return false;
       if (search[0] == '\0') return page == setting_page;
       const std::string text = setting->label + " " + section + " " + setting->tooltip + " " + setting->key;
       const std::string_view needle = search;
@@ -218,7 +223,9 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   // The settings of the page (or the search hits), without the preset row.
   const bool use_presets = renodx::utils::settings::use_presets;
   renodx::utils::settings::use_presets = false;
+  if (before_page_draw != nullptr) before_page_draw();
   renodx::utils::settings::OnRegisterOverlay(runtime);
+  if (after_page_draw != nullptr) after_page_draw();
   renodx::utils::settings::use_presets = use_presets;
 
   if (ImGui::GetIO().WantTextInput) {

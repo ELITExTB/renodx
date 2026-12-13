@@ -105,6 +105,19 @@ inline float sss_point_lights = 1.f;
 inline float sss_point_lights_mask = 0.f;
 inline float remember_preset = 0.f;  // global setting: restore the last active preset at start
 
+// Prism only in advanced mode, or while it is selected (so it can be switched away from): the
+// labels shrink to 4 only while the menu draws the page's slider (menu::before_page_draw). Outside
+// it they keep all 5, since loading a preset limits the value to the last label (a preset with
+// Prism, loaded by hotkey in simple mode, would turn into RenoDRT and be saved that way).
+inline void HidePrismInSimpleMode() {
+  if (!IsAdvancedMode() && tone_map_setting->value_as_int < static_cast<int>(TONE_MAP_TYPE_PRISM)) {
+    tone_map_setting->labels.resize(4u);
+  }
+}
+inline void RestorePrismLabel() {
+  tone_map_setting->labels.resize(5u, "Prism");
+}
+
 inline void ApplyDerivedSettings() {
   const auto& values = AoValues(shader_injection.custom_ao_mode);
   shader_injection.custom_ao_quality = values.quality;
@@ -286,13 +299,6 @@ inline renodx::utils::settings::Settings settings = {
                    "Hue Shift at 100 (default) so bright neon pales like in SDR; primaries tuned for FFXIV will\n"
                    "make that unnecessary.",
         .labels = {"Vanilla", "None", "PsychoV", "RenoDRT", "Prism"},
-        // Drawn right after: Prism only in advanced mode, or while it is selected (so it can be
-        // switched away from, and the label exists for the selected value).
-        .is_visible = []() {
-          tone_map_setting->labels.resize(
-              (IsAdvancedMode() || tone_map_setting->value_as_int >= static_cast<int>(TONE_MAP_TYPE_PRISM)) ? 5u : 4u, "Prism");
-          return true;
-        },
     },
     new renodx::utils::settings::Setting{
         .key = "PrismPrimaries",
@@ -1242,7 +1248,10 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Reset All",
         .section = "Options",
         .group = "button-line-1",
-        .on_change = []() { renodx::utils::settings::ResetSettings(); },
+        .on_change = []() {
+          renodx::utils::settings::ResetSettings();
+          ApplyDerivedSettings();  // ResetSettings writes the values without the change callbacks
+        },
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::BUTTON,

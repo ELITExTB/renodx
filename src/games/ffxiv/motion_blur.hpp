@@ -12,7 +12,13 @@
 
 #pragma once
 
+#include <Windows.h>
+
+#include <cstdint>
+
 #include <include/reshade.hpp>
+
+#include <embed/shaders.h>
 
 #include "../../utils/state.hpp"
 #include "./ao_full.hpp"

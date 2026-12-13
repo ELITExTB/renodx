@@ -481,6 +481,8 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       if (!initialized) {
         menu::Configure(&user_settings::settings);
         menu::draw_info = &info_page::DrawInfo;
+        menu::before_page_draw = &user_settings::HidePrismInSimpleMode;
+        menu::after_page_draw = &user_settings::RestorePrismLabel;
         renodx::mods::shader::force_pipeline_cloning = true;
         renodx::mods::shader::expected_constant_buffer_space = 50;
         renodx::mods::shader::expected_constant_buffer_index = 13;

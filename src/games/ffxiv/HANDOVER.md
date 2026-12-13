@@ -1047,3 +1047,18 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   suggestion; his file is identical to prism.hlsl's PRISM_HIGH_INTEGRATION_*), Prism Default.
   Tom: none is right; BT.2020 comes closest but is still a bit too purple. Waiting for Jon.
 
+## Melchior's review 3 (Dec 13, 2026, after the addon.cpp split; checked by Claude)
+1. Real bug, fixed: the tone mapper's is_visible shrank its labels to 4 in Simple mode, also in
+   the menu's header pass, and they stayed shrunk; Setting::ReadFromConfig limits values to
+   labels.size() - 1, so loading a preset with Prism (hotkey, preset buttons, Remember Last Preset
+   after a switch) gave RenoDRT, saved on the next change. Now menu::before_page_draw /
+   after_page_draw (user_settings::HidePrismInSimpleMode / RestorePrismLabel) shrink them only
+   around the page's settings draw (use_presets is false there, nothing loads).
+2. Fixed: a failed SetupReShadePasses destroyed all passes (sharpening / grain gone, scratch
+   recreated every frame); now DestroyReShadePasses only, effects off for that frame.
+3. Fixed: scene_finish's passes remember their device; DestroyPasses ignores other devices.
+4. Fixed: Reset All calls ApplyDerivedSettings (ResetSettings skips the change callbacks).
+5. Fixed: direct includes (Windows.h, cstdint, embed/shaders.h) in the new headers.
+6. Taken: menu::Configure checks the header pass before the setting's own is_visible.
+7. Not taken: LoadSetting is deprecated but works; left as is.
+

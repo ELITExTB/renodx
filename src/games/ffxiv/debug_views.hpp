@@ -9,6 +9,10 @@
 
 #pragma once
 
+#include <Windows.h>
+
+#include <cstdint>
+
 #include <include/reshade.hpp>
 
 #include "../../utils/state.hpp"

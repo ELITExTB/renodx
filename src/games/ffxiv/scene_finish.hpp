@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <Windows.h>
 #include <d3d11_1.h>
 
 #include <cstdint>
@@ -45,6 +46,7 @@ inline float render_reshade_before_ui = 0.f;  // setting "ReShade Before UI"
 inline bool done_this_frame = false;
 
 struct State {
+  reshade::api::device* device = nullptr;  // the device the passes were set up on
   reshade::api::resource scratch = {0u};  // copy of the game's image, read by the decode / finish pass
   reshade::api::resource_view scratch_srv = {0u};
   reshade::api::resource_view target = {0u};  // the game's image view the passes were set up for
@@ -59,25 +61,33 @@ struct State {
 };
 inline State state;
 
-inline void DestroyPasses(reshade::api::device* device) {
+// ReShade Before UI's part only (the finish pass and the scratch copy stay).
+inline void DestroyReShadePasses(reshade::api::device* device) {
   auto& passes = state;
-  passes.finish.DestroyAll(device);
   passes.decode.DestroyAll(device);
   passes.encode.DestroyAll(device);
-  if (passes.effects_copy.handle == passes.scratch.handle) {
-    passes.effects_copy = {0u};
-    passes.effects_copy_srv = {0u};
+  if (passes.effects_copy.handle != passes.scratch.handle) {
+    if (passes.effects_copy_srv.handle != 0u) device->destroy_resource_view(passes.effects_copy_srv);
+    if (passes.effects_copy.handle != 0u) device->destroy_resource(passes.effects_copy);
   }
-  for (auto view : {passes.scratch_srv, passes.effects_copy_srv, passes.back_buffer_rtv}) {
-    if (view.handle != 0u) {
-      device->destroy_resource_view(view);
-    }
-  }
-  for (auto resource : {passes.scratch, passes.effects_copy}) {
-    if (resource.handle != 0u) {
-      device->destroy_resource(resource);
-    }
-  }
+  if (passes.back_buffer_rtv.handle != 0u) device->destroy_resource_view(passes.back_buffer_rtv);
+  passes.effects_copy = {0u};
+  passes.effects_copy_srv = {0u};
+  passes.back_buffer = {0u};
+  passes.back_buffer_rtv = {0u};
+  passes.decode = {};
+  passes.encode = {};
+}
+
+// Only for the device the passes were set up on (another swap chain or device going away, e.g. an
+// overlay's, leaves them alone).
+inline void DestroyPasses(reshade::api::device* device) {
+  auto& passes = state;
+  if (passes.device != nullptr && device != passes.device) return;
+  DestroyReShadePasses(device);
+  passes.finish.DestroyAll(device);
+  if (passes.scratch_srv.handle != 0u) device->destroy_resource_view(passes.scratch_srv);
+  if (passes.scratch.handle != 0u) device->destroy_resource(passes.scratch);
   passes = {};
 }
 
@@ -195,13 +205,16 @@ inline void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
       DestroyPasses(device);
       return;
     }
+    passes.device = device;
     passes.target = rtv;
     SetupPass(&passes.finish, rtv, passes.scratch_srv, image_format, __scene_finish, image_desc);
   }
-  const bool effects = back_buffer.handle != 0u;
+  // Without ReShade Before UI's passes (back buffer of another size, a mode switch) sharpening and
+  // film grain still run; ReShade then renders at present.
+  bool effects = back_buffer.handle != 0u;
   if (effects && passes.back_buffer_rtv.handle == 0u && !SetupReShadePasses(device, back_buffer, rtv, image_desc)) {
-    DestroyPasses(device);
-    return;
+    DestroyReShadePasses(device);
+    effects = false;
   }
 
   const D3D11StateBackup state_backup(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
