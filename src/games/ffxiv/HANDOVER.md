@@ -986,4 +986,6 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   hand made bilinear (SsrRadiance); replaces the 4 diagonal taps. Mirror rays (pdf -1) read mip 0
   as before. Temporal: with motion < 0.5 px and count >= 7 (rough only, mirrors stop at 4) the
   current frame is limited to the history +- 0.35 compressed (Melchior's prio 5).
-  Step 3 next: t22 / s10 out of composite.hpp, docs.
+- Tested Dec 13 13:33: clearly better, accepted by Tom. Stage 2 done.
+- Step 3 done: composite.hpp binds only t21 (ssr::CompositeView, one view; t22 and the s10
+  sampler of the old pyramid are gone), SSR_MIPS removed, README SSR section updated.

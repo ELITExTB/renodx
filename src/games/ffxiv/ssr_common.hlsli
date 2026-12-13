@@ -5,8 +5,6 @@
 // with its constant buffers at b0/b1 (camera helpers of the GI, gi_common.hlsli).
 #include "./gi_common.hlsli"
 
-static const uint SSR_MIPS = 6u;  // ao_full::kPyramidMips
-
 // View depth (clip w) of a view space position.
 float SsrDepth(float3 view_position) {
   return dot(gi_camera[GI_PROJECTION + 3u], float4(view_position, 1.f));

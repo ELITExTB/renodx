@@ -170,9 +170,10 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 
 Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars, neon signs)
 instead of the game's baked environment map, which stays wherever a ray finds nothing (off screen,
-behind objects, the sky). One ray per pixel in the mirror direction, blurred by the surface's
-roughness; it reuses the previous frame's image. Rays jump over empty screen areas through a
-depth pyramid (Hi-Z), so long reflections across big floors stay cheap. It replaces the game's own Real-time Reflections on
+behind objects, the sky). One ray per 2x2 pixels, spread by the surface's roughness (a rough
+floor reflects blurry, a polished one sharp), combined with its neighbors, averaged over frames and
+blurred by roughness; it reuses the previous frame's image. Rays jump over empty screen areas
+through a depth pyramid (Hi-Z), so long reflections across big floors stay cheap. It replaces the game's own Real-time Reflections on
 the world (both together would reflect twice). The world's surfaces only: characters, water and
 glass keep their own reflections. Off by default.
 
@@ -182,7 +183,7 @@ glass keep their own reflections. Off by default.
 | Strength | 100 | How much of the environment map reflection is replaced at a hit. |
 | Quality | Medium | Search limit per ray: Low 48, Medium 96, High 160. Rays skip empty screen areas in big jumps (Hi-Z), so most end long before the limit; higher mostly helps far hits in busy scenes. |
 | Max Roughness | 65 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
-| Debug View | Off | Shows only the screen space reflection on the world (black = no hit). |
+| Debug View | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
 
 ### Characters
 

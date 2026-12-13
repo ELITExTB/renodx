@@ -637,7 +637,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     const D3D11StateBackup state_backup(context);
     gi::OnBackgroundCompositeDraw(cmd_list);
   }
-  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list));
+  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeView(cmd_list));
   return true;
 }
 

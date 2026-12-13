@@ -301,21 +301,20 @@ inline bool Ran() {
   return Enabled() && state.ran_this_frame;
 }
 
-// The blurred reflection for the composite being drawn (null without a trace of its size); the
-// second slot (t22) stays unbound.
-inline std::array<ID3D11ShaderResourceView*, 2> CompositeViews(reshade::api::command_list* cmd_list) {
-  if (!Ran() || cmd_list->get_device() != state.device) return {};
+// The blurred reflection for the composite being drawn (null without a trace of its size).
+inline ID3D11ShaderResourceView* CompositeView(reshade::api::command_list* cmd_list) {
+  if (!Ran() || cmd_list->get_device() != state.device) return nullptr;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   ComPtr<ID3D11ShaderResourceView> view;
   context->PSGetShaderResources(10u, 1u, &view);
   ComPtr<ID3D11Resource> resource;
   if (view != nullptr) view->GetResource(&resource);
   ComPtr<ID3D11Texture2D> texture;
-  if (resource == nullptr || FAILED(resource.As(&texture))) return {};
+  if (resource == nullptr || FAILED(resource.As(&texture))) return nullptr;
   D3D11_TEXTURE2D_DESC desc;
   texture->GetDesc(&desc);
-  if (desc.Width != state.width || desc.Height != state.height) return {};
-  return {reinterpret_cast<ID3D11ShaderResourceView*>(state.blurred.srv.handle), nullptr};
+  if (desc.Width != state.width || desc.Height != state.height) return nullptr;
+  return reinterpret_cast<ID3D11ShaderResourceView*>(state.blurred.srv.handle);
 }
 
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
