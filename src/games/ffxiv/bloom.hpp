@@ -13,12 +13,13 @@
  * blur it works on the encoded (sqrt) values: blurred in linear light thin lights came out several
  * times brighter, by a factor that depends on the scene. The merge samples the result at t20.
  *
- * Glare mode (concept by Melchior, Dec 2026) works in linear light on purpose: bright lights
- * should outshine the rest and throw stars. The first level decodes the bright pass (sqrt) to
- * linear, the levels are blended with fixed per level weights (a narrow core and a long veil, the
- * radius moving between them), star streaks (3 axes, 6 rays) are drawn on the first level from
- * what is above a high threshold, and the last pass adds them and encodes back to sqrt for the
- * game's merge. Per pass parameters go through the shader data's custom_pass_0..3.
+ * Glare mode (concept by Melchior, Dec 2026): the same pyramid, its levels blended with fixed per
+ * level weights (a narrow core and a long veil, the radius moving between them), plus star streaks
+ * (3 axes, 6 rays) in linear light at the bright pass resolution from what is above a high
+ * threshold; the last pass adds them in linear light and encodes back to sqrt for the game's merge.
+ * The glow stays in the sqrt encoding: in linear light (the first version) large bright areas such
+ * as neon walls washed over the whole screen. Per pass parameters go through the shader data's
+ * custom_pass_0..3.
  */
 
 #pragma once
@@ -43,7 +44,6 @@ struct State {
   reshade::api::pipeline upsample = {0u};
   reshade::api::pipeline upsample_final = {0u};
   // Glare mode.
-  reshade::api::pipeline downsample_linear = {0u};
   reshade::api::pipeline upsample_glare = {0u};
   reshade::api::pipeline glare_combine = {0u};
   reshade::api::pipeline streak = {0u};
@@ -60,7 +60,7 @@ struct State {
   ao_full::Pyramid down;
   ao_full::Pyramid up;
   ao_full::Texture result;
-  // Glare mode, at the first level's size: the streaks of both directions (ping-pong between the
+  // Glare mode, at the bright pass resolution: the streaks of both directions (ping-pong between the
   // stages of an axis) and the sum of the axes (ping-pong between the axes).
   std::array<ao_full::Texture, 2> streak_positive;
   std::array<ao_full::Texture, 2> streak_negative;
@@ -106,7 +106,6 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.downsample = ao_full::CreateComputePipeline(device, __bloom_downsample);
   state.upsample = ao_full::CreateComputePipeline(device, __bloom_upsample);
   state.upsample_final = ao_full::CreateComputePipeline(device, __bloom_upsample_final);
-  state.downsample_linear = ao_full::CreateComputePipeline(device, __bloom_downsample_linear);
   state.upsample_glare = ao_full::CreateComputePipeline(device, __bloom_upsample_glare);
   state.glare_combine = ao_full::CreateComputePipeline(device, __bloom_glare_combine);
   state.streak = ao_full::CreateComputePipeline(device, __bloom_streak);
@@ -117,8 +116,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   if (device != state.device) return;
   DestroyTextures(device);
   ForgetSource(device);
-  for (auto* pipeline : {&state.downsample, &state.upsample, &state.upsample_final, &state.downsample_linear,
-                         &state.upsample_glare, &state.glare_combine, &state.streak}) {
+  for (auto* pipeline : {&state.downsample, &state.upsample, &state.upsample_final, &state.upsample_glare, &state.glare_combine, &state.streak}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
   }
   if (state.linear_clamp.handle != 0u) device->destroy_sampler(state.linear_clamp);
@@ -135,8 +133,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
     return;
   }
   const bool glare = injection->custom_bloom_mode == 2.f;
-  if (glare && (state.downsample_linear.handle == 0u || state.upsample_glare.handle == 0u
-                || state.glare_combine.handle == 0u || state.streak.handle == 0u)) {
+  if (glare && (state.upsample_glare.handle == 0u || state.glare_combine.handle == 0u || state.streak.handle == 0u)) {
     return;
   }
 
@@ -176,7 +173,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
     const auto format = reshade::api::format::r16g16b16a16_float;
     for (auto* textures : {&state.streak_positive, &state.streak_negative, &state.streak_sum}) {
       for (auto& texture : *textures) {
-        if (!ao_full::CreateTexture(device, level_width, level_height, format, texture)) {
+        if (!ao_full::CreateTexture(device, width, height, format, texture)) {
           DestroyStreakTextures(device);
           return;
         }
@@ -198,8 +195,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
     // UAV first: D3D11 drops an SRV bind of a subresource still bound as UAV.
     ao_full::PushUavs(cmd_list, 0, {state.down.mip_uav[level]});
     ao_full::PushSrvs(cmd_list, 20, {(level == 0u ? state.source_srv : state.down.mip_srv[level - 1u])});
-    ao_full::Dispatch(cmd_list, (glare && level == 0u ? state.downsample_linear : state.downsample),
-                      level_size(level_width, level), level_size(level_height, level));
+    ao_full::Dispatch(cmd_list, state.downsample, level_size(level_width, level), level_size(level_height, level));
   }
 
   for (uint32_t level = ao_full::kPyramidMips - 1u; level-- > 0u;) {
@@ -212,7 +208,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   }
 
   if (glare) {
-    // Star streaks on the first level: 3 axes (6 rays), tilted off the horizontal (looks less
+    // Star streaks at the bright pass resolution: 3 axes (6 rays), tilted off the horizontal (looks less
     // like a crosshair), each in 3 stages (tap distance 1, 4, 16).
     static constexpr std::array<float, 3> kAxisDegrees = {15.f, 75.f, 135.f};
     static constexpr std::array<float, 3> kTapDistances = {1.f, 4.f, 16.f};
@@ -227,7 +223,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
         // UAVs first: D3D11 drops an SRV bind of a resource still bound as UAV.
         if (stage == 0u) {
           ao_full::PushUavs(cmd_list, 0, {state.streak_positive[0].uav, state.streak_negative[0].uav});
-          ao_full::PushSrvs(cmd_list, 20, {state.down.mip_srv[0], state.down.mip_srv[0], {0u}});
+          ao_full::PushSrvs(cmd_list, 20, {state.source_srv, state.source_srv, {0u}});
         } else if (stage == 1u) {
           ao_full::PushUavs(cmd_list, 0, {state.streak_positive[1].uav, state.streak_negative[1].uav});
           ao_full::PushSrvs(cmd_list, 20, {state.streak_positive[0].srv, state.streak_negative[0].srv, {0u}});
@@ -236,7 +232,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
           ao_full::PushSrvs(cmd_list, 20, {state.streak_positive[1].srv, state.streak_negative[1].srv,
                                            (axis == 0u ? reshade::api::resource_view{0u} : state.streak_sum[sum].srv)});
         }
-        ao_full::Dispatch(cmd_list, state.streak, level_width, level_height);
+        ao_full::Dispatch(cmd_list, state.streak, width, height);
       }
       sum ^= 1u;
     }

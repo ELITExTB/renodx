@@ -29,12 +29,13 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // themselves and read as no glow at all (at 40 % it took most of the visible bloom).
   float4 result = max(tent, 0.f);
 #ifdef BLOOM_GLARE
-  // Glare: the streaks (t21, the first level's size) added, then back to the game's sqrt encoding.
-  // Each axis sums both directions halved, its geometric series is about 1 / (1 - attenuation):
-  // scaled by (1 - attenuation) / 3 axes, longer streaks spread their energy instead of adding it.
-  const float3 streaks = max(t_detail.SampleLevel(s_linear_clamp, uv, 0).rgb, 0.f);
-  const float streak_scale = (1.f - GlareAttenuation()) * (1.f / 3.f) * 1.5f * CUSTOM_BLOOM_GLARE;
-  result.rgb = sqrt(result.rgb + streaks * streak_scale);
+  // Glare: the streaks (t21, linear) added in linear light: the glow decoded, the streaks added,
+  // encoded again (the game's composite decodes the bloom). Each axis sums both directions halved,
+  // its geometric series is about 1 / (1 - attenuation): scaled by (1 - attenuation), longer
+  // streaks spread their energy instead of adding it.
+  const float3 streaks = max(t_detail.Load(int3(vThreadID.xy, 0)).rgb, 0.f);
+  const float streak_scale = (1.f - GlareAttenuation()) * 4.f * CUSTOM_BLOOM_GLARE;
+  result.rgb = sqrt(result.rgb * result.rgb + streaks * streak_scale);
 #endif
 #else
   // Lerp keeps the result a normalized blend of all levels; each level gets (1 - scatter) and
@@ -47,9 +48,10 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // veil falling off like a lens / eye's veiling glare (Spencer et al. 1995), the radius moving
   // weight from the narrow to the wide set. As a blend per level (CUSTOM_PASS_0 = the level being
   // written): scatter = weight of the coarser levels / weight of this and the coarser ones, so
-  // level i ends up with exactly its weight (sum 1).
-  static const float kNarrow[6] = {0.42f, 0.25f, 0.14f, 0.09f, 0.06f, 0.04f};
-  static const float kWide[6] = {0.22f, 0.20f, 0.18f, 0.16f, 0.13f, 0.11f};
+  // level i ends up with exactly its weight (sum 1). The three coarsest levels get 12 % (radius 0),
+  // 20 % (100) or 28 % (200); Melchior's 19-40 % (in linear light) washed over the whole screen.
+  static const float kNarrow[6] = {0.55f, 0.22f, 0.11f, 0.06f, 0.04f, 0.02f};
+  static const float kWide[6] = {0.35f, 0.22f, 0.15f, 0.12f, 0.09f, 0.07f};
   const float spread = saturate(CUSTOM_BLOOM_RADIUS * 0.5f);
   const uint level = uint(CUSTOM_PASS_0);
   float coarser = 0.f;

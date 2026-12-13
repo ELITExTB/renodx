@@ -660,8 +660,8 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Bloom",
         .tooltip = "Vanilla: the game's two blur levels.\n"
                    "Pyramid: six levels, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
-                   "Glare: in linear light like a lens or the eye: a tight core and a long faint veil,\n"
-                   "very bright lights outshine the rest and throw six rayed stars (Bloom Glare).\n"
+                   "Glare: like a lens or the eye: a tight core and a long faint veil, and very bright\n"
+                   "lights throw six rayed stars (Bloom Glare).\n"
                    "All use the game's threshold and the settings below.",
         .labels = {"Vanilla", "Pyramid", "Glare"},
     },

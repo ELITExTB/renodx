@@ -1078,4 +1078,11 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   linear blur, ~sqrt(N) for a light spread over N texels). Strength to be tuned in game.
 - Way A (FFT convolution) later as a fourth mode; its kernel reach is limited by the padding
   (~120 of 768 texels), so the wide veil should come from this linear pyramid.
+- First test (Tom, Dec 13 21:20, Solution Nine and Gridania): far too bright, the glow washed over
+  the whole screen (neon walls), Bloom Glare showed no rays (only a faint round halo; streaks on
+  430x180 were wide and weak, scale (1 - a) / 3 * 1.5). Changed: the glow stays in the sqrt
+  encoding (no linear decode of the pyramid, downsample_linear removed), level weights narrowed
+  (three coarsest 12 / 20 / 28 % at radius 0 / 100 / 200 instead of 19-40 %), streaks at the
+  bright pass resolution (860x360) from the bright pass decoded in stage 0, attenuation 0.93-0.965,
+  combine sqrt(glow^2 + streaks * (1 - a) * 4 * Bloom Glare).
 
