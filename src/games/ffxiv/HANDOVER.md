@@ -847,6 +847,16 @@ Open, not changed:
   its compute state the same way (ComputeBackup everywhere instead of ao_full's SaveUavs and the
   like). No visible change; easier to keep working on. From Melchior's rating after 1.12.0
   (maintainability 7.5 / 10).
+  Split done (Dec 13, 4 commits, each built and tested by Tom): addon.cpp 2665 -> 621 lines, keeps
+  the composition (shader table, hooks across modules, device / swap chain / present, DllMain).
+  New modules: scene_finish.hpp (sharpening, film grain, ReShade Before UI), d3d11_state_backup.hpp,
+  shader_injection.hpp (the shader data instance), user_settings.hpp (setting list, values, AO
+  per mode values, ApplyDerivedSettings, preset Off), presets.hpp (preset switching, Remember Last
+  Preset, hotkeys), info_page.hpp, debug_views.hpp (AO / GI debug views), light_prepass.hpp
+  (G-buffer capture, point light hooks); motion_blur.hpp took the motion blur inputs. Modules get
+  the shader data through Use() and register their own destroy / present handlers. Still open:
+  ComputeBackup everywhere (ao_full's SaveUavs / RestoreUavs in motion_blur, ao_full, sky
+  occlusion, bloom ...).
 
 ## Hue Shift and PsychoV (Dec 2026)
 
@@ -1025,4 +1035,9 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 - Known issue in the notes: Tjoma's motion blur at the right side / thin line bottom left (goes away
   with Motion Blur off); not reproduced by Tom yet. Suspect: viewport / DLSS render region clamp
   in the motion blur sampling.
+
+## Prism primaries test (Dec 13, 2026)
+- Setting Prism Primaries (Prism only): BT.2020 (neutral, default), High Integration (Jon's
+  suggestion; his file is identical to prism.hlsl's PRISM_HIGH_INTEGRATION_*), Prism Default.
+  Tom: none is right; BT.2020 comes closest but is still a bit too purple. Waiting for Jon.
 
