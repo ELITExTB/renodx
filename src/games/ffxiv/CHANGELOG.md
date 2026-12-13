@@ -5,6 +5,14 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Changed
+- **Screen Space Reflections, stage 2 (part 1)**: rays now follow the surface's roughness (GGX,
+  sampled at half resolution, a different pixel of each 2x2 block every frame) and are resolved at
+  full resolution from their neighbors (only the same plane, similar normal and roughness; single
+  bright hits damped). Replaces the blurred mip pyramid and the grazing stretch, which smeared
+  bright edges into vertical lines on stair fronts. Rough surfaces are noisier until the temporal
+  part follows. Debug View gets **Raw Trace** (the rays before the resolve).
+
 ### Added
 - **Water Reflections** (Screen Space Reflections section, on by default): the game's own water
   reflections, improved. Its trace now takes twice the steps, keeps far hits at full confidence and

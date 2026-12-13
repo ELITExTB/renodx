@@ -916,3 +916,24 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   stretch is skipped in that mode. Purpose: see whether whole areas turn red while the camera
   moves (previous matrices out of step with the scene copy) or only object edges (disocclusion).
 - Not yet: the GI reads last frame's color the same way (gi_prepass), noise hides it there.
+
+## SSR stage 2 (Dec 13, 2026): concept by Melchior, reviewed by Claude
+- Concept (Melchior): half res GGX VNDF rays (2x2 pixel rotating per frame) -> full res spatial
+  resolve (3x3 half res, BRDF / pdf, bilateral plane / normal / roughness, compressed average) ->
+  temporal (ping-pong history, surface + virtual image reprojection, previous_positions check,
+  variance clamp in compressed space, sample count) -> remove pyramid, blur level, stretch.
+- Review changes: his SsrHalfOffset bit formula gave (0,0) (1,1) (1,1) (0,1), (1,0) never: a lookup
+  table (SSR_HALF_OFFSETS). traced_surface keeps normal + roughness, the resolve loads the
+  neighbor's exact view position at its traced pixel instead of a reconstructed depth. Near mirrors
+  (< 0.08) use the same 3x3 with a distance weight exp2(-d^2) to the traced pixel instead of a
+  separate 2x2 window. The Reprojection debug view moved into the resolve (full res). Virtual image
+  point for the temporal: position * (1 + hit distance / |position|) (his correction of the
+  handover's "position + dir * distance", which is the hit itself) - confirmed.
+- Step 1 done (untested): ssr_trace half res (SsrLoadSurface, SsrSampleVndf, outputs color / ray /
+  surface), ssr_resolve.cs_5_0.hlsl (t0 view positions, t1-t3 traced, t4 previous positions, t5-t7
+  G-buffers 0/1/4; u0 resolved), ssr_sample.hlsli one Load at t21; pyramid, blur level,
+  ssr_downsample and the 5 tap stretch removed already (composite.hpp still binds t22 null and the
+  s10 sampler: step 3). Debug View: Off / Reflection / Reprojection / Raw Trace.
+- Step 2 next: hit distance output from the resolve, ssr_temporal (history[2] r16g16b16a16_float,
+  optional sample count r8), sampler at CS s0 (ComputeBackup does not save CS samplers yet),
+  Debug "Resolved" and "Temporal Weight". Step 3: t22 / s10 out of composite.hpp, docs.

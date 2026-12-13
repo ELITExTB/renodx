@@ -1,17 +1,18 @@
-// Screen space reflections, trace (full res). Per pixel one ray in the mirror direction across the
-// screen (perspective correct between its projected ends), traversed through the Hi-Z pyramid
-// (ssr_hiz_*, ideas from AMD FidelityFX SSSR): cells entirely in front of their closest surface
-// or entirely behind their farthest surface's thickness are skipped whole, at the pixel level the
-// ray is tested exactly against the game's view positions. A hit takes the previous frame's scene
-// color at the hit surface (reprojected, scene_color.hpp), only if last frame saw the same surface
-// there (last frame's view positions, ssr.hpp; else the reprojection reads what was next to or
-// behind it: in motion, a thin dark branch took the bright wall behind it). Output:
-//   traced (mip 0 of the pyramid): rgb = color * confidence, a = confidence (premultiplied, so the
-//     downsampled mips average the hits and their coverage),
-//   blur: the pyramid level the composite reads here: the footprint of the roughness' reflection
-//     lobe at the hit, seen from the camera (virtual image distance); without a hit a small level
-//     by roughness, so isolated misses on rough surfaces read their neighbors' hits.
-// Rougher surfaces than CUSTOM_SSR_MAX_ROUGHNESS and sky write 0: the cubemap stays.
+// Screen space reflections, trace (half res, stage 2b). Each half res texel traces one of its 2x2
+// full res pixels (a different one each frame, SsrTracedPixel): one ray, the mirror direction on
+// surfaces smoother than SSR_MIRROR_ROUGHNESS, else sampled from GGX's visible normals (VNDF), across
+// the screen (perspective correct between its projected ends), traversed through the Hi-Z pyramid
+// (ssr_hiz_*, ideas from AMD FidelityFX SSSR): cells entirely in front of their closest surface or
+// entirely behind their farthest surface's thickness are skipped whole, at the pixel level the ray
+// is tested exactly against the game's view positions. A hit takes the previous frame's scene color
+// at the hit surface (reprojected, scene_color.hpp), only if last frame saw the same surface there
+// (last frame's view positions, ssr.hpp; else the reprojection reads what was next to or behind it:
+// in motion, a thin dark branch took the bright wall behind it). Outputs (half res), read by
+// ssr_resolve:
+//   traced_color:   rgb = color * confidence, a = confidence,
+//   traced_ray:     xy = direction (octahedral, view space), z = hit distance (0 miss, -1 no ray),
+//                   w = the direction's pdf (-1 mirror ray),
+//   traced_surface: xy = reflection normal (octahedral), z = roughness, w = 1 (0: no reflection).
 // Depth comparisons in clip w (view depth): linear in 1/w across the screen, no square roots.
 #include "./ssr_common.hlsli"
 
@@ -22,8 +23,9 @@ Texture2D<float4> radiance : register(t3);       // previous frame's scene color
 Texture2D<float4> gbuffer4 : register(t4);       // the game's G-buffer 4: reflection normal (see main)
 Texture2D<float2> hiz : register(t5);            // Hi-Z levels 1.. (ssr_common.hlsli)
 Texture2D<float4> previous_position : register(t6);  // last frame's view positions (ssr.hpp), unbound without
-RWTexture2D<float4> traced : register(u0);
-RWTexture2D<float> blur : register(u1);
+RWTexture2D<float4> traced_color : register(u0);
+RWTexture2D<float4> traced_ray : register(u1);
+RWTexture2D<float4> traced_surface : register(u2);
 
 static const float SSR_MAX_LENGTH = 200.f;   // meters along the ray
 // Surface thickness behind the depth seen in a pixel, growing with the distance the ray travelled
@@ -36,53 +38,45 @@ float2 SsrThickness(float scene_depth, float start_depth) {
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
-  uint2 size;
-  traced.GetDimensions(size.x, size.y);
-  if (any(id.xy >= size)) return;
-  traced[id.xy] = 0.f;
-  blur[id.xy] = 0.f;
+  uint2 half_size;
+  traced_color.GetDimensions(half_size.x, half_size.y);
+  if (any(id.xy >= half_size)) return;
+  traced_color[id.xy] = 0.f;
+  traced_ray[id.xy] = float4(0.f, 0.f, -1.f, 0.f);
+  traced_surface[id.xy] = 0.f;
 
-  const float3 position = view_position.Load(int3(id.xy, 0)).xyz;
-  if (!GiIsSurface(position)) return;
+  uint2 size;
+  view_position.GetDimensions(size.x, size.y);
+  const uint2 traced_pixel = SsrTracedPixel(id.xy, size);
   uint2 previous_size;
   previous_position.GetDimensions(previous_size.x, previous_size.y);
   const bool has_previous = all(previous_size == size);
-
-  // Debug View "Reprojection": the check for the surface itself, every pixel. Green: last frame saw
-  // the same surface there, red: another one (disocclusion, or wrong previous matrices if whole
-  // areas turn red while the camera moves), blue: no last frame.
-  if (CUSTOM_SSR_DEBUG >= 2.f) {
-    float3 check = float3(0.f, 0.f, 0.3f);
-    const float3 expected = GiViewToPrevView(position);
-    const float4 clip = GiTransform(GI_PROJECTION_PREV, expected);
-    if (has_previous && clip.w > 0.f) {
-      const float2 pixel = GiClipToPixel(clip);
-      check = (all(pixel >= 0.f) && all(pixel < float2(size)))
-                  ? lerp(float3(0.f, 0.3f, 0.f), float3(1.f, 0.f, 0.f),
-                         saturate(SsrReprojectionError(previous_position.Load(int3(int2(pixel), 0)).xyz, expected) - 0.5f))
-                  : float3(0.3f, 0.3f, 0.f);  // off screen last frame
-    }
-    traced[id.xy] = float4(check, 1.f);
-    return;
-  }
-  const float4 material = gbuffer1.Load(int3(id.xy, 0));
-  const float roughness = SsrRoughness(material);
-  if (roughness >= CUSTOM_SSR_MAX_ROUGHNESS) return;
-  // The game's own SSR (0x9BDF8B36) reflects with G-buffer 4's normal where G-buffer 4 holds no
-  // emissive (.w <= 0) and G-buffer 1 no specular color (.x < 1): there it is a second, smoother
-  // normal (the composite lights with G-buffer 0's, wood grain and all).
-  const float4 gbuffer4_value = gbuffer4.Load(int3(id.xy, 0));
-  const bool reflection_normal = gbuffer4_value.w <= 0.f && material.x < 1.f
-                                 && dot(gbuffer4_value.xyz, gbuffer4_value.xyz) > 0.01f  // not cleared
-                                 && any(abs(gbuffer4_value.xyz - 0.5f) > 0.01f);         // not a zero normal
-  const float3 normal = GiViewNormal(reflection_normal ? gbuffer4_value : gbuffer.Load(int3(id.xy, 0)));
+  SsrSurface surface;
+  if (!SsrLoadSurface(view_position, gbuffer, gbuffer1, gbuffer4, int2(traced_pixel), surface)) return;
+  traced_surface[id.xy] = float4(SsrOctEncode(surface.normal), surface.roughness, 1.f);
+  const float3 position = surface.position;
+  const float3 normal = surface.normal;
+  const float roughness = surface.roughness;
   const float3 view = normalize(-position);
-  const float n_dot_v = dot(normal, view);
-  if (n_dot_v <= 0.f) return;
-  const float3 direction = reflect(-view, normal);
-  // Without a hit: a small blur by roughness bridges isolated misses on rough surfaces (mirrors
-  // stay at 0, misses don't smear across their edges).
-  blur[id.xy] = min(roughness * roughness * 12.f, 2.f);
+
+  // Direction: the mirror ray on near mirrors, else GGX VNDF (grazing tail trimmed, u2 * 0.85: there
+  // 1 / pdf explodes). Noise: interleaved gradient noise for the angle, R2 for the radius, both
+  // moving per frame (the resolve and later the temporal pass average them).
+  float pdf = -1.f;
+  float3 direction = reflect(-view, normal);
+  if (roughness >= SSR_MIRROR_ROUGHNESS) {
+    const float2 p = float2(traced_pixel);
+    const float u1 = frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))) + 5.588238f * CUSTOM_FRAME_INDEX);
+    const float u2 = frac(0.5f + dot(p, float2(0.7548776662f, 0.5698402910f)) + 0.3247179572f * CUSTOM_FRAME_INDEX);
+    const float alpha = roughness * roughness;
+    direction = SsrSampleVndf(view, normal, alpha, u1, u2 * 0.85f, pdf);
+    // Below the surface (reflection or geometric normal): once more, closer to the normal.
+    if (dot(direction, normal) <= 1e-3f || dot(direction, surface.geometric) <= -0.05f) {
+      direction = SsrSampleVndf(view, normal, alpha, frac(u1 + 0.5f), u2 * 0.85f * 0.25f, pdf);
+      if (dot(direction, normal) <= 1e-3f || dot(direction, surface.geometric) <= -0.05f) return;  // no ray
+    }
+  }
+  traced_ray[id.xy] = float4(SsrOctEncode(direction), 0.f, pdf);  // a miss until hit
 
   // Start slightly off the surface (grazing self hits), end in front of the camera (clip w > 0);
   // both ends projected to pixels.
@@ -245,15 +239,6 @@ void main(uint3 id : SV_DispatchThreadID) {
   confidence *= saturate(min(edge.x, edge.y) / 0.05f);
   confidence *= saturate((SSR_MAX_LENGTH - ray_distance) / (SSR_MAX_LENGTH * 0.15f));
   confidence *= saturate((CUSTOM_SSR_MAX_ROUGHNESS - roughness) / max(CUSTOM_SSR_MAX_ROUGHNESS * 0.25f, 1e-3f));
-  traced[id.xy] = float4(color * confidence, confidence);
-
-  // Blur: the reflection lobe (GGX alpha = roughness^2), narrower at grazing angles (an isotropic
-  // pyramid can't stretch it vertically, so it errs on sharp), seen from the camera at the virtual
-  // image's distance (camera to surface plus surface to hit): a mirror stays sharp, contact
-  // reflections sharpen towards the contact.
-  const float cone = 0.15f * roughness * roughness * lerp(0.25f, 1.f, saturate(n_dot_v));
-  // Pixels per unit of view y / distance: projection scale over the viewport's clip per pixel.
-  const float focal_pixels = abs(gi_camera[GI_PROJECTION + 1u].y / gi_common[1].y);
-  const float footprint = ray_distance / max(length(position) + ray_distance, 0.1f) * cone * focal_pixels;
-  blur[id.xy] = clamp(log2(1.f + footprint), 0.f, float(SSR_MIPS - 1u));
+  traced_color[id.xy] = float4(color * confidence, confidence);
+  traced_ray[id.xy] = float4(SsrOctEncode(direction), max(ray_distance, 1e-3f), pdf);
 }
