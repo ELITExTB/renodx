@@ -12,14 +12,17 @@
 Texture2D<float4> t_accum : register(t22);
 RWTexture2D<float4> u_negative : register(u1);
 
-// Only really bright sources get streaks (lamps, the sun, spell cores, neon), not bright clouds or
-// white clothing (linear light, above the bright pass threshold).
-static const float kStreakThreshold = 1.5f;
+// Mostly the brightest sources get streaks (lamps, the sun, spell cores, neon): linear light
+// weighted by light / (light + kStreakKnee), a soft threshold. The bright pass values are small
+// (its scene is scaled by the game's bloom alpha): a hard threshold of 1.5 left no streaks at all.
+static const float kStreakKnee = 0.5f;
 
 float3 Tap(Texture2D<float4> source, float2 uv, bool first) {
   if (any(uv < 0.f) || any(uv > 1.f)) return 0.f;  // no smearing of the border texels
   const float3 color = source.SampleLevel(s_linear_clamp, uv, 0).rgb;
-  return first ? max(color * color - kStreakThreshold, 0.f) : color;
+  if (!first) return color;
+  const float3 light = color * color;
+  return light * light / (light + kStreakKnee);
 }
 
 [numthreads(8, 8, 1)]

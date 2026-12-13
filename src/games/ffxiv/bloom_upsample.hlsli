@@ -48,10 +48,11 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // veil falling off like a lens / eye's veiling glare (Spencer et al. 1995), the radius moving
   // weight from the narrow to the wide set. As a blend per level (CUSTOM_PASS_0 = the level being
   // written): scatter = weight of the coarser levels / weight of this and the coarser ones, so
-  // level i ends up with exactly its weight (sum 1). The three coarsest levels get 12 % (radius 0),
-  // 20 % (100) or 28 % (200); Melchior's 19-40 % (in linear light) washed over the whole screen.
-  static const float kNarrow[6] = {0.55f, 0.22f, 0.11f, 0.06f, 0.04f, 0.02f};
-  static const float kWide[6] = {0.35f, 0.22f, 0.15f, 0.12f, 0.09f, 0.07f};
+  // level i ends up with exactly its weight (sum 1). The three coarsest levels get 7 % (radius 0),
+  // 21 % (100) or 35 % (200), about Pyramid's 6 / 17 / 34 % with a stronger core. Melchior's
+  // 19-40 % (in linear light) washed over the whole screen, 12-28 % made the radius too weak.
+  static const float kNarrow[6] = {0.62f, 0.22f, 0.09f, 0.04f, 0.02f, 0.01f};
+  static const float kWide[6] = {0.30f, 0.20f, 0.15f, 0.13f, 0.11f, 0.11f};
   const float spread = saturate(CUSTOM_BLOOM_RADIUS * 0.5f);
   const uint level = uint(CUSTOM_PASS_0);
   float coarser = 0.f;

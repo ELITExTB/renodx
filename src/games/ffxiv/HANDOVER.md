@@ -1085,4 +1085,8 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   (three coarsest 12 / 20 / 28 % at radius 0 / 100 / 200 instead of 19-40 %), streaks at the
   bright pass resolution (860x360) from the bright pass decoded in stage 0, attenuation 0.93-0.965,
   combine sqrt(glow^2 + streaks * (1 - a) * 4 * Bloom Glare).
+- Second test (21:35): Glare 0 vs 100 identical (mean difference 0.006), Glare = Pyramid at the
+  defaults, radius weak. The bright pass values are small (sqrt(scene) * scene.a * masks): the
+  hard streak threshold 1.5 (linear) removed everything. Now a soft one: light^2 / (light + 0.5).
+  Weights: coarsest three 7 / 21 / 35 % (radius 0 / 100 / 200), about Pyramid's 6 / 17 / 34 %.
 
