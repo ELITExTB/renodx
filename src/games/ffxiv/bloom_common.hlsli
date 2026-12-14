@@ -10,7 +10,7 @@ Texture2D<float4> t_detail : register(t21);  // upsample only: the level being w
 RWTexture2D<float4> u_output : register(u0);
 
 // Glare: per texel attenuation of the streaks (their length, at the bright pass resolution: 1 / e
-// after 14 to 28 texels), by the radius setting.
+// after 10 to 18 texels, 0.93-0.965 read as too long), by the radius setting.
 float GlareAttenuation() {
-  return lerp(0.93f, 0.965f, saturate(CUSTOM_BLOOM_RADIUS * 0.5f));
+  return lerp(0.90f, 0.945f, saturate(CUSTOM_BLOOM_RADIUS * 0.5f));
 }
