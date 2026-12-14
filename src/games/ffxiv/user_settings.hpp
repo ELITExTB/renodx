@@ -118,7 +118,43 @@ inline void RestorePrismLabel() {
   tone_map_setting->labels.resize(5u, "Prism");
 }
 
+// Bloom: each type keeps its own values (like the AO modes), so the types can be compared as each
+// is set up. Vanilla keeps the keys from when the sliders were shared (users' values stay with it),
+// Pyramid's keys end in "Pyramid", Glare's in "Glare". ApplyDerivedSettings copies the active type's
+// values into the shader data.
+inline constexpr float kBloomVanilla = 0.f;
+inline constexpr float kBloomPyramid = 1.f;
+inline constexpr float kBloomGlare = 2.f;
+
+struct BloomModeValues {
+  float bloom = 1.f;
+  float saturation = 1.f;
+  float threshold = 0.f;
+  float knee = 0.f;
+  float radius = 1.f;
+  float glare = 0.5f;
+  float glare_length = 1.f;
+};
+inline BloomModeValues bloom_vanilla_values;
+inline BloomModeValues bloom_pyramid_values;
+inline BloomModeValues bloom_glare_values;
+
+inline BloomModeValues& BloomValues(float mode) {
+  if (mode == kBloomPyramid) return bloom_pyramid_values;
+  if (mode == kBloomGlare) return bloom_glare_values;
+  return bloom_vanilla_values;
+}
+
 inline void ApplyDerivedSettings() {
+  const auto& bloom = BloomValues(shader_injection.custom_bloom_mode);
+  shader_injection.custom_bloom = bloom.bloom;
+  shader_injection.custom_bloom_saturation = bloom.saturation;
+  shader_injection.custom_bloom_threshold = bloom.threshold;
+  shader_injection.custom_bloom_knee = bloom.knee;
+  shader_injection.custom_bloom_radius = bloom.radius;
+  shader_injection.custom_bloom_glare = bloom.glare;
+  shader_injection.custom_bloom_glare_length = bloom.glare_length;
+
   const auto& values = AoValues(shader_injection.custom_ao_mode);
   shader_injection.custom_ao_quality = values.quality;
   shader_injection.custom_ao_strength = values.strength;
@@ -147,6 +183,91 @@ inline renodx::utils::settings::Setting* AoModeSetting(float mode, renodx::utils
   };
   setting.on_change_value = [](float, float) { ApplyDerivedSettings(); };
   return new renodx::utils::settings::Setting(std::move(setting));
+}
+
+inline renodx::utils::settings::Setting* BloomModeSetting(float mode, renodx::utils::settings::Setting setting) {
+  if (mode == kBloomPyramid) {
+    setting.key += "Pyramid";
+  } else if (mode == kBloomGlare && setting.key != "FxBloomGlareStrength" && setting.key != "FxBloomGlareLength") {
+    setting.key += "Glare";
+  }
+  setting.is_visible = [mode, visible = setting.is_visible]() {
+    return shader_injection.custom_bloom_mode == mode && visible();
+  };
+  setting.on_change_value = [](float, float) { ApplyDerivedSettings(); };
+  return new renodx::utils::settings::Setting(std::move(setting));
+}
+
+inline renodx::utils::settings::Setting* BloomStrengthSetting(float mode) {
+  return BloomModeSetting(mode, {
+      .key = "FxBloom",
+      .binding = &BloomValues(mode).bloom,
+      .default_value = 100.f,
+      .label = "Bloom",
+      .section = "Bloom",
+      .tooltip = "Linear scale of the bloom. 100 = vanilla, 0 = off.",
+      .max = 200.f,
+      .parse = [](float value) { return value * 0.01f; },
+  });
+}
+
+inline renodx::utils::settings::Setting* BloomSaturationSetting(float mode) {
+  return BloomModeSetting(mode, {
+      .key = "FxBloomSaturation",
+      .binding = &BloomValues(mode).saturation,
+      .default_value = 50.f,
+      .label = "Bloom Saturation",
+      .section = "Bloom",
+      .tooltip = "Brightness driven color push of the bloom. 50 = vanilla, lower is greyer, higher more colorful.",
+      .max = 100.f,
+      .parse = [](float value) { return value * 0.02f; },
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+inline renodx::utils::settings::Setting* BloomThresholdSetting(float mode) {
+  return BloomModeSetting(mode, {
+      .key = "FxBloomThreshold",
+      .binding = &BloomValues(mode).threshold,
+      .default_value = 0.f,
+      .label = "Bloom Threshold Lift",
+      .section = "Bloom",
+      .tooltip = "Added to the game's bloom threshold. 0 = vanilla, higher stops mid-bright surfaces from glowing.",
+      .max = 1.f,
+      .format = "%.2f",
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+inline renodx::utils::settings::Setting* BloomKneeSetting(float mode) {
+  return BloomModeSetting(mode, {
+      .key = "FxBloomKnee",
+      .binding = &BloomValues(mode).knee,
+      .default_value = 0.f,
+      .label = "Bloom Knee",
+      .section = "Bloom",
+      .tooltip = "Soft transition around the threshold. A lifted threshold already gets half its lift as knee.",
+      .max = 1.f,
+      .format = "%.2f",
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+inline renodx::utils::settings::Setting* BloomRadiusSetting(float mode) {
+  return BloomModeSetting(mode, {
+      .key = "FxBloomRadius",
+      .binding = &BloomValues(mode).radius,
+      .default_value = 100.f,
+      .label = "Bloom Radius",
+      .section = "Bloom",
+      .tooltip = mode == kBloomVanilla ? "Radius of the game's bloom. Above 100 the glow spreads further than the game's."
+                 : mode == kBloomPyramid
+                     ? "How much of the glow goes to the wide levels. Above 100 it spreads further than the game's."
+                     : "From a tight core towards the long veil. Above 100 it spreads further than the game's.",
+      .max = 200.f,
+      .parse = [](float value) { return value * 0.01f; },
+      .is_visible = &IsAdvancedMode,
+  });
 }
 
 inline bool IsAoModeAdvanced(float mode) { return shader_injection.custom_ao_mode == mode && IsAdvancedMode(); }
@@ -642,16 +763,6 @@ inline renodx::utils::settings::Settings settings = {
                    "Where the game draws no scene (loading screens), they run at the end of the frame as usual.",
     },
     new renodx::utils::settings::Setting{
-        .key = "FxBloom",
-        .binding = &shader_injection.custom_bloom,
-        .default_value = 100.f,
-        .label = "Bloom",
-        .section = "Bloom",
-        .tooltip = "Linear scale of the game's bloom. 100 = vanilla, 0 = off.",
-        .max = 200.f,
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
         .key = "FxBloomMode",
         .binding = &shader_injection.custom_bloom_mode,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
@@ -661,67 +772,46 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Vanilla: the game's two blur levels.\n"
                    "Pyramid: six levels, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
                    "Glare: like a lens or the eye: a tight core and a long faint veil, and very bright\n"
-                   "lights throw six rayed stars (Bloom Glare).\n"
-                   "All use the game's threshold and the settings below.",
+                   "lights throw six rayed stars (Glare, Glare Length).\n"
+                   "All use the game's threshold. Each type keeps its own settings below.",
         .labels = {"Vanilla", "Pyramid", "Glare"},
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
-    new renodx::utils::settings::Setting{
-        .key = "FxBloomGlare",
-        .binding = &shader_injection.custom_bloom_glare,
+    BloomStrengthSetting(kBloomVanilla),
+    BloomStrengthSetting(kBloomPyramid),
+    BloomStrengthSetting(kBloomGlare),
+    BloomModeSetting(kBloomGlare, {
+        .key = "FxBloomGlareStrength",
+        .binding = &bloom_glare_values.glare,
         .default_value = 50.f,
-        .label = "Bloom Glare",
+        .label = "Glare",
         .section = "Bloom",
-        .tooltip = "Glare: strength of the star rays of very bright lights. 0 = only the glow.",
+        .tooltip = "Strength of the star rays of very bright lights. 0 = only the glow.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = []() { return shader_injection.custom_bloom_mode == 2.f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "FxBloomSaturation",
-        .binding = &shader_injection.custom_bloom_saturation,
-        .default_value = 50.f,
-        .label = "Bloom Saturation",
-        .section = "Bloom",
-        .tooltip = "Brightness driven color push of the bloom. 50 = vanilla, lower is greyer, higher more colorful.",
-        .max = 100.f,
-        .parse = [](float value) { return value * 0.02f; },
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "FxBloomThreshold",
-        .binding = &shader_injection.custom_bloom_threshold,
-        .default_value = 0.f,
-        .label = "Bloom Threshold Lift",
-        .section = "Bloom",
-        .tooltip = "Added to the game's bloom threshold. 0 = vanilla, higher stops mid-bright surfaces from glowing.",
-        .max = 1.f,
-        .format = "%.2f",
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "FxBloomKnee",
-        .binding = &shader_injection.custom_bloom_knee,
-        .default_value = 0.f,
-        .label = "Bloom Knee",
-        .section = "Bloom",
-        .tooltip = "Soft transition around the threshold. A lifted threshold already gets half its lift as knee.",
-        .max = 1.f,
-        .format = "%.2f",
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "FxBloomRadius",
-        .binding = &shader_injection.custom_bloom_radius,
+    }),
+    BloomModeSetting(kBloomGlare, {
+        .key = "FxBloomGlareLength",
+        .binding = &bloom_glare_values.glare_length,
         .default_value = 100.f,
-        .label = "Bloom Radius",
+        .label = "Glare Length",
         .section = "Bloom",
-        .tooltip = "Radius of the game's bloom. Pyramid: how much of the glow goes to the wide levels.\n"
-                   "Glare: from a tight core towards the long veil, and the length of the star rays.\n"
-                   "Above 100 the glow spreads further than the game's.",
+        .tooltip = "Length of the star rays. 100 = default.",
         .max = 200.f,
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
-    },
+    }),
+    BloomSaturationSetting(kBloomVanilla),
+    BloomSaturationSetting(kBloomPyramid),
+    BloomSaturationSetting(kBloomGlare),
+    BloomThresholdSetting(kBloomVanilla),
+    BloomThresholdSetting(kBloomPyramid),
+    BloomThresholdSetting(kBloomGlare),
+    BloomKneeSetting(kBloomVanilla),
+    BloomKneeSetting(kBloomPyramid),
+    BloomKneeSetting(kBloomGlare),
+    BloomRadiusSetting(kBloomVanilla),
+    BloomRadiusSetting(kBloomPyramid),
+    BloomRadiusSetting(kBloomGlare),
     new renodx::utils::settings::Setting{
         .key = "FogStrength",
         .binding = &shader_injection.custom_fog_strength,

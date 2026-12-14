@@ -1096,4 +1096,11 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 - Fourth test (Dec 14 08:03, Gridania inn, forest, Solution Nine): "much better", rays a bit too
   long. Attenuation 0.93-0.965 -> 0.90-0.945 (1 / e after 10-18 instead of 14-28 texels; the
   (1 - a) scale keeps their energy, shorter rays get a bit brighter near the source).
+- Dec 14 08:17: "much better". Glare Length slider (custom_bloom_glare_length from the last
+  padding float; attenuation 0.86 / 0.9225 / 0.96 at 0 / 100 / 200 %, 100 % = the tested value
+  at radius 100), Radius no longer sets the ray length. Bloom settings per type like the AO modes
+  (user_settings.hpp BloomModeValues, BloomModeSetting): Vanilla keeps the old keys, Pyramid's end
+  in "Pyramid", Glare's in "Glare"; Glare's own sliders FxBloomGlareStrength / FxBloomGlareLength
+  (FxBloomGlare was renamed: "FxBloom" + "Glare" would have collided). ApplyDerivedSettings copies
+  the active type's values into the shader data.
 

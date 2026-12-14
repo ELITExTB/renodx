@@ -8,7 +8,10 @@ Before a release, `## Unreleased` is renamed to the version.
 ### Added
 - **Bloom Type Glare** (concept by Melchior): bloom like a lens or the eye, with a tight core and a
   long faint veil (Bloom Radius moves between them); very bright lights (lamps, the sun, spell
-  cores, neon) throw six rayed stars. New slider **Bloom Glare** for the rays.
+  cores, neon) throw six rayed stars. New sliders **Glare** and **Glare Length** for the rays.
+- **Bloom settings per type**: Vanilla, Pyramid and Glare each keep their own Bloom, Saturation,
+  Threshold Lift, Knee and Radius (like the AO modes), so they can be compared as each is set up.
+  Vanilla keeps the values set so far; Pyramid starts from the defaults.
 - **Prism Primaries** (Advanced, Prism only, for testing): Prism's working primaries. BT.2020 (the
   current neutral ones), High Integration (suggested by Jon for FFXIV) or Prism Default.
 

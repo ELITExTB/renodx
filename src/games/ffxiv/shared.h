@@ -97,7 +97,7 @@ struct ShaderInjectData {
   float custom_pass_1;
   float custom_pass_2;
   float custom_pass_3;
-  float padding_pass;
+  float custom_bloom_glare_length;  // Glare bloom: length of the star streaks (1 = default)
 };
 
 #ifdef __cplusplus
@@ -203,6 +203,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SCENE_CAPTURE       shader_injection.custom_scene_capture
 #define CUSTOM_PRISM_PRIMARIES     shader_injection.custom_prism_primaries
 #define CUSTOM_BLOOM_GLARE         shader_injection.custom_bloom_glare
+#define CUSTOM_BLOOM_GLARE_LENGTH  shader_injection.custom_bloom_glare_length
 #define CUSTOM_PASS_0              shader_injection.custom_pass_0
 #define CUSTOM_PASS_1              shader_injection.custom_pass_1
 #define CUSTOM_PASS_2              shader_injection.custom_pass_2

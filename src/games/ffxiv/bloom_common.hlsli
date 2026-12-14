@@ -9,8 +9,10 @@ Texture2D<float4> t_source : register(t20);  // finer level (downsample) / coars
 Texture2D<float4> t_detail : register(t21);  // upsample only: the level being written
 RWTexture2D<float4> u_output : register(u0);
 
-// Glare: per texel attenuation of the streaks (their length, at the bright pass resolution: 1 / e
-// after 10 to 18 texels, 0.93-0.965 read as too long), by the radius setting.
+// Glare: per texel attenuation of the streaks, their length at the bright pass resolution, by the
+// Glare Length setting: 0 / 100 / 200 % fall to 1 / e after about 7 / 12 / 25 texels (100 % is the
+// tested default, 0.93-0.965 read as too long).
 float GlareAttenuation() {
-  return lerp(0.90f, 0.945f, saturate(CUSTOM_BLOOM_RADIUS * 0.5f));
+  const float ray_length = clamp(CUSTOM_BLOOM_GLARE_LENGTH, 0.f, 2.f);
+  return ray_length < 1.f ? lerp(0.86f, 0.9225f, ray_length) : lerp(0.9225f, 0.96f, ray_length - 1.f);
 }
