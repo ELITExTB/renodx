@@ -3,6 +3,17 @@
 
 // Pushed as 32-bit constants into a constant buffer: keep the size a multiple of 16 bytes
 // (4 floats), pad the end when adding fields.
+#define PRISM_CUSTOM_MATRIX_FIELDS(name) \
+  float name##_0;                        \
+  float name##_1;                        \
+  float name##_2;                        \
+  float name##_3;                        \
+  float name##_4;                        \
+  float name##_5;                        \
+  float name##_6;                        \
+  float name##_7;                        \
+  float name##_8;
+
 struct ShaderInjectData {
   float peak_white_nits;
   float diffuse_white_nits;
@@ -89,7 +100,7 @@ struct ShaderInjectData {
   float custom_ssr_debug;           // 1 = only the screen space reflection
   float custom_water_reflection_sharpness;  // 0 = vanilla mix of trace and blur, 1 = sharp (WaterReflectionMix)
   float custom_scene_capture;  // 1 for one tone map draw: write the scene signal (scene_capture.hpp)
-  float custom_prism_primaries;  // 0 = BT.2020 (neutral), 1 = High Integration, 2 = Prism Default
+  float custom_prism_primaries;  // 0 = BT.2020 (neutral), 1 = High Integration, 2 = Prism Default, 3 = Custom
   float custom_bloom_glare;      // Glare bloom: strength of the star streaks
   // Per dispatch parameters of the mod's compute passes: set right before a dispatch (which pushes
   // the whole shader data), back to 0 after (bloom.hpp).
@@ -98,6 +109,12 @@ struct ShaderInjectData {
   float custom_pass_2;
   float custom_pass_3;
   float custom_bloom_glare_length;  // Glare bloom: length of the star streaks (1 = default)
+  // Prism Primaries "Custom" (pasted in the menu, user_settings.hpp): three 3x3 matrices row by row,
+  // contiguous (copied as 27 floats at once), then 1 once a valid paste was read.
+  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset)
+  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset_to_xyz)
+  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_outset)
+  float custom_prism_custom_valid;
 };
 
 #ifdef __cplusplus
@@ -208,6 +225,11 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_PASS_1              shader_injection.custom_pass_1
 #define CUSTOM_PASS_2              shader_injection.custom_pass_2
 #define CUSTOM_PASS_3              shader_injection.custom_pass_3
+#define CUSTOM_PRISM_CUSTOM_VALID  shader_injection.custom_prism_custom_valid
+#define CUSTOM_PRISM_MATRIX(name) float3x3(                                       \
+    shader_injection.name##_0, shader_injection.name##_1, shader_injection.name##_2, \
+    shader_injection.name##_3, shader_injection.name##_4, shader_injection.name##_5, \
+    shader_injection.name##_6, shader_injection.name##_7, shader_injection.name##_8)
 
 #include "../../shaders/renodx.hlsl"
 #endif

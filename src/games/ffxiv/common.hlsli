@@ -79,6 +79,7 @@ float3 ApplyRenoDRT(float3 hdr) {
 // the shoulder runs per channel in BT.2020. Prism's default primaries (made for games that tone map
 // in BT.709) kept bright purple neon saturated where FFXIV's clip pales it. Being tested (Dec 13):
 // Prism's High Integration primaries, suggested by Jon, and its defaults (setting Prism Primaries).
+// Custom: matrices pasted from Prism Primary Tool's Copy HLSL (BT.2020 until a valid paste).
 #define PRISM_FFXIV_INSET float3x3( \
   0.627403899f, 0.329283040f, 0.043313066f, \
   0.069097289f, 0.919540395f, 0.011362316f, \
@@ -105,6 +106,10 @@ float3 ApplyPrism(float3 hdr) {
     inset = PRISM_DEFAULT_INSET;
     outset = PRISM_DEFAULT_OUTSET;
     inset_to_xyz = PRISM_DEFAULT_INSET_TO_XYZ;
+  } else if (CUSTOM_PRISM_PRIMARIES == 3.f && CUSTOM_PRISM_CUSTOM_VALID != 0.f) {
+    inset = CUSTOM_PRISM_MATRIX(custom_prism_inset);
+    outset = CUSTOM_PRISM_MATRIX(custom_prism_outset);
+    inset_to_xyz = CUSTOM_PRISM_MATRIX(custom_prism_inset_to_xyz);
   }
   renodx::tonemap::prism::Config config = renodx::tonemap::prism::config::CreateResolved(
       PeakRatio(), 0.18f, 0.18f, inset, outset, inset_to_xyz);

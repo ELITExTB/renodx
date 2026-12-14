@@ -9,7 +9,14 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <cfloat>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <include/reshade.hpp>
@@ -116,6 +123,115 @@ inline void HidePrismInSimpleMode() {
 }
 inline void RestorePrismLabel() {
   tone_map_setting->labels.resize(5u, "Prism");
+}
+
+// Prism Primaries "Custom": the text of the Copy HLSL button of Jon's Prism Primary Tool, pasted in
+// the menu. Only its three matrices are used (the grading lines are the mod's own sliders). Global,
+// not per preset; saved as the 27 numbers (the ReShade ini keeps one line per value), and the text
+// field shows them again in the tool's format after a restart.
+inline constexpr float kPrismPrimariesCustom = 3.f;
+inline constexpr const char* kPrismToolUrl = "https://oopydoopy.github.io/Prism-Primary-Tool/";
+inline constexpr std::array<const char*, 3> kPrismCustomNames = {"PRISM_INSET", "PRISM_INSET_TO_XYZ", "PRISM_OUTSET"};
+inline constexpr std::array<const char*, 3> kPrismCustomKeys = {"PrismCustomInset", "PrismCustomInsetToXyz", "PrismCustomOutset"};
+inline std::array<char, 8192> prism_custom_text = {};
+inline std::string prism_custom_status;
+inline bool prism_custom_ok = false;
+
+// Reads 9 numbers (separated by commas or spaces, an "f" suffix allowed); returns the position
+// after them, nullptr if there are fewer.
+inline const char* ParsePrismNumbers(const char* text, float* out) {
+  for (int i = 0; i < 9; ++i) {
+    while (*text == ',' || std::isspace(static_cast<unsigned char>(*text)) != 0) ++text;
+    char* end = nullptr;
+    out[i] = std::strtof(text, &end);
+    if (end == text) return nullptr;
+    text = end;
+    if (*text == 'f' || *text == 'F') ++text;
+  }
+  return text;
+}
+
+// The braces after "<name> =" (PRISM_INSET is also the start of PRISM_INSET_TO_XYZ, so the name
+// must end there).
+inline bool ParsePrismMatrix(std::string_view text, std::string_view name, float* out) {
+  for (size_t pos = text.find(name); pos != std::string_view::npos; pos = text.find(name, pos + 1)) {
+    size_t next = pos + name.size();
+    while (next < text.size() && std::isspace(static_cast<unsigned char>(text[next])) != 0) ++next;
+    if (next >= text.size() || text[next] != '=') continue;
+    const size_t open = text.find('{', next);
+    if (open == std::string_view::npos) return false;
+    const char* end = ParsePrismNumbers(text.data() + open + 1, out);
+    if (end == nullptr) return false;
+    while (*end == ',' || std::isspace(static_cast<unsigned char>(*end)) != 0) ++end;
+    return *end == '}';
+  }
+  return false;
+}
+
+inline void SetPrismCustom(const std::array<float, 27>& values) {
+  std::memcpy(&shader_injection.custom_prism_inset_0, values.data(), sizeof(values));
+  shader_injection.custom_prism_custom_valid = 1.f;
+  prism_custom_ok = true;
+  prism_custom_status = "Custom primaries active.";
+}
+
+// After an edit of the text field: on success the matrices go live and are saved, otherwise the
+// last valid ones stay.
+inline void ReadPrismCustomText() {
+  const std::string_view text(prism_custom_text.data());
+  if (text.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+    prism_custom_ok = false;
+    prism_custom_status = "Paste the text of Copy HLSL here.";
+    return;
+  }
+  std::array<float, 27> values = {};
+  for (size_t i = 0; i < kPrismCustomNames.size(); ++i) {
+    if (!ParsePrismMatrix(text, kPrismCustomNames[i], &values[i * 9])) {
+      prism_custom_ok = false;
+      prism_custom_status = std::string(kPrismCustomNames[i]) + " not found or incomplete, the last valid primaries stay.";
+      return;
+    }
+  }
+  SetPrismCustom(values);
+  for (size_t i = 0; i < kPrismCustomKeys.size(); ++i) {
+    std::string numbers;
+    for (int j = 0; j < 9; ++j) {
+      char number[32];
+      std::snprintf(number, sizeof(number), j == 0 ? "%.9g" : " %.9g", values[i * 9 + j]);
+      numbers += number;
+    }
+    reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kPrismCustomKeys[i], numbers.c_str());
+  }
+}
+
+// At start: the saved numbers, shown in the text field in the tool's format.
+inline void LoadPrismCustom() {
+  std::array<float, 27> values = {};
+  for (size_t i = 0; i < kPrismCustomKeys.size(); ++i) {
+    char numbers[512] = {};
+    size_t size = sizeof(numbers);
+    if (!reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kPrismCustomKeys[i], numbers, &size)) {
+      prism_custom_status = "Paste the text of Copy HLSL here.";
+      return;
+    }
+    if (ParsePrismNumbers(numbers, &values[i * 9]) == nullptr) {
+      prism_custom_status = "Saved custom primaries unreadable, paste them again.";
+      return;
+    }
+  }
+  std::string text;
+  for (size_t i = 0; i < kPrismCustomNames.size(); ++i) {
+    char row[160];
+    text += "static const float3x3 " + std::string(kPrismCustomNames[i]) + " = {\n";
+    for (int r = 0; r < 3; ++r) {
+      const float* v = &values[i * 9 + r * 3];
+      std::snprintf(row, sizeof(row), "  %.9ff, %.9ff, %.9ff%s\n", v[0], v[1], v[2], r < 2 ? "," : "");
+      text += row;
+    }
+    text += "};\n\n";
+  }
+  std::snprintf(prism_custom_text.data(), prism_custom_text.size(), "%s", text.c_str());
+  SetPrismCustom(values);
 }
 
 // Bloom: each type keeps its own values (like the AO modes), so the types can be compared as each
@@ -431,9 +547,36 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Test of Prism's working primaries (the basis its shoulder runs in, per channel).\n"
                    "BT.2020: neutral, needs Hue Shift at 100 so bright neon pales like in SDR.\n"
                    "High Integration: Prism's primaries for very wide colors (suggested by Jon for FFXIV).\n"
-                   "Prism Default: Prism's primaries for games that tone map in BT.709.",
-        .labels = {"BT.2020", "High Integration", "Prism Default"},
+                   "Prism Default: Prism's primaries for games that tone map in BT.709.\n"
+                   "Custom: your own, made in Jon's Prism Primary Tool (Copy HLSL, then paste below).",
+        .labels = {"BT.2020", "High Integration", "Prism Default", "Custom"},
         .is_visible = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PRISM; },
+    },
+    new renodx::utils::settings::Setting{
+        .value_type = renodx::utils::settings::SettingValueType::CUSTOM,
+        .section = "Tone Mapping",
+        .on_draw = []() {
+          if (ImGui::Button("Open Prism Primary Tool")) {
+            renodx::utils::platform::LaunchURL(kPrismToolUrl);
+          }
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kPrismToolUrl);
+          ImGui::SameLine();
+          ImGui::TextDisabled("Set it up there, press Copy HLSL and paste the text below.");
+          if (ImGui::InputTextMultiline("##PrismCustomHlsl", prism_custom_text.data(), prism_custom_text.size(),
+                                        ImVec2(-FLT_MIN, ImGui::GetTextLineHeightWithSpacing() * 10.f))) {
+            ReadPrismCustomText();
+          }
+          ImGui::TextColored(prism_custom_ok ? ImVec4(0.5f, 0.9f, 0.5f, 1.f) : ImVec4(1.f, 0.6f, 0.4f, 1.f), "%s",
+                             prism_custom_status.c_str());
+          if (!prism_custom_ok && shader_injection.custom_prism_custom_valid == 0.f) {
+            ImGui::TextDisabled("Until then Prism runs with the BT.2020 primaries.");
+          }
+          return false;
+        },
+        .is_visible = []() {
+          return shader_injection.tone_map_type == TONE_MAP_TYPE_PRISM
+                 && shader_injection.custom_prism_primaries == kPrismPrimariesCustom;
+        },
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,

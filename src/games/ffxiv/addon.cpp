@@ -491,6 +491,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         // Output mode is read once at startup (swap chain format can't change live).
         renodx::utils::settings::LoadSetting(renodx::utils::settings::global_name, user_settings::output_mode_setting);
         user_settings::active_output_mode = user_settings::output_mode_setting->GetValue();
+        user_settings::LoadPrismCustom();
         user_settings::use_hdr10 = user_settings::active_output_mode >= 0.5f;
         shader_injection.swap_chain_output_preset = user_settings::use_hdr10 ? 1.f : 2.f;
 

@@ -1046,6 +1046,15 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 - Setting Prism Primaries (Prism only): BT.2020 (neutral, default), High Integration (Jon's
   suggestion; his file is identical to prism.hlsl's PRISM_HIGH_INTEGRATION_*), Prism Default.
   Tom: none is right; BT.2020 comes closest but is still a bit too purple. Waiting for Jon.
+- Dec 14: fourth option Custom (stays even once FFXIV primaries are found, so users can tune their
+  own). Menu: button that opens https://oopydoopy.github.io/Prism-Primary-Tool/ and a multiline
+  field for the text of its Copy HLSL button. user_settings::ReadPrismCustomText takes the 9
+  numbers in the braces after `PRISM_INSET =`, `PRISM_INSET_TO_XYZ =`, `PRISM_OUTSET =` (grading
+  comment lines ignored, the mod's sliders do that); on error the last valid matrices stay. Global:
+  saved as three ini keys PrismCustomInset/InsetToXyz/Outset with 9 numbers separated by spaces
+  (the ini can't keep line breaks, commas split values), LoadPrismCustom at start rebuilds the
+  field text from them. Shader data: 27 floats (PRISM_CUSTOM_MATRIX_FIELDS, contiguous, copied by
+  memcpy) + custom_prism_custom_valid; without a valid paste Custom runs the BT.2020 matrices.
 
 ## Melchior's review 3 (Dec 13, 2026, after the addon.cpp split; checked by Claude)
 1. Real bug, fixed: the tone mapper's is_visible shrank its labels to 4 in Simple mode, also in

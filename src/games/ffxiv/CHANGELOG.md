@@ -13,7 +13,9 @@ Before a release, `## Unreleased` is renamed to the version.
   Threshold Lift, Knee and Radius (like the AO modes), so they can be compared as each is set up.
   Vanilla keeps the values set so far; Pyramid starts from the defaults.
 - **Prism Primaries** (Advanced, Prism only, for testing): Prism's working primaries. BT.2020 (the
-  current neutral ones), High Integration (suggested by Jon for FFXIV) or Prism Default.
+  current neutral ones), High Integration (suggested by Jon for FFXIV), Prism Default or **Custom**:
+  set up your own in Jon's Prism Primary Tool (button in the menu opens it), press Copy HLSL and
+  paste the text into the field below. Saved globally, not per preset.
 
 ### Fixed
 - **Prism lost from presets in Simple mode**: once the menu had been open in Simple mode, loading
