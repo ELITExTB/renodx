@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.13.0
 
 ### Added
 - **Bloom Type Glare** (concept by Melchior): bloom like a lens or the eye, with a tight core and a
