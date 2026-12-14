@@ -12,8 +12,9 @@
 #include <array>
 #include <cctype>
 #include <cfloat>
-#include <cstdio>
-#include <cstdlib>
+#include <charconv>
+#include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -137,38 +138,59 @@ inline std::array<char, 8192> prism_custom_text = {};
 inline std::string prism_custom_status;
 inline bool prism_custom_ok = false;
 
-// Reads 9 numbers (separated by commas or spaces, an "f" suffix allowed); returns the position
-// after them, nullptr if there are fewer.
-inline const char* ParsePrismNumbers(const char* text, float* out) {
+inline bool IsPrismSeparator(char c) { return c == ',' || std::isspace(static_cast<unsigned char>(c)) != 0; }
+
+// Reads 9 numbers between text and end (separated by commas or spaces, an "f" suffix allowed);
+// returns the position after them, nullptr if there are fewer or one isn't finite (nan, inf,
+// overflow). from_chars/to_chars: bounded and independent of the C locale.
+inline const char* ParsePrismNumbers(const char* text, const char* end, float* out) {
   for (int i = 0; i < 9; ++i) {
-    while (*text == ',' || std::isspace(static_cast<unsigned char>(*text)) != 0) ++text;
-    char* end = nullptr;
-    out[i] = std::strtof(text, &end);
-    if (end == text) return nullptr;
-    text = end;
-    if (*text == 'f' || *text == 'F') ++text;
+    while (text < end && IsPrismSeparator(*text)) ++text;
+    if (text < end && *text == '+') ++text;
+    const auto [next, error] = std::from_chars(text, end, out[i]);
+    if (error != std::errc{} || !std::isfinite(out[i])) return nullptr;
+    text = next;
+    if (text < end && (*text == 'f' || *text == 'F')) ++text;
   }
   return text;
 }
 
-// The braces after "<name> =" (PRISM_INSET is also the start of PRISM_INSET_TO_XYZ, so the name
-// must end there).
+inline void AppendPrismNumber(std::string* text, float value) {
+  std::array<char, 32> number = {};
+  const auto result = std::to_chars(number.data(), number.data() + number.size(), value, std::chars_format::general, 9);
+  text->append(number.data(), result.ptr);
+}
+
+// The braces right after "<name> =", not in a "//" comment; the name must stand alone
+// (PRISM_INSET also starts PRISM_INSET_TO_XYZ). A place that doesn't fit is skipped, a later one
+// may still.
 inline bool ParsePrismMatrix(std::string_view text, std::string_view name, float* out) {
+  const char* const text_end = text.data() + text.size();
+  auto skip_space = [&text](size_t pos) {
+    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) != 0) ++pos;
+    return pos;
+  };
   for (size_t pos = text.find(name); pos != std::string_view::npos; pos = text.find(name, pos + 1)) {
-    size_t next = pos + name.size();
-    while (next < text.size() && std::isspace(static_cast<unsigned char>(text[next])) != 0) ++next;
+    if (pos > 0 && (std::isalnum(static_cast<unsigned char>(text[pos - 1])) != 0 || text[pos - 1] == '_')) continue;
+    const size_t line_start = text.rfind('\n', pos);
+    const size_t from = (line_start == std::string_view::npos ? 0u : line_start);
+    if (text.substr(from, pos - from).find("//") != std::string_view::npos) continue;
+    size_t next = skip_space(pos + name.size());
     if (next >= text.size() || text[next] != '=') continue;
-    const size_t open = text.find('{', next);
-    if (open == std::string_view::npos) return false;
-    const char* end = ParsePrismNumbers(text.data() + open + 1, out);
-    if (end == nullptr) return false;
-    while (*end == ',' || std::isspace(static_cast<unsigned char>(*end)) != 0) ++end;
-    return *end == '}';
+    next = skip_space(next + 1);
+    if (next >= text.size() || text[next] != '{') continue;
+    const char* end = ParsePrismNumbers(text.data() + next + 1, text_end, out);
+    if (end == nullptr) continue;
+    while (end < text_end && IsPrismSeparator(*end)) ++end;
+    if (end < text_end && *end == '}') return true;
   }
   return false;
 }
 
 inline void SetPrismCustom(const std::array<float, 27>& values) {
+  static_assert(offsetof(ShaderInjectData, custom_prism_outset_8) - offsetof(ShaderInjectData, custom_prism_inset_0)
+                    == 26 * sizeof(float),
+                "the 27 custom Prism floats must be contiguous (copied at once)");
   std::memcpy(&shader_injection.custom_prism_inset_0, values.data(), sizeof(values));
   shader_injection.custom_prism_custom_valid = 1.f;
   prism_custom_ok = true;
@@ -176,19 +198,26 @@ inline void SetPrismCustom(const std::array<float, 27>& values) {
 }
 
 // After an edit of the text field: on success the matrices go live and are saved, otherwise the
-// last valid ones stay.
+// last valid ones stay. Each matrix must be invertible (a paste of zeros would turn Prism off).
 inline void ReadPrismCustomText() {
   const std::string_view text(prism_custom_text.data());
+  prism_custom_ok = false;
+  const std::string keep = (shader_injection.custom_prism_custom_valid != 0.f ? ", the last valid primaries stay." : ".");
   if (text.find_first_not_of(" \t\r\n") == std::string_view::npos) {
-    prism_custom_ok = false;
-    prism_custom_status = "Paste the text of Copy HLSL here.";
+    prism_custom_status = "Field empty: paste the text of Copy HLSL here" + keep;
     return;
   }
   std::array<float, 27> values = {};
   for (size_t i = 0; i < kPrismCustomNames.size(); ++i) {
+    const float* m = &values[i * 9];
     if (!ParsePrismMatrix(text, kPrismCustomNames[i], &values[i * 9])) {
-      prism_custom_ok = false;
-      prism_custom_status = std::string(kPrismCustomNames[i]) + " not found or incomplete, the last valid primaries stay.";
+      prism_custom_status = std::string(kPrismCustomNames[i]) + " not found or incomplete" + keep;
+      return;
+    }
+    const float determinant = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
+                              + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    if (std::abs(determinant) < 1e-6f) {
+      prism_custom_status = std::string(kPrismCustomNames[i]) + " can't be inverted (broken paste?)" + keep;
       return;
     }
   }
@@ -196,9 +225,8 @@ inline void ReadPrismCustomText() {
   for (size_t i = 0; i < kPrismCustomKeys.size(); ++i) {
     std::string numbers;
     for (int j = 0; j < 9; ++j) {
-      char number[32];
-      std::snprintf(number, sizeof(number), j == 0 ? "%.9g" : " %.9g", values[i * 9 + j]);
-      numbers += number;
+      if (j > 0) numbers += ' ';
+      AppendPrismNumber(&numbers, values[i * 9 + j]);
     }
     reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kPrismCustomKeys[i], numbers.c_str());
   }
@@ -208,29 +236,30 @@ inline void ReadPrismCustomText() {
 inline void LoadPrismCustom() {
   std::array<float, 27> values = {};
   for (size_t i = 0; i < kPrismCustomKeys.size(); ++i) {
-    char numbers[512] = {};
-    size_t size = sizeof(numbers);
-    if (!reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kPrismCustomKeys[i], numbers, &size)) {
+    std::array<char, 512> numbers = {};
+    size_t size = numbers.size() - 1u;  // the last char stays the terminator
+    if (!reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kPrismCustomKeys[i],
+                                   numbers.data(), &size)) {
       prism_custom_status = "Paste the text of Copy HLSL here.";
       return;
     }
-    if (ParsePrismNumbers(numbers, &values[i * 9]) == nullptr) {
+    if (ParsePrismNumbers(numbers.data(), numbers.data() + std::strlen(numbers.data()), &values[i * 9]) == nullptr) {
       prism_custom_status = "Saved custom primaries unreadable, paste them again.";
       return;
     }
   }
   std::string text;
   for (size_t i = 0; i < kPrismCustomNames.size(); ++i) {
-    char row[160];
     text += "static const float3x3 " + std::string(kPrismCustomNames[i]) + " = {\n";
-    for (int r = 0; r < 3; ++r) {
-      const float* v = &values[i * 9 + r * 3];
-      std::snprintf(row, sizeof(row), "  %.9ff, %.9ff, %.9ff%s\n", v[0], v[1], v[2], r < 2 ? "," : "");
-      text += row;
+    for (int j = 0; j < 9; ++j) {
+      text += (j % 3 == 0 ? "  " : ", ");
+      AppendPrismNumber(&text, values[i * 9 + j]);
+      text += 'f';
+      if (j % 3 == 2) text += (j < 8 ? ",\n" : "\n");
     }
     text += "};\n\n";
   }
-  std::snprintf(prism_custom_text.data(), prism_custom_text.size(), "%s", text.c_str());
+  text.copy(prism_custom_text.data(), prism_custom_text.size() - 1u);
   SetPrismCustom(values);
 }
 

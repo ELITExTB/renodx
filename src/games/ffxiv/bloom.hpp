@@ -24,12 +24,16 @@
 
 #pragma once
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 
 #include <include/reshade.hpp>
+
+#include <embed/shaders.h>
 
 #include "../../utils/state.hpp"
 #include "./ao_full.hpp"
@@ -138,6 +142,7 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   }
 
   auto* device = cmd_list->get_device();
+  if (device != state.device) return;
   auto render_target = renodx::utils::state::GetRenderTarget(cmd_list, 0u);
   if (render_target.handle == 0u) return;
   auto source = device->get_resource_from_view(render_target);
@@ -179,6 +184,8 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
         }
       }
     }
+  } else if (!glare && state.streak_sum[1].resource.handle != 0u) {
+    DestroyStreakTextures(device);  // not needed by Pyramid
   }
 
   // The render target is still bound: unbind it, D3D11 drops an SRV bind of a bound target.

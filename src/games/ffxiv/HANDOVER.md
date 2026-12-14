@@ -1056,6 +1056,22 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
   field text from them. Shader data: 27 floats (PRISM_CUSTOM_MATRIX_FIELDS, contiguous, copied by
   memcpy) + custom_prism_custom_valid; without a valid paste Custom runs the BT.2020 matrices.
 
+## Melchior's review 4 (Dec 14, 2026, before 1.13.0, 2b20799f..842beaae; checked by Claude)
+Glare, bloom per type and the cbuffer packing came out clean. Fixed (all checked against the code):
+1. Custom Prism parser took nan/inf/1e999 as valid (strtof): now std::from_chars + isfinite, and
+   bounded by an end pointer (no reliance on the terminator), locale independent; the ini numbers
+   are written with std::to_chars.
+2. ParsePrismMatrix could take a "<name> =" from a comment or OLD_<name> and jump to the next
+   matrix's brace, or give up at a first bad place: now left word boundary, no "//" before it on
+   its line, only spaces between '=' and '{', and a bad place is skipped (continue).
+3. get_config_value gets size - 1 (terminator stays). Empty field / errors say whether the last
+   valid primaries stay. Each pasted matrix must be invertible (|det| >= 1e-6). static_assert that
+   the 27 floats are contiguous (memcpy).
+4. bloom::OnBrightPassDrawn checks state.device; streak textures are freed when Glare is left;
+   direct includes in bloom.hpp; two stale "linear light" comments.
+Not changed: custom_pass_* reset only at the end (glare_combine doesn't read them); trailing
+characters after the 9 ini numbers (only hand edits).
+
 ## Melchior's review 3 (Dec 13, 2026, after the addon.cpp split; checked by Claude)
 1. Real bug, fixed: the tone mapper's is_visible shrank its labels to 4 in Simple mode, also in
    the menu's header pass, and they stayed shrunk; Setting::ReadFromConfig limits values to

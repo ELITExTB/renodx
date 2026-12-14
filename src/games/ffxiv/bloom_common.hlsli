@@ -1,7 +1,7 @@
 // Bloom pyramid (compute): 13 tap downsample and 3x3 tent upsample after Jimenez,
 // "Next Generation Post Processing in Call of Duty: Advanced Warfare" (SIGGRAPH 2014).
 // Works on the bright pass output as it is (sqrt encoded), like the game's own blur. Glare adds
-// star streaks drawn in linear light (bloom_streak).
+// star streaks, also in the sqrt encoding (bloom_streak).
 #include "./shared.h"
 
 SamplerState s_linear_clamp : register(s15);
