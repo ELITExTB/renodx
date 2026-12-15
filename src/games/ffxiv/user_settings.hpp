@@ -882,6 +882,20 @@ inline renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "ColorGradeHueShiftMode",
+        .binding = &shader_injection.custom_hue_shift_mode,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Hue Shift Mode",
+        .section = "Color Grading",
+        .tooltip = "After Tone Map: hue, saturation and brightness of clipped lights follow the SDR clip.\n"
+                   "Before Tone Map (test): only the hue turns, before the tone mapper, which then pales\n"
+                   "bright lights its own way (each tone mapper keeps more of its look).",
+        .labels = {"After Tone Map", "Before Tone Map (hue only)"},
+        .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
         .key = "ColorGradeHueShiftWhite",
         .binding = &shader_injection.custom_hue_shift_white,
         .default_value = 80.f,
@@ -905,7 +919,10 @@ inline renodx::utils::settings::Settings settings = {
                    "brighter than they measure, so a paled light needs some more to look as bright.\n"
                    "0 = same lightness as the tone mapper's color.",
         .max = 200.f,
-        .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
+        .is_enabled = []() {
+          return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f
+                 && shader_injection.custom_hue_shift_mode == 0.f;
+        },
         .parse = [](float value) { return value * 0.01f; },
         .is_visible = &IsAdvancedMode,
     },

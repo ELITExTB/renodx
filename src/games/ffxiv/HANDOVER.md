@@ -903,6 +903,12 @@ Both are test sliders; numpy estimate on the tube (PsychoV HS0 as mapped): white
 1500 and with RenoDRT (the 240 nit case).
 Tom tested (Dec 15): looks good. Both sliders stay in Advanced; Hue Shift White default 80 (close
 to vanilla, users can lower it for pinker cores), Hue Shift Brightness 100.
+Hue Shift Mode (Dec 15, Tom's idea: the post tone map shift makes the tone mappers look alike in
+highlights): 1 = Before Tone Map, hue only. OKLab ab of the input blended towards the clip's ab at
+the input's lightness (a white clip pulls no hue), then rescaled to the input's chroma; lightness
+unchanged; no post shift then. Earlier pre tone map attempts (1.8/1.9 clip shift incl. saturation:
+PsychoV paled it again to near white; v3 Uncharted 2 hue: too blue) differed: saturation was moved
+too, or the reference had no hue at white cores (Hue Shift White now gives one). A/B test pending.
 
 ## Prism tone mapper (Dec 2026)
 

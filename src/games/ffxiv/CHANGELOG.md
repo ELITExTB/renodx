@@ -16,6 +16,9 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Hue Shift White** and **Hue Shift Brightness** (Advanced): how white very bright lights are
   paled (default 80, close to vanilla; lower keeps a tint, e.g. pink neon instead of white) and how
   much brighter a paled light gets for the color it loses.
+- **Hue Shift Mode** (Advanced, for testing): After Tone Map (as before) or Before Tone Map (hue
+  only): only the hue of clipped lights turns towards the SDR clip, before the tone mapper, which
+  then pales them its own way, so PsychoV, RenoDRT and Prism keep more of their look.
 
 ## 1.13.0
 
