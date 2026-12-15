@@ -882,6 +882,34 @@ inline renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "ColorGradeHueShiftWhite",
+        .binding = &shader_injection.custom_hue_shift_white,
+        .default_value = 16.f,
+        .label = "Hue Shift White",
+        .section = "Color Grading",
+        .tooltip = "How white Hue Shift pales very bright lights. Vanilla clips a light far over its range\n"
+                   "to plain white; here the clip is taken with the light at most this many times over it.\n"
+                   "Lower keeps more of the light's color (purple neon: pink core), higher is whiter like SDR.",
+        .min = 1.f,
+        .max = 100.f,
+        .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ColorGradeHueShiftBrightness",
+        .binding = &shader_injection.custom_hue_shift_brightness,
+        .default_value = 100.f,
+        .label = "Hue Shift Brightness",
+        .section = "Color Grading",
+        .tooltip = "How much brighter a light gets for the color Hue Shift takes away. Saturated colors look\n"
+                   "brighter than they measure, so a paled light needs some more to look as bright.\n"
+                   "0 = same lightness as the tone mapper's color.",
+        .max = 200.f,
+        .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
         .key = "FxVignette",
         .binding = &shader_injection.custom_vignette,
         .default_value = 100.f,

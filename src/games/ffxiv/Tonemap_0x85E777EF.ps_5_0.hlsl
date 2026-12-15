@@ -80,7 +80,7 @@ void main(
   // Vanilla clips every channel at 1, which turns bright saturated lights towards the strongest
   // channels and towards white (purple neon -> pale pink). Hue Shift takes that look into HDR
   // where the game clips: after the tone mapper, hue and saturation (OKLab chroma per lightness)
-  // are blended towards the clipped vanilla color, the brightness stays the tone mapper's. The
+  // are blended towards the clipped vanilla color (see Hue Shift White), brightness below. The
   // blend follows how far the strongest channel goes past the clip (0 at 1, full from 1.5), so
   // unclipped colors (skin, most of the scene) keep the tone mapper's look. Hue and saturation go
   // together: the clip's hue alone with the HDR chroma turned clipped blonde hair lime (v2).
@@ -91,7 +91,11 @@ void main(
   float clip_amount = 0.f;
   // None stays the untouched game signal (a reference for measuring), so no Hue Shift there.
   if (CUSTOM_HUE_SHIFT > 0.f && RENODX_TONE_MAP_TYPE != TONE_MAP_TYPE_NONE) {
-    vanilla = DecodeGame(saturate(encoded));
+    // The clip of the light brought down to at most Hue Shift White times over the clip: a light
+    // far over it (neon cores) clips to plain white in vanilla; lower down only its strongest
+    // channels clip, which keeps a tint (purple neon: pink instead of white).
+    float strongest_in = max(hdr.r, max(hdr.g, hdr.b));
+    vanilla = saturate(hdr * min(1.f, renodx::math::DivideSafe(CUSTOM_HUE_SHIFT_WHITE, strongest_in, 1.f)));
     clip_amount = CUSTOM_HUE_SHIFT * saturate((max(hdr.r, max(hdr.g, hdr.b)) - 1.f) * 2.f);
   }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
@@ -106,17 +110,22 @@ void main(
   if (clip_amount > 0.f) {
     float3 mapped_lab = renodx::color::oklab::from::BT709(hdr);
     float3 vanilla_lab = renodx::color::oklab::from::BT709(vanilla);
+    float mapped_saturation = renodx::math::DivideSafe(length(mapped_lab.yz), mapped_lab.x, 0.f);
     float2 vanilla_ab = vanilla_lab.yz * renodx::math::DivideSafe(mapped_lab.x, vanilla_lab.x, 0.f);
     mapped_lab.yz = lerp(mapped_lab.yz, vanilla_ab, clip_amount);
+    // Brightness: the tone mapper's OKLab lightness, raised for the saturation lost. Saturated
+    // colors (blue, purple) look brighter than their luminance (Helmholtz-Kohlrausch), so a paled
+    // light at the same lightness looked dimmer than its own color: brightness ~ L (1 + k s),
+    // s = chroma / lightness, kept. Until 1.13 the strongest channel was kept instead, which made
+    // purple neon white at its blue channel's level: 4x the luminance (PsychoV, peak 10000:
+    // 1650 -> 7060 nits). Never above the tone mapper's strongest channel or the peak.
+    float shifted_saturation = renodx::math::DivideSafe(length(mapped_lab.yz), mapped_lab.x, 0.f);
+    mapped_lab *= (1.f + CUSTOM_HUE_SHIFT_BRIGHTNESS * mapped_saturation)
+                  / (1.f + CUSTOM_HUE_SHIFT_BRIGHTNESS * shifted_saturation);
     float3 shifted = renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(mapped_lab));
-    // Brightness follows the strongest channel, as with the clip: a saturated light the clip pales
-    // keeps its strongest channel where the tone mapper put it (at most the peak), instead of its
-    // OKLab lightness. Lightness alone left blue/purple neon that the tone mapper took to the peak
-    // in its blue channel at a third of the luminance (RenoDRT per channel: 240 nits, None: 680).
-    float mapped_strongest = max(hdr.r, max(hdr.g, hdr.b));
+    float limit = min(max(hdr.r, max(hdr.g, hdr.b)), PeakRatio());
     float strongest = max(shifted.r, max(shifted.g, shifted.b));
-    float target = min(lerp(strongest, mapped_strongest, clip_amount), PeakRatio());
-    if (strongest > 0.f) shifted *= target / strongest;
+    if (strongest > limit) shifted *= limit / strongest;
     hdr = SanitizeColor(shifted, hdr);
   }
   // Film grain: after the upscaler (ApplyGrainIntermediate, film_grain.ps_5_0.hlsl).

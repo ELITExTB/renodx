@@ -889,6 +889,19 @@ the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (cli
 55 -> 68 (clip 108), face 51 -> 64 (clip 106).
 
 
+Hue Shift v4 brightness (Dec 15, 2026, after 1.13.0): Tom measured Solution Nine's right neon
+tube at peak 10000 (JXL HDR screenshots, 200 brightest pixels): None Y 906 nits (blue channel
+8973), PsychoV Hue Shift 0 Y 1649, Hue Shift 100 Y 7062, plain white. Cause: the rule "strongest
+channel stays the tone mapper's" (from the RenoDRT 240 nit case) turns a purple light white at its
+blue channel's level. Now: OKLab lightness of the tone mapper times (1 + k s_mapped) / (1 + k
+s_shifted), s = chroma / lightness (a Helmholtz-Kohlrausch stand in, k = Hue Shift Brightness,
+default 1), capped at the tone mapper's strongest channel and the peak. Tom also wanted pink
+instead of white cores: the clip reference is taken from the light scaled to at most Hue Shift
+White (default 16) times over the clip, so only its strongest channels clip (purple -> pink).
+Both are test sliders; numpy estimate on the tube (PsychoV HS0 as mapped): white 16 -> about
+(2700, 990, 4070) nits BT.2020, Y 1620; white 100 / k 1 -> Y about 3100. To check at peak 1000 /
+1500 and with RenoDRT (the 240 nit case).
+
 ## Prism tone mapper (Dec 2026)
 
 - Jon (author of several RenoDX mods, Dragon's Dogma 2 among them) shared `prism.hlsl` on the

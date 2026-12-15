@@ -3,6 +3,20 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Changed
+- **Hue Shift brightness**: lights Hue Shift pales (purple neon) no longer get far brighter than
+  their own color. Their strongest channel used to be kept, so a purple neon tube turned white at its
+  blue channel's level: about 4x the luminance (PsychoV at peak 10000: 1650 -> 7060 nits). Now the
+  tone mapper's lightness is kept, raised a little for the color taken away (saturated colors look
+  brighter than they measure).
+
+### Added
+- **Hue Shift White** and **Hue Shift Brightness** (Advanced, for testing): how white very bright
+  lights are paled (lower keeps a tint, e.g. pink neon instead of white) and how much brighter a
+  paled light gets for the color it loses.
+
 ## 1.13.0
 
 ### Added

@@ -115,6 +115,10 @@ struct ShaderInjectData {
   PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset_to_xyz)
   PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_outset)
   float custom_prism_custom_valid;
+  float custom_hue_shift_white;       // Hue Shift: the clip reference is at most this far over the clip (lower = keeps more color)
+  float custom_hue_shift_brightness;  // Hue Shift: brightness for the color lost (Helmholtz-Kohlrausch), 0 = lightness kept
+  float padding_0;
+  float padding_1;
 };
 
 #ifdef __cplusplus
@@ -198,6 +202,8 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_BLOOM_RADIUS        shader_injection.custom_bloom_radius
 #define CUSTOM_BLOOM_MODE          shader_injection.custom_bloom_mode
 #define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
+#define CUSTOM_HUE_SHIFT_WHITE     shader_injection.custom_hue_shift_white
+#define CUSTOM_HUE_SHIFT_BRIGHTNESS shader_injection.custom_hue_shift_brightness
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 #define CUSTOM_SKY_OCCLUSION       shader_injection.custom_sky_occlusion
 #define CUSTOM_SKY_OCCLUSION_RANGE shader_injection.custom_sky_occlusion_range
