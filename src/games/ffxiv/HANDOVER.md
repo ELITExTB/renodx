@@ -901,6 +901,8 @@ White (default 16) times over the clip, so only its strongest channels clip (pur
 Both are test sliders; numpy estimate on the tube (PsychoV HS0 as mapped): white 16 -> about
 (2700, 990, 4070) nits BT.2020, Y 1620; white 100 / k 1 -> Y about 3100. To check at peak 1000 /
 1500 and with RenoDRT (the 240 nit case).
+Tom tested (Dec 15): looks good. Both sliders stay in Advanced; Hue Shift White default 80 (close
+to vanilla, users can lower it for pinker cores), Hue Shift Brightness 100.
 
 ## Prism tone mapper (Dec 2026)
 

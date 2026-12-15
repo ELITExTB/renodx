@@ -13,9 +13,9 @@ Before a release, `## Unreleased` is renamed to the version.
   brighter than they measure).
 
 ### Added
-- **Hue Shift White** and **Hue Shift Brightness** (Advanced, for testing): how white very bright
-  lights are paled (lower keeps a tint, e.g. pink neon instead of white) and how much brighter a
-  paled light gets for the color it loses.
+- **Hue Shift White** and **Hue Shift Brightness** (Advanced): how white very bright lights are
+  paled (default 80, close to vanilla; lower keeps a tint, e.g. pink neon instead of white) and how
+  much brighter a paled light gets for the color it loses.
 
 ## 1.13.0
 

@@ -884,7 +884,7 @@ inline renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "ColorGradeHueShiftWhite",
         .binding = &shader_injection.custom_hue_shift_white,
-        .default_value = 16.f,
+        .default_value = 80.f,
         .label = "Hue Shift White",
         .section = "Color Grading",
         .tooltip = "How white Hue Shift pales very bright lights. Vanilla clips a light far over its range\n"
