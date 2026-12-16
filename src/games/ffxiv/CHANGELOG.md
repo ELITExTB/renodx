@@ -13,6 +13,10 @@ Before a release, `## Unreleased` is renamed to the version.
   brighter than they measure).
 
 ### Added
+- **Eye Adaptation** (Color Grading, asked for by Spleenczar): how much the game brightens the image
+  when the view gets darker, e.g. looking at the night sky, which lifts the blacks to gray.
+  100 = vanilla, 0 = never brighter than the area's base exposure (interiors keep their own,
+  brighter base). Bloom, effects and Reactive Pupils follow it.
 - **Hue Shift White** and **Hue Shift Brightness** (Advanced): how white very bright lights are
   paled (default 80, close to vanilla; lower keeps a tint, e.g. pink neon instead of white) and how
   much brighter a paled light gets for the color it loses.

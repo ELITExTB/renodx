@@ -757,6 +757,19 @@ inline renodx::utils::settings::Settings settings = {
         .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
     },
     new renodx::utils::settings::Setting{
+        .key = "ColorGradeEyeAdaptation",
+        .binding = &shader_injection.custom_eye_adaptation,
+        .default_value = 100.f,
+        .label = "Eye Adaptation",
+        .section = "Color Grading",
+        .tooltip = "How much the game brightens the image when the view gets darker (e.g. looking at the\n"
+                   "night sky, which lifts the blacks to gray). 100 = vanilla, 0 = never brighter than the\n"
+                   "area's base exposure (interiors keep their own, brighter base).\n"
+                   "Bloom, effects and Reactive Pupils follow it.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "ColorGradeExposure",
         .binding = &shader_injection.tone_map_exposure,
         .default_value = 1.f,
@@ -1629,6 +1642,7 @@ inline void OnPresetOff() {
       {"ToneMapUINits", 203.f},
       {"WhitePoint", 0.f},
       {"ColorGradeExposure", 1.f},
+      {"ColorGradeEyeAdaptation", 100.f},
       {"ColorGradeHighlights", 50.f},
       {"ColorGradeShadows", 50.f},
       {"ColorGradeContrast", 50.f},

@@ -205,6 +205,15 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   g_ToneMapSampler). The tone map itself uses a CPU constant (cCommonTexParam.y, from a readback),
   and the post-process constant buffers are a shared pool remapped per pass, so the mod reads the
   1x1 target back itself (staging ring, 3 frames late, no stall).
+- Eye Adaptation (Dec 16, 2026, Spleenczar: at night looking at the sky brightens the image and
+  makes black gray): 0xB5910EBC replaced (EyeAdaptation_0xB5910EBC, from Tom's dump in
+  G:\Code\Shader-Dumps\ffxiv-modernize). Vanilla: previous = key / last exposure (1 if rate
+  >= 1), adapted = previous + (scene - previous) * rate, exposure = clamp(key / adapted, .x, .y),
+  cAdaptLumParam = (min, max, rate, key). Setting < 1: exposure' = min * (exposure / min)^s, and
+  the previous frame's value is undone with the inverse (^(1/s), s >= 0.01) so the adaptation runs
+  as in vanilla. Only lowers exposure (vanilla never goes below min). The game's readback, bloom,
+  VFX and the pupils all get the damped value. Risk: dark dungeons the game lifts above min get
+  darker at 0.
 - Mapping: scale = clamp((exposure / 2)^strength, 0.6, 1.6) (strength 0..1, default 0.5). Measured
   exposure (Advanced shows it live): bright daylight 1.0 (Limsa day, Garlemald at any time), Gate of
   Nald 1.39 day / 2.69 night, Tuliyollal 1.86 / 3.3, Ultima Thule 2.0, taverns and houses 3.0 (the

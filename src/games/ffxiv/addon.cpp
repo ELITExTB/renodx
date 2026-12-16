@@ -185,7 +185,8 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
     {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
     {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
-    {0xB5910EBC, {.crc32 = 0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},  // eye adaptation (1x1)
+    // Eye adaptation (1x1): Eye Adaptation damps the exposure; pupils read it back.
+    {0xB5910EBC, {.crc32 = 0xB5910EBC, .code = __0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},
     // GI and SSR: previous frame's scene copied before the bloom is added (scene_color.hpp).
     {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &scene_color::OnBloomCompositeDraw}},
     // Fullscreen fog (both variants): replaced only while Fog Strength / Hue Preservation differ from
