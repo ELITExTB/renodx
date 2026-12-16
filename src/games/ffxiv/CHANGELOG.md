@@ -1,9 +1,19 @@
 # Changelog – RenoDX Final Fantasy XIV (modernize)
 
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
-Before a release, `## Unreleased` is renamed to the version.
+Before a release, `## 1.14.0
 
-## Unreleased
+### Added
+- **Auto Exposure** (Color Grading, asked for by Spleenczar): the game's auto exposure (eye
+  adaptation), how much it brightens the image when the view gets darker, e.g. looking at the
+  night sky, which lifts the blacks to gray. 100 = vanilla, 0 = the exposure stays at the game's
+  lowest (1.0 in most places). Bloom and effects follow it; Reactive Pupils keep reacting to the
+  vanilla exposure. At low values set Black Floor Offset to 0, or dark areas get too dark.
+- **Hue Shift White** and **Hue Shift Brightness** (Advanced): how white very bright lights are
+  paled (default 80, close to vanilla; lower keeps a tint, e.g. pink neon instead of white) and how
+  much brighter a paled light gets for the color it loses.
+- **Prism Primaries Custom 2**: a second slot for your own primaries from Jon's Prism Primary
+  Tool, to compare two in game (Custom 1 keeps what you pasted before).
 
 ### Changed
 - **Hue Shift brightness**: lights Hue Shift pales (purple neon) no longer get far brighter than
@@ -11,18 +21,6 @@ Before a release, `## Unreleased` is renamed to the version.
   blue channel's level: about 4x the luminance (PsychoV at peak 10000: 1650 -> 7060 nits). Now the
   tone mapper's lightness is kept, raised a little for the color taken away (saturated colors look
   brighter than they measure).
-
-### Added
-- **Prism Primaries Custom 2**: a second slot for your own primaries from Jon's Prism Primary
-  Tool, to compare two in game (Custom 1 keeps what you pasted before).
-- **Auto Exposure** (Color Grading, asked for by Spleenczar): the game's auto exposure (eye
-  adaptation), how much it brightens the image when the view gets darker, e.g. looking at the night sky, which lifts the blacks to gray.
-  100 = vanilla, 0 = the exposure stays at the game's lowest (1.0 in most places). Bloom and
-  effects follow it; Reactive Pupils keep reacting to the vanilla exposure. At low values set Black
-  Floor Offset to 0, or dark areas get too dark.
-- **Hue Shift White** and **Hue Shift Brightness** (Advanced): how white very bright lights are
-  paled (default 80, close to vanilla; lower keeps a tint, e.g. pink neon instead of white) and how
-  much brighter a paled light gets for the color it loses.
 
 ## 1.13.0
 
