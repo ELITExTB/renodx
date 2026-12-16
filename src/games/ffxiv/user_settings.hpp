@@ -448,7 +448,6 @@ inline renodx::utils::settings::Settings settings = {
           return shader_injection.tone_map_type == TONE_MAP_TYPE_PRISM && prism_custom::ActiveSlot() != nullptr;
         },
     },
-    },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
         .label = "SDR display (Windows HDR off): brightness fixed at 80 nits (and SDR gamma with scRGB output).",
