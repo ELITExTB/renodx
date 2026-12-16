@@ -9,24 +9,17 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
-#include <cmath>
-#include <string>
 #include <utility>
-
-#include <include/reshade.hpp>
 
 #include "../../utils/platform.hpp"
 #include "../../utils/settings.hpp"
 #include "./ao_full.hpp"
-#include "./gi.hpp"
 #include "./prism_custom.hpp"
 #include "./pupils.hpp"
 #include "./scene_capture.hpp"
 #include "./scene_finish.hpp"
 #include "./shader_injection.hpp"
 #include "./sky_occlusion.hpp"
-#include "./ssr.hpp"
 
 namespace user_settings {
 
@@ -435,6 +428,7 @@ inline renodx::utils::settings::Settings settings = {
                    "Custom 1 / 2: your own, made in Jon's Prism Primary Tool (Copy HLSL, then paste below);\n"
                    "two slots to compare in game.",
         .labels = {"BT.2020", "High Integration", "Prism Default", "Custom 1", "Custom 2"},
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PRISM; },
     },
     new renodx::utils::settings::Setting{

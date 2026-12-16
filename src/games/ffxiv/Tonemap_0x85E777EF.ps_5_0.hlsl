@@ -96,7 +96,7 @@ void main(
     // channels clip, which keeps a tint (purple neon: pink instead of white).
     float strongest_in = max(hdr.r, max(hdr.g, hdr.b));
     vanilla = saturate(hdr * min(1.f, renodx::math::DivideSafe(CUSTOM_HUE_SHIFT_WHITE, strongest_in, 1.f)));
-    clip_amount = CUSTOM_HUE_SHIFT * saturate((max(hdr.r, max(hdr.g, hdr.b)) - 1.f) * 2.f);
+    clip_amount = CUSTOM_HUE_SHIFT * saturate((strongest_in - 1.f) * 2.f);
   }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
     hdr = ApplyPsychoV(hdr);
@@ -118,14 +118,21 @@ void main(
     // light at the same lightness looked dimmer than its own color: brightness ~ L (1 + k s),
     // s = chroma / lightness, kept. Until 1.13 the strongest channel was kept instead, which made
     // purple neon white at its blue channel's level: 4x the luminance (PsychoV, peak 10000:
-    // 1650 -> 7060 nits). Never above the tone mapper's strongest channel or the peak.
-    float shifted_saturation = renodx::math::DivideSafe(length(mapped_lab.yz), mapped_lab.x, 0.f);
-    mapped_lab *= (1.f + CUSTOM_HUE_SHIFT_BRIGHTNESS * mapped_saturation)
-                  / (1.f + CUSTOM_HUE_SHIFT_BRIGHTNESS * shifted_saturation);
+    // 1650 -> 7060 nits). Never above the tone mapper's strongest channel (in BT.709: no extra peak
+    // cap, a wide gamut color's BT.709 channel may lie above the peak). Only for a positive
+    // lightness: at L <= 0 (out of gamut output) the saturations turn negative and the factor could
+    // flip sign or divide by 0.
+    if (mapped_lab.x > 1e-5f) {
+      float shifted_saturation = length(mapped_lab.yz) / mapped_lab.x;
+      mapped_lab *= (1.f + CUSTOM_HUE_SHIFT_BRIGHTNESS * mapped_saturation)
+                    / (1.f + CUSTOM_HUE_SHIFT_BRIGHTNESS * shifted_saturation);
+    }
     float3 shifted = renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(mapped_lab));
-    float limit = min(max(hdr.r, max(hdr.g, hdr.b)), PeakRatio());
+    float limit = max(max(hdr.r, max(hdr.g, hdr.b)), 0.f);
     float strongest = max(shifted.r, max(shifted.g, shifted.b));
-    if (strongest > limit) shifted *= limit / strongest;
+    if (strongest > limit && strongest > 0.f) {
+      shifted *= limit / strongest;
+    }
     hdr = SanitizeColor(shifted, hdr);
   }
   // Film grain: after the upscaler (ApplyGrainIntermediate, film_grain.ps_5_0.hlsl).

@@ -127,6 +127,13 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
+// Behind the eye adaptation pass (1x1, EyeAdaptation_0xB5910EBC): the next draw undoes this
+// frame's damping with the setting it was made with; Reactive Pupils read the target back.
+void OnEyeAdaptationDrawn(reshade::api::command_list* cmd_list) {
+  shader_injection.custom_eye_adaptation_previous = shader_injection.custom_eye_adaptation;
+  pupils::OnAdaptationDrawn(cmd_list, shader_injection.custom_eye_adaptation);
+}
+
 renodx::mods::shader::CustomShaders custom_shaders = {
     {0x85E777EF,
      {
@@ -187,7 +194,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
     {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
     // Eye adaptation (1x1): Eye Adaptation damps the exposure; pupils read it back.
-    {0xB5910EBC, {.crc32 = 0xB5910EBC, .code = __0xB5910EBC, .on_drawn = &pupils::OnAdaptationDrawn}},
+    {0xB5910EBC, {.crc32 = 0xB5910EBC, .code = __0xB5910EBC, .on_drawn = &OnEyeAdaptationDrawn}},
     // GI and SSR: previous frame's scene copied before the bloom is added (scene_color.hpp).
     {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &scene_color::OnBloomCompositeDraw}},
     // Fullscreen fog (both variants): replaced only while Fog Strength / Hue Preservation differ from
@@ -494,6 +501,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         renodx::utils::settings::LoadSetting(renodx::utils::settings::global_name, user_settings::output_mode_setting);
         user_settings::active_output_mode = user_settings::output_mode_setting->GetValue();
         prism_custom::Load();
+        shader_injection.custom_eye_adaptation_previous = 1.f;  // the target starts undamped
         user_settings::use_hdr10 = user_settings::active_output_mode >= 0.5f;
         shader_injection.swap_chain_output_preset = user_settings::use_hdr10 ? 1.f : 2.f;
 

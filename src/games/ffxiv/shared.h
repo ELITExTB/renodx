@@ -100,7 +100,7 @@ struct ShaderInjectData {
   float custom_ssr_debug;           // 1 = only the screen space reflection
   float custom_water_reflection_sharpness;  // 0 = vanilla mix of trace and blur, 1 = sharp (WaterReflectionMix)
   float custom_scene_capture;  // 1 for one tone map draw: write the scene signal (scene_capture.hpp)
-  float custom_prism_primaries;  // 0 = BT.2020 (neutral), 1 = High Integration, 2 = Prism Default, 3 = Custom
+  float custom_prism_primaries;  // 0 = BT.2020 (neutral), 1 = High Integration, 2 = Prism Default, 3 = Custom 1, 4 = Custom 2
   float custom_bloom_glare;      // Glare bloom: strength of the star streaks
   // Per dispatch parameters of the mod's compute passes: set right before a dispatch (which pushes
   // the whole shader data), back to 0 after (bloom.hpp).
@@ -109,7 +109,7 @@ struct ShaderInjectData {
   float custom_pass_2;
   float custom_pass_3;
   float custom_bloom_glare_length;  // Glare bloom: length of the star streaks (1 = default)
-  // Prism Primaries "Custom" (pasted in the menu, user_settings.hpp): three 3x3 matrices row by row,
+  // Prism Primaries Custom 1 / 2 (pasted in the menu, prism_custom.hpp: the active slot): three 3x3 matrices row by row,
   // contiguous (copied as 27 floats at once), then 1 once a valid paste was read.
   PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset)
   PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset_to_xyz)
@@ -117,7 +117,7 @@ struct ShaderInjectData {
   float custom_prism_custom_valid;
   float custom_hue_shift_white;       // Hue Shift: the clip reference is at most this far over the clip (lower = keeps more color)
   float custom_hue_shift_brightness;  // Hue Shift: brightness for the color lost (Helmholtz-Kohlrausch), 0 = lightness kept
-  float padding_0;
+  float custom_eye_adaptation_previous;  // the setting at the previous adaptation draw (its damping is undone)
   float custom_eye_adaptation;  // 1 = vanilla, 0 = exposure held at the area's minimum (eye adaptation pass)
 };
 
@@ -205,6 +205,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_HUE_SHIFT_WHITE     shader_injection.custom_hue_shift_white
 #define CUSTOM_HUE_SHIFT_BRIGHTNESS shader_injection.custom_hue_shift_brightness
 #define CUSTOM_EYE_ADAPTATION      shader_injection.custom_eye_adaptation
+#define CUSTOM_EYE_ADAPTATION_PREVIOUS shader_injection.custom_eye_adaptation_previous
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 #define CUSTOM_SKY_OCCLUSION       shader_injection.custom_sky_occlusion
 #define CUSTOM_SKY_OCCLUSION_RANGE shader_injection.custom_sky_occlusion_range

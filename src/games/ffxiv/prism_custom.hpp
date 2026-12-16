@@ -14,6 +14,7 @@
 #include <cfloat>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -24,6 +25,7 @@
 #include "../../utils/platform.hpp"
 #include "../../utils/settings.hpp"
 #include "./shader_injection.hpp"
+#include "./shared.h"
 
 namespace prism_custom {
 
@@ -46,8 +48,8 @@ struct Slot {
 inline std::array<Slot, 2> slots;
 
 inline Slot* ActiveSlot() {
-  const float index = shader_injection.custom_prism_primaries - kFirstSlot;
-  return (index == 0.f || index == 1.f) ? &slots[static_cast<size_t>(index)] : nullptr;
+  const int64_t index = std::lround(shader_injection.custom_prism_primaries - kFirstSlot);
+  return (index >= 0 && index < static_cast<int64_t>(slots.size())) ? &slots[static_cast<size_t>(index)] : nullptr;
 }
 
 // The active slot's matrices into the shader data (every frame, so preset loads and the dropdown
@@ -71,11 +73,15 @@ inline bool IsPrismSeparator(char c) { return c == ',' || std::isspace(static_ca
 inline const char* ParsePrismNumbers(const char* text, const char* end, float* out) {
   for (int i = 0; i < 9; ++i) {
     while (text < end && IsPrismSeparator(*text)) ++text;
-    if (text < end && *text == '+') ++text;
+    if (text < end && *text == '+') {
+      ++text;
+    }
     const auto [next, error] = std::from_chars(text, end, out[i]);
     if (error != std::errc{} || !std::isfinite(out[i])) return nullptr;
     text = next;
-    if (text < end && (*text == 'f' || *text == 'F')) ++text;
+    if (text < end && (*text == 'f' || *text == 'F')) {
+      ++text;
+    }
   }
   return text;
 }
@@ -112,6 +118,13 @@ inline bool ParsePrismMatrix(std::string_view text, std::string_view name, float
   return false;
 }
 
+// A paste must give invertible, finite matrices (zeros or huge numbers would break Prism).
+inline bool IsInvertible(const float* m) {
+  const float determinant = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
+                            + m[2] * (m[3] * m[7] - m[4] * m[6]);
+  return std::isfinite(determinant) && std::abs(determinant) >= 1e-6f;
+}
+
 // After an edit of a slot's text field: on success its matrices are saved and go live, otherwise
 // the last valid ones stay. Each matrix must be invertible (a paste of zeros would turn Prism off).
 inline void ReadText(size_t index) {
@@ -130,9 +143,7 @@ inline void ReadText(size_t index) {
       slot.status = std::string(kNames[i]) + " not found or incomplete" + keep;
       return;
     }
-    const float determinant = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
-                              + m[2] * (m[3] * m[7] - m[4] * m[6]);
-    if (std::abs(determinant) < 1e-6f) {
+    if (!IsInvertible(m)) {
       slot.status = std::string(kNames[i]) + " can't be inverted (broken paste?)" + keep;
       return;
     }
@@ -144,7 +155,9 @@ inline void ReadText(size_t index) {
   for (size_t i = 0; i < kNames.size(); ++i) {
     std::string numbers;
     for (int j = 0; j < 9; ++j) {
-      if (j > 0) numbers += ' ';
+      if (j > 0) {
+        numbers += ' ';
+      }
       AppendPrismNumber(&numbers, values[i * 9 + j]);
     }
     reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kKeys[index][i], numbers.c_str());
@@ -165,7 +178,8 @@ inline void Load() {
                                      numbers.data(), &size)) {
         complete = false;
       } else if (ParsePrismNumbers(numbers.data(), numbers.data() + std::strlen(numbers.data()), &values[i * 9])
-                 == nullptr) {
+                     == nullptr
+                 || !IsInvertible(&values[i * 9])) {
         slot.status = "Saved custom primaries unreadable, paste them again.";
         complete = false;
       }
@@ -178,11 +192,13 @@ inline void Load() {
         text += (j % 3 == 0 ? "  " : ", ");
         AppendPrismNumber(&text, values[i * 9 + j]);
         text += 'f';
-        if (j % 3 == 2) text += (j < 8 ? ",\n" : "\n");
+        if (j % 3 == 2) {
+          text += (j < 8 ? ",\n" : "\n");
+        }
       }
       text += "};\n\n";
     }
-    text.copy(slot.text.data(), slot.text.size() - 1u);
+    slot.text[text.copy(slot.text.data(), slot.text.size() - 1u)] = '\0';
     slot.values = values;
     slot.valid = true;
     slot.ok = true;
@@ -198,7 +214,9 @@ inline void Draw() {
   if (ImGui::Button("Open Prism Primary Tool")) {
     renodx::utils::platform::LaunchURL(kToolUrl);
   }
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kToolUrl);
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("%s", kToolUrl);
+  }
   ImGui::SameLine();
   ImGui::TextDisabled("Set it up there, press Copy HLSL and paste the text below.");
   const size_t index = static_cast<size_t>(slot - slots.data());
@@ -208,7 +226,9 @@ inline void Draw() {
   }
   ImGui::TextColored(slot->ok ? ImVec4(0.5f, 0.9f, 0.5f, 1.f) : ImVec4(1.f, 0.6f, 0.4f, 1.f), "%s",
                      slot->status.c_str());
-  if (!slot->valid) ImGui::TextDisabled("Until then Prism runs with the BT.2020 primaries.");
+  if (!slot->valid) {
+    ImGui::TextDisabled("Until then Prism runs with the BT.2020 primaries.");
+  }
 }
 
 }  // namespace prism_custom

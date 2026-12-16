@@ -1100,6 +1100,27 @@ uses PrismCustom2*. Each slot keeps its own text, values and status; Apply() (ev
 ApplyDerivedSettings) copies the active slot into the one set of 27 shader floats and sets
 custom_prism_custom_valid; the shader takes it for primaries >= 3.
 
+## Melchior's review 5 (Dec 16, 2026, 1884dc06..bc57b4ca; checked by Claude)
+Fixed (all checked against the code):
+1. Auto Exposure: the history was undone with the *current* setting; a switch 100 -> 0 % in a dark
+   scene took vanilla's 3.0 as damped, 3^100 = inf, exposure spiked to max. Now
+   custom_eye_adaptation_previous (set behind each adaptation draw, addon.cpp
+   OnEyeAdaptationDrawn; 1 at start) undoes it, and the result is clamped to [min, max] (also
+   covers a changed min). float32 sim (rate 0.03, exposure 3, 100 -> 0 -> 50 -> 100 %): no spike,
+   no drift, 0 -> 100 snaps back (was a slow ramp). Melchior's steady state sim: drift < 0.03 %.
+2. Pupils: each ring copy keeps the setting it was made with; the undone value is bounded
+   [1, 10] and finite (min 1.0 assumed; a zone with a higher min gives wide pupils at low Auto
+   Exposure, not inf). Ring reset when the feature is off; a copy is read once only.
+3. PrismPrimaries had no on_change_value: one frame with the previous slot's matrices.
+4. Hue Shift: brightness factor only for OKLab L > 1e-5 (L <= 0 flipped sign or divided by 0);
+   cap = the tone mapper's strongest channel without PeakRatio (wide gamut BT.709 channels may
+   lie above the peak: discontinuity at clip_amount > 0); strongest > 0 guard.
+5. Prism Custom: IsInvertible (finite determinant) in ReadText and Load; text terminated after
+   Load; ActiveSlot by lround and bounds; braces per CXX_STYLE; shared.h comments.
+Not taken: a direct <deps/imgui/imgui.h> include in user_settings / prism_custom. settings.hpp
+defines ImTextureID before including imgui.h, a direct include first would break that. Removed
+unused includes from user_settings.hpp (array, cmath, string, reshade, gi, ssr).
+
 ## Melchior's review 4 (Dec 14, 2026, before 1.13.0, 2b20799f..842beaae; checked by Claude)
 Glare, bloom per type and the cbuffer packing came out clean. Fixed (all checked against the code):
 1. Custom Prism parser took nan/inf/1e999 as valid (strtof): now std::from_chars + isfinite, and
