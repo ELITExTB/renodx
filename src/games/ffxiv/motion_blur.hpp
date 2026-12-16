@@ -6,8 +6,9 @@
  * (moving objects: characters, mounts, NPCs) or, for static pixels and the sky, the camera's
  * reprojection (m_ProjToProjPrevMatrix + m_JitterVelocity). Right after it, while its constants and
  * depth are still bound, motion_blur_camera writes the camera's reprojection for every pixel into
- * the mod's own texture (the game's buffer is untouched). The blur then uses
- *   camera * Camera Motion Blur + (velocity - camera) * Object Motion Blur.
+ * the mod's own texture (the game's buffer is untouched). The blur then sorts each pixel: moving
+ * like the static world (velocity == camera) gets Camera Motion Blur, moving on its own gets
+ * Object Motion Blur, both along the pixel's real screen motion (see motion_blur.hlsli).
  */
 
 #pragma once

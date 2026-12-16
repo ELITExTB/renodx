@@ -1108,6 +1108,13 @@ uses PrismCustom2*. Each slot keeps its own text, values and status; Apply() (ev
 ApplyDerivedSettings) copies the active slot into the one set of 27 shader floats and sets
 custom_prism_custom_valid; the shader takes it for primaries >= 3.
 
+Motion blur split v2 (Dec 16, 2026, Red on Discord: Object only smears the own character): the
+blur vector was camera * Camera + (velocity - camera) * Object. A followed character has screen
+velocity ~0, so its object part was -camera: smeared by the camera's motion. Now each pixel keeps
+its own velocity and only the strength is chosen: Camera where velocity == camera reprojection
+(static world), Object where they differ (faded over 0.25..1 px per frame of difference). The
+followed character stays sharp, limbs / weapons / NPCs blur by their real screen motion.
+
 ## Melchior's review 5 (Dec 16, 2026, 1884dc06..bc57b4ca; checked by Claude)
 Fixed (all checked against the code):
 1. Auto Exposure: the history was undone with the *current* setting; a switch 100 -> 0 % in a dark

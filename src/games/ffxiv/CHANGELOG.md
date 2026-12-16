@@ -3,6 +3,15 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Fixed
+- **Object Motion Blur smeared your own character** (reported by Red): a character the camera
+  follows barely moves on screen, but its blur was taken from its motion through the world, so it
+  smeared like the background would. Now every pixel blurs along its real screen motion; Object
+  Motion Blur sets how much for things moving on their own, Camera Motion Blur for the rest. Your
+  character stays sharp while running, swinging arms, weapons and passing NPCs still blur.
+
 ## 1.14.0
 
 ### Added

@@ -911,7 +911,8 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Object Motion Blur",
         .section = "Motion Blur",
-        .tooltip = "Blur from the objects' own motion (characters, mounts, NPCs, animations), on top of the camera's.",
+        .tooltip = "Blur of things moving on their own (characters, mounts, NPCs, animations), by how fast they move\n"
+                   "on screen: a character the camera follows stays sharp, its swinging arms or weapon blur.",
         .max = 100.f,
         .is_enabled = []() { return shader_injection.custom_motion_blur != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
