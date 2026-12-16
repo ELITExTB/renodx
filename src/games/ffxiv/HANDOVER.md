@@ -230,9 +230,17 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 ### After a game patch
 0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the
    dump and how often each is bound in the traces (named shaders one per line, the generated light
-   wrappers as a count). `python parse_trace.py <reshade.log> <folder>` writes each traced frame as
-   one line per draw/dispatch (shaders, render targets, SRVs, UAVs, viewport) to grep a pass's
-   inputs and outputs. Both were used for the Dawntrail benchmark port (`../ffxivbenchmark`).
+   wrappers as a count). `python parse_trace.py <reshade.log> <folder>` writes each trace (one
+   frame each) as trace_<name>.txt, one line per draw/dispatch (shaders, render targets, SRVs,
+   UAVs, viewport) to grep a pass's inputs and outputs; it lists the traces (log time, draws,
+   known areas) and asks for a name for each. Both were used for the Dawntrail benchmark port
+   (`../ffxivbenchmark`).
+   `python index_shaders.py <dump folder>` writes shaders_index.csv into the dump: per shader its
+   type, files (cso/asm/hlsl), cbuffers and their variables, textures, samplers, UAVs, outputs,
+   instruction count, and the role / area / mod column from SHADERS.md (known shaders by area;
+   add a row there for every shader the mod starts to hook or read). It also lists the hooked
+   shaders missing from that dump. For a new chat: Tom runs it after each dump, Claude reads the
+   one CSV instead of thousands of files.
 1. DevKit: dump all shaders. Disassemble every `.cso` to `.asm` (fxc `/dumpbin`), then decompile the
    ones that work with 3Dmigoto (`cmd_Decompiler.exe -D *.cso`). The full `.asm` set is the
    reference: check every hand ported game shader against it instruction by instruction (3Dmigoto

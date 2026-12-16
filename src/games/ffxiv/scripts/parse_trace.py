@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Turns a RenoDX DevKit trace (reshade.log) into one compact line per draw, dispatch, copy and
-clear, one file per traced frame. Much easier to read and grep than the raw log.
+"""Turns the RenoDX DevKit traces in a reshade.log into one clean file per trace: one compact line
+per draw, dispatch, copy and clear, without the rest of the log. Each DevKit trace is one frame.
+
+It lists the traces it finds (log time, draws, viewport, the known areas from ../SHADERS.md that
+show up) and asks for a name for each, first to last, e.g. "charactermenu_open" for
+trace_charactermenu_open.txt. An empty answer keeps the number (trace_1.txt).
 
 Line format (resource handles shortened to their last 6 hex digits):
   <index> draw(...)     vs=<hash> ps=<hash> rt=<render targets> ds=<depth> vp=<w>x<h>@<x>,<y> t=<slot>:<srv>,...
@@ -10,14 +14,17 @@ t= lists the pixel shader SRVs for draws and the compute SRVs for dispatches. Th
 one the game set; the mod's own passes and pushes don't show up in a trace.
 
 Usage: python parse_trace.py <reshade.log> <output folder>
-  Writes <output folder>/frame<N>.txt and prints the number of lines per frame.
-  Typical use: grep the frames for a hash (lower case, e.g. 0x85e777ef) and read the lines
+  Without a console to ask in (piped), the traces are written as trace_<N>.txt.
+  Typical use: grep the traces for a hash (lower case, e.g. 0x85e777ef) and read the lines
   around it to see what the pass reads and writes.
 """
 
 import os
 import re
 import sys
+from collections import Counter
+
+from index_shaders import known_roles
 
 RE_PIPELINE = re.compile(r"bind_pipeline\(0x[0-9a-f]+, layout: 0x[0-9a-f]+, (.*)\)$")
 RE_SHADER = re.compile(r"(vertex_shader|pixel_shader|compute_shader): (0x[0-9a-f]+)")
@@ -26,6 +33,9 @@ RE_DEPTH = re.compile(r"on_bind_depth_stencil\((.*)\)")
 RE_VIEWPORT = re.compile(r"OnBindViewports\(([^,]+), ([^,]+), ([^,]+), ([^,]+),")
 RE_PUSH = re.compile(r"push_descriptors\(0x[0-9a-f]+\[(\d)\]\[(\d+)\], type: (\w+), stages: (\w+) \(\w+\), (.*)\)\[")
 RE_RESOURCE = re.compile(r"res:\s*(0x[0-9a-f]+)")
+RE_TIME = re.compile(r"^(\d{2}:\d{2}:\d{2})")
+RE_HASH = re.compile(r"\b(?:vs|ps|cs)=(0x[0-9a-f]{8})\b")
+RE_SIZE = re.compile(r"vp=(\d+x\d+)@")
 STAGE_KEYS = {"vertex_shader": "vs", "pixel_shader": "ps", "compute_shader": "cs"}
 
 
@@ -57,7 +67,8 @@ def parse(path):
     body = line.split("[RenoDX DevKit] ", 1)[1].rstrip()
     if body.startswith("--- Frame"):
       frame = []
-      frames.append(frame)
+      time = RE_TIME.match(line)
+      frames.append({"time": time.group(1) if time else "?", "lines": frame})
       continue
     if frame is None:
       continue
@@ -99,17 +110,60 @@ def parse(path):
   return frames
 
 
+def summary(frame, roles):
+  lines = frame["lines"]
+  draws = sum(1 for line in lines if line.startswith(("draw", "drawi")))
+  dispatches = sum(1 for line in lines if line.startswith("dispatch"))
+  sizes = Counter(match.group(1) for line in lines for match in [RE_SIZE.search(line)] if match)
+  areas = sorted({roles["0x" + shader_hash[2:].upper()]["area"]
+                  or roles["0x" + shader_hash[2:].upper()]["role"].replace(" (generated)", "")
+                  for line in lines for shader_hash in RE_HASH.findall(line)
+                  if "0x" + shader_hash[2:].upper() in roles})
+  main_size = sizes.most_common(1)[0][0] if sizes else "-"
+  return (f"log {frame['time']}, {draws} draws, {dispatches} dispatches, mostly {main_size}, "
+          f"areas: {', '.join(areas) or '-'}")
+
+
+def ask_name(number, used):
+  while True:
+    answer = input(f"  Name for trace {number} (empty: {number}): ").strip().lower()
+    for letter, spelled in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+      answer = answer.replace(letter, spelled)
+    name = re.sub(r"[^a-z0-9_-]+", "_", answer).strip("_") or str(number)
+    if name not in used:
+      return name
+    print(f"  '{name}' is already used, please pick another one.")
+
+
 def main(argv):
   if len(argv) != 2:
     print(__doc__)
     return 1
   frames = parse(argv[0])
+  if not frames:
+    print("No DevKit trace found (no '--- Frame ---' line from the RenoDX DevKit).")
+    return 1
+  roles = known_roles()
+  summaries = [summary(frame, roles) for frame in frames]
+  print(f"{len(frames)} traces found:")
+  for number, text in enumerate(summaries, 1):
+    print(f"  {number}: {text}")
+  interactive = sys.stdin.isatty()
   os.makedirs(argv[1], exist_ok=True)
-  for number, frame in enumerate(frames):
-    with open(os.path.join(argv[1], f"frame{number}.txt"), "w") as out:
-      for index, line in enumerate(frame):
+  used = set()
+  for number, (frame, text) in enumerate(zip(frames, summaries), 1):
+    if interactive:
+      print(f"Trace {number}: {text}")
+      name = ask_name(number, used)
+    else:
+      name = str(number)
+    used.add(name)
+    path = os.path.join(argv[1], f"trace_{name}.txt")
+    with open(path, "w") as out:
+      out.write(f"# {name}: {text}\n")
+      for index, line in enumerate(frame["lines"]):
         out.write(f"{index:5d} {line}\n")
-  print(f"{len(frames)} frames, lines per frame: {[len(frame) for frame in frames]}")
+    print(f"  -> {path}")
   return 0
 
 
