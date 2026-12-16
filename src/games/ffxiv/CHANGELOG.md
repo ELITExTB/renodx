@@ -13,8 +13,8 @@ Before a release, `## Unreleased` is renamed to the version.
   brighter than they measure).
 
 ### Added
-- **Eye Adaptation** (Color Grading, asked for by Spleenczar): how much the game brightens the image
-  when the view gets darker, e.g. looking at the night sky, which lifts the blacks to gray.
+- **Auto Exposure** (Color Grading, asked for by Spleenczar): the game's auto exposure (eye
+  adaptation), how much it brightens the image when the view gets darker, e.g. looking at the night sky, which lifts the blacks to gray.
   100 = vanilla, 0 = the exposure stays at the game's lowest (1.0 in most places). Bloom and
   effects follow it; Reactive Pupils keep reacting to the vanilla exposure. At low values set Black
   Floor Offset to 0, or dark areas get too dark.

@@ -205,7 +205,7 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   g_ToneMapSampler). The tone map itself uses a CPU constant (cCommonTexParam.y, from a readback),
   and the post-process constant buffers are a shared pool remapped per pass, so the mod reads the
   1x1 target back itself (staging ring, 3 frames late, no stall).
-- Eye Adaptation (Dec 16, 2026, Spleenczar: at night looking at the sky brightens the image and
+- Auto Exposure (setting label; key ColorGradeEyeAdaptation, field custom_eye_adaptation) (Dec 16, 2026, Spleenczar: at night looking at the sky brightens the image and
   makes black gray): 0xB5910EBC replaced (EyeAdaptation_0xB5910EBC, from Tom's dump in
   G:\Code\Shader-Dumps\ffxiv-modernize). Vanilla: previous = key / last exposure (1 if rate
   >= 1), adapted = previous + (scene - previous) * rate, exposure = clamp(key / adapted, .x, .y),

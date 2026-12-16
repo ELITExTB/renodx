@@ -760,12 +760,12 @@ inline renodx::utils::settings::Settings settings = {
         .key = "ColorGradeEyeAdaptation",
         .binding = &shader_injection.custom_eye_adaptation,
         .default_value = 100.f,
-        .label = "Eye Adaptation",
+        .label = "Auto Exposure",
         .section = "Color Grading",
-        .tooltip = "How much the game brightens the image when the view gets darker (e.g. looking at the\n"
-                   "night sky, which lifts the blacks to gray). 100 = vanilla, 0 = the exposure stays at the\n"
-                   "game's lowest (1.0 in most places). Bloom and effects follow it; Reactive Pupils keep\n"
-                   "reacting to the vanilla exposure.\n"
+        .tooltip = "The game's auto exposure (eye adaptation): how much it brightens the image when the\n"
+                   "view gets darker (e.g. looking at the night sky, which lifts the blacks to gray).\n"
+                   "100 = vanilla, 0 = the exposure stays at the game's lowest (1.0 in most places).\n"
+                   "Bloom and effects follow it; Reactive Pupils keep reacting to the vanilla exposure.\n"
                    "At low values set Black Floor Offset to 0, or dark areas get too dark.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
