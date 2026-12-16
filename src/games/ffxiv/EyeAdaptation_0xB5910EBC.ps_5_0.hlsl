@@ -30,9 +30,6 @@ float4 main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0) : SV_TARGET0 {
   float luminance = max(0.001f, (scene_luminance - previous_luminance) * cAdaptLumParam.z + previous_luminance);
   float exposure = min(max(cAdaptLumParam.w / luminance, cAdaptLumParam.x), cAdaptLumParam.y);
 
-  // .w (vanilla 1, read by nobody we know of): while damped, the undamped exposure for Reactive
-  // Pupils; at 100 % the output stays exactly vanilla's.
-  float vanilla_exposure = damped ? exposure : 1.f;
   if (damped) exposure = exposure_min * pow(max(exposure / exposure_min, 1e-6f), strength);
-  return float4(exposure.xxx, vanilla_exposure);
+  return float4(exposure.xxx, 1.f);  // R32_FLOAT target: only .x is kept (pupils undo the damping)
 }

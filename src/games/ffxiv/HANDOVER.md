@@ -212,8 +212,8 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   cAdaptLumParam = (min, max, rate, key). Setting < 1: exposure' = min * (exposure / min)^s, and
   the previous frame's value is undone with the inverse (^(1/s), s >= 0.01) so the adaptation runs
   as in vanilla. Only lowers exposure (vanilla never goes below min). The game's readback, bloom,
-  VFX get the damped value; .w carries the vanilla exposure (vanilla wrote 1 there) and pupils.hpp
-  reads it for 4 channel formats (the debug line shows the format id), else .x. Tom: at 0 the
+  VFX get the damped value. The target is R32_FLOAT (format 41), so pupils.hpp undoes the damping
+  on the CPU (min taken as 1.0, kAdaptationMin) and the pupils follow the vanilla exposure. Tom: at 0 the
   exposure sits at 1.00x day and night (min 1.0 where tested; the old note "Ul'dah 3.0 at noon"
   would mean a higher min there, unchecked); Black Floor Offset -0.02 then too dark, 0 fine; bloom
   weaker in absolute terms (it follows the exposure). Risk: dark dungeons get darker at 0.

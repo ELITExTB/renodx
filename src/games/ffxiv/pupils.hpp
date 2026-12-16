@@ -39,6 +39,7 @@ inline constexpr float kReferenceExposure = 2.f;
 inline constexpr float kResponse = 1.f;
 inline constexpr float kMinScale = 0.6f;  // pupils narrower than this or wider than kMaxScale look wrong
 inline constexpr float kMaxScale = 1.6f;
+inline constexpr float kAdaptationMin = 1.f;  // the game's exposure minimum (cAdaptLumParam.x), 1.0 wherever measured
 
 struct State {
   reshade::api::device* device = nullptr;  // first D3D11 device, see ao_full::State
@@ -46,7 +47,7 @@ struct State {
   reshade::api::format format = reshade::api::format::unknown;
   uint32_t copies = 0u;
   float exposure = 0.f;          // last value read back (.x, the one the game uses), 0: none yet
-  float vanilla_exposure = 0.f;  // .w: before Eye Adaptation, see EyeAdaptation_0xB5910EBC
+  float vanilla_exposure = 0.f;  // before Eye Adaptation (undone from exposure)
   bool unsupported_logged = false;
 };
 
@@ -133,31 +134,19 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
     reshade::api::subresource_data mapped = {};
     if (device->map_texture_region(readback, 0u, nullptr, reshade::api::map_access::read_only, &mapped)
         && mapped.data != nullptr) {
-      // .x: the exposure the game uses (damped by Eye Adaptation), .w while damped: vanilla's (the
-      // pupils follow it), written by EyeAdaptation_0xB5910EBC; formats without alpha only have .x.
-      const auto* texel = static_cast<const uint8_t*>(mapped.data);
-      const bool damped = injection->custom_eye_adaptation < 1.f;
       switch (state.format) {
         case reshade::api::format::r32_float:
         case reshade::api::format::r32g32_float:
         case reshade::api::format::r32g32b32_float:
         case reshade::api::format::r32g32b32a32_float:
-          std::memcpy(&state.exposure, texel, sizeof(float));
-          state.vanilla_exposure = state.exposure;
-          if (damped && state.format == reshade::api::format::r32g32b32a32_float) {
-            std::memcpy(&state.vanilla_exposure, texel + 3u * sizeof(float), sizeof(float));
-          }
+          std::memcpy(&state.exposure, mapped.data, sizeof(float));
           break;
         case reshade::api::format::r16_float:
         case reshade::api::format::r16g16_float:
         case reshade::api::format::r16g16b16a16_float: {
-          std::array<DirectX::PackedVector::HALF, 4> half = {};
-          std::memcpy(half.data(), texel,
-                      (state.format == reshade::api::format::r16g16b16a16_float ? 4u : 1u) * sizeof(DirectX::PackedVector::HALF));
-          state.exposure = DirectX::PackedVector::XMConvertHalfToFloat(half[0]);
-          state.vanilla_exposure = (damped && state.format == reshade::api::format::r16g16b16a16_float
-                                        ? DirectX::PackedVector::XMConvertHalfToFloat(half[3])
-                                        : state.exposure);
+          DirectX::PackedVector::HALF half = 0u;
+          std::memcpy(&half, mapped.data, sizeof(half));
+          state.exposure = DirectX::PackedVector::XMConvertHalfToFloat(half);
           break;
         }
         default:
@@ -168,6 +157,15 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
             reshade::log::message(reshade::log::level::warning, message.c_str());
           }
           break;
+      }
+      // Eye Adaptation damps the exposure (EyeAdaptation_0xB5910EBC: min * (e / min)^s); the pupils
+      // follow vanilla's, so undo it. The target is R32_FLOAT (format 41, Tom Dec 16), no room for
+      // a second value; the minimum is 1.0 wherever tested. Float precision is enough even at the
+      // shader's s = 0.01 (1.0167 -> 5.2).
+      state.vanilla_exposure = state.exposure;
+      if (injection->custom_eye_adaptation < 1.f && state.exposure > 0.f) {
+        state.vanilla_exposure = kAdaptationMin
+                                 * std::pow(state.exposure / kAdaptationMin, 1.f / std::max(injection->custom_eye_adaptation, 0.01f));
       }
       device->unmap_texture_region(readback, 0u);
     }

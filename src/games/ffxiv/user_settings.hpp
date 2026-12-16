@@ -764,7 +764,8 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Color Grading",
         .tooltip = "How much the game brightens the image when the view gets darker (e.g. looking at the\n"
                    "night sky, which lifts the blacks to gray). 100 = vanilla, 0 = the exposure stays at the\n"
-                   "game's lowest (1.0 in most places). Bloom and effects follow it, Reactive Pupils don't.\n"
+                   "game's lowest (1.0 in most places). Bloom and effects follow it; Reactive Pupils keep\n"
+                   "reacting to the vanilla exposure.\n"
                    "At low values set Black Floor Offset to 0, or dark areas get too dark.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
@@ -1512,9 +1513,8 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::CUSTOM,
         .section = "Characters",
         .on_draw = []() {
-          ImGui::Text("Eye adaptation: exposure %.4f (vanilla %.4f, format %u), pupil scale %.2f",
-                      pupils::state.exposure, pupils::state.vanilla_exposure,
-                      static_cast<uint32_t>(pupils::state.format), shader_injection.custom_pupil_scale);
+          ImGui::Text("Eye adaptation: exposure %.4f (vanilla %.4f), pupil scale %.2f", pupils::state.exposure,
+                      pupils::state.vanilla_exposure, shader_injection.custom_pupil_scale);
           return false;
         },
         .is_visible = []() { return pupils::Enabled() && IsAdvancedMode(); },
