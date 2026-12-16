@@ -106,7 +106,7 @@ float3 ApplyPrism(float3 hdr) {
     inset = PRISM_DEFAULT_INSET;
     outset = PRISM_DEFAULT_OUTSET;
     inset_to_xyz = PRISM_DEFAULT_INSET_TO_XYZ;
-  } else if (CUSTOM_PRISM_PRIMARIES == 3.f && CUSTOM_PRISM_CUSTOM_VALID != 0.f) {
+  } else if (CUSTOM_PRISM_PRIMARIES >= 3.f && CUSTOM_PRISM_CUSTOM_VALID != 0.f) {
     inset = CUSTOM_PRISM_MATRIX(custom_prism_inset);
     outset = CUSTOM_PRISM_MATRIX(custom_prism_outset);
     inset_to_xyz = CUSTOM_PRISM_MATRIX(custom_prism_inset_to_xyz);

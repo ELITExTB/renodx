@@ -13,6 +13,8 @@ Before a release, `## Unreleased` is renamed to the version.
   brighter than they measure).
 
 ### Added
+- **Prism Primaries Custom 2**: a second slot for your own primaries from Jon's Prism Primary
+  Tool, to compare two in game (Custom 1 keeps what you pasted before).
 - **Auto Exposure** (Color Grading, asked for by Spleenczar): the game's auto exposure (eye
   adaptation), how much it brightens the image when the view gets darker, e.g. looking at the night sky, which lifts the blacks to gray.
   100 = vanilla, 0 = the exposure stays at the game's lowest (1.0 in most places). Bloom and

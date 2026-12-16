@@ -1094,6 +1094,12 @@ Removed; After Tone Map stays (Hue Shift White covers the pinker look).
   field text from them. Shader data: 27 floats (PRISM_CUSTOM_MATRIX_FIELDS, contiguous, copied by
   memcpy) + custom_prism_custom_valid; without a valid paste Custom runs the BT.2020 matrices.
 
+Prism Custom moved to prism_custom.hpp (Dec 16, 2026) with two slots (Prism Primaries 3 = Custom 1,
+4 = Custom 2, for A/B). Custom 1 keeps the ini keys PrismCustomInset/InsetToXyz/Outset, Custom 2
+uses PrismCustom2*. Each slot keeps its own text, values and status; Apply() (every frame from
+ApplyDerivedSettings) copies the active slot into the one set of 27 shader floats and sets
+custom_prism_custom_valid; the shader takes it for primaries >= 3.
+
 ## Melchior's review 4 (Dec 14, 2026, before 1.13.0, 2b20799f..842beaae; checked by Claude)
 Glare, bloom per type and the cbuffer packing came out clean. Fixed (all checked against the code):
 1. Custom Prism parser took nan/inf/1e999 as valid (strtof): now std::from_chars + isfinite, and
