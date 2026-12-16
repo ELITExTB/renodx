@@ -6,6 +6,7 @@
 // so dark views (a night sky filling the screen) no longer lift the whole image; bright views sit
 // at the minimum in vanilla anyway. The previous frame's value is undone first, so the adaptation
 // itself runs as in vanilla.
+// Tom (Dec 16): at 0 the exposure stays at 1.00x day and night (the minimum is 1.0 where tested).
 #include "./shared.h"
 
 cbuffer cAdaptLumParam : register(b0) {
@@ -29,6 +30,9 @@ float4 main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0) : SV_TARGET0 {
   float luminance = max(0.001f, (scene_luminance - previous_luminance) * cAdaptLumParam.z + previous_luminance);
   float exposure = min(max(cAdaptLumParam.w / luminance, cAdaptLumParam.x), cAdaptLumParam.y);
 
+  // .w (vanilla 1, read by nobody we know of): while damped, the undamped exposure for Reactive
+  // Pupils; at 100 % the output stays exactly vanilla's.
+  float vanilla_exposure = damped ? exposure : 1.f;
   if (damped) exposure = exposure_min * pow(max(exposure / exposure_min, 1e-6f), strength);
-  return float4(exposure.xxx, 1.f);
+  return float4(exposure.xxx, vanilla_exposure);
 }

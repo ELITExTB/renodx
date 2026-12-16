@@ -98,20 +98,6 @@ void main(
     vanilla = saturate(hdr * min(1.f, renodx::math::DivideSafe(CUSTOM_HUE_SHIFT_WHITE, strongest_in, 1.f)));
     clip_amount = CUSTOM_HUE_SHIFT * saturate((max(hdr.r, max(hdr.g, hdr.b)) - 1.f) * 2.f);
   }
-  // Hue Shift Mode Before Tone Map (test, Dec 2026): only the hue turns towards the clip's, before
-  // the tone mapper; chroma and lightness stay the input's, so how far a light pales towards white
-  // is left to the tone mapper (PsychoV, RenoDRT and Prism keep their own look in highlights).
-  if (clip_amount > 0.f && CUSTOM_HUE_SHIFT_MODE == 1.f) {
-    float3 input_lab = renodx::color::oklab::from::BT709(hdr);
-    float3 vanilla_lab = renodx::color::oklab::from::BT709(vanilla);
-    // The clip at the input's lightness: a plain white clip pulls no hue, only shortens the blend.
-    float2 vanilla_ab = vanilla_lab.yz * renodx::math::DivideSafe(input_lab.x, vanilla_lab.x, 0.f);
-    float chroma = length(input_lab.yz);
-    float2 blended_ab = lerp(input_lab.yz, vanilla_ab, clip_amount);
-    input_lab.yz = blended_ab * renodx::math::DivideSafe(chroma, length(blended_ab), 1.f);
-    hdr = SanitizeColor(renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(input_lab)), hdr);
-    clip_amount = 0.f;
-  }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
     hdr = ApplyPsychoV(hdr);
   } else if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_RENODRT) {

@@ -212,8 +212,11 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   cAdaptLumParam = (min, max, rate, key). Setting < 1: exposure' = min * (exposure / min)^s, and
   the previous frame's value is undone with the inverse (^(1/s), s >= 0.01) so the adaptation runs
   as in vanilla. Only lowers exposure (vanilla never goes below min). The game's readback, bloom,
-  VFX and the pupils all get the damped value. Risk: dark dungeons the game lifts above min get
-  darker at 0.
+  VFX get the damped value; .w carries the vanilla exposure (vanilla wrote 1 there) and pupils.hpp
+  reads it for 4 channel formats (the debug line shows the format id), else .x. Tom: at 0 the
+  exposure sits at 1.00x day and night (min 1.0 where tested; the old note "Ul'dah 3.0 at noon"
+  would mean a higher min there, unchecked); Black Floor Offset -0.02 then too dark, 0 fine; bloom
+  weaker in absolute terms (it follows the exposure). Risk: dark dungeons get darker at 0.
 - Mapping: scale = clamp((exposure / 2)^strength, 0.6, 1.6) (strength 0..1, default 0.5). Measured
   exposure (Advanced shows it live): bright daylight 1.0 (Limsa day, Garlemald at any time), Gate of
   Nald 1.39 day / 2.69 night, Tuliyollal 1.86 / 3.3, Ultima Thule 2.0, taverns and houses 3.0 (the
@@ -918,6 +921,11 @@ the input's lightness (a white clip pulls no hue), then rescaled to the input's 
 unchanged; no post shift then. Earlier pre tone map attempts (1.8/1.9 clip shift incl. saturation:
 PsychoV paled it again to near white; v3 Uncharted 2 hue: too blue) differed: saturation was moved
 too, or the reference had no hue at white cores (Hue Shift White now gives one). A/B test pending.
+Result (Dec 16, Tom's screenshots, tube top 300 px): PsychoV Before 729 nits rose-white with a
+yellow streak at the tube edge (the near-white clip's slight yellow flips the blended hue);
+RenoDRT 569 / Prism 586 flat saturated magenta (hue only keeps full chroma, and neither tone
+mapper pales to white by itself). Fixing needs saturation again = the 1.8/1.9 double paling.
+Removed; After Tone Map stays (Hue Shift White covers the pinker look).
 
 ## Prism tone mapper (Dec 2026)
 

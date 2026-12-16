@@ -45,7 +45,8 @@ struct State {
   std::array<reshade::api::resource, kReadbackFrames> readback = {};
   reshade::api::format format = reshade::api::format::unknown;
   uint32_t copies = 0u;
-  float exposure = 0.f;  // last value read back, 0: none yet
+  float exposure = 0.f;          // last value read back (.x, the one the game uses), 0: none yet
+  float vanilla_exposure = 0.f;  // .w: before Eye Adaptation, see EyeAdaptation_0xB5910EBC
   bool unsupported_logged = false;
 };
 
@@ -68,6 +69,7 @@ inline void DestroyReadback(reshade::api::device* device) {
   state.format = reshade::api::format::unknown;
   state.copies = 0u;
   state.exposure = 0.f;
+  state.vanilla_exposure = 0.f;
 }
 
 inline void OnInitDevice(reshade::api::device* device) {
@@ -131,19 +133,31 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
     reshade::api::subresource_data mapped = {};
     if (device->map_texture_region(readback, 0u, nullptr, reshade::api::map_access::read_only, &mapped)
         && mapped.data != nullptr) {
+      // .x: the exposure the game uses (damped by Eye Adaptation), .w while damped: vanilla's (the
+      // pupils follow it), written by EyeAdaptation_0xB5910EBC; formats without alpha only have .x.
+      const auto* texel = static_cast<const uint8_t*>(mapped.data);
+      const bool damped = injection->custom_eye_adaptation < 1.f;
       switch (state.format) {
         case reshade::api::format::r32_float:
         case reshade::api::format::r32g32_float:
         case reshade::api::format::r32g32b32_float:
         case reshade::api::format::r32g32b32a32_float:
-          std::memcpy(&state.exposure, mapped.data, sizeof(float));
+          std::memcpy(&state.exposure, texel, sizeof(float));
+          state.vanilla_exposure = state.exposure;
+          if (damped && state.format == reshade::api::format::r32g32b32a32_float) {
+            std::memcpy(&state.vanilla_exposure, texel + 3u * sizeof(float), sizeof(float));
+          }
           break;
         case reshade::api::format::r16_float:
         case reshade::api::format::r16g16_float:
         case reshade::api::format::r16g16b16a16_float: {
-          DirectX::PackedVector::HALF half = 0u;
-          std::memcpy(&half, mapped.data, sizeof(half));
-          state.exposure = DirectX::PackedVector::XMConvertHalfToFloat(half);
+          std::array<DirectX::PackedVector::HALF, 4> half = {};
+          std::memcpy(half.data(), texel,
+                      (state.format == reshade::api::format::r16g16b16a16_float ? 4u : 1u) * sizeof(DirectX::PackedVector::HALF));
+          state.exposure = DirectX::PackedVector::XMConvertHalfToFloat(half[0]);
+          state.vanilla_exposure = (damped && state.format == reshade::api::format::r16g16b16a16_float
+                                        ? DirectX::PackedVector::XMConvertHalfToFloat(half[3])
+                                        : state.exposure);
           break;
         }
         default:
@@ -159,8 +173,8 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
     }
   }
 
-  if (state.exposure > 0.f) {
-    injection->custom_pupil_scale = std::clamp(std::pow(state.exposure / kReferenceExposure, kResponse * setting_strength / 100.f),
+  if (state.vanilla_exposure > 0.f) {
+    injection->custom_pupil_scale = std::clamp(std::pow(state.vanilla_exposure / kReferenceExposure, kResponse * setting_strength / 100.f),
                                                kMinScale, kMaxScale);
   } else {
     injection->custom_pupil_scale = 1.f;

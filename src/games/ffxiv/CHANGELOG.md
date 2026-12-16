@@ -15,14 +15,12 @@ Before a release, `## Unreleased` is renamed to the version.
 ### Added
 - **Eye Adaptation** (Color Grading, asked for by Spleenczar): how much the game brightens the image
   when the view gets darker, e.g. looking at the night sky, which lifts the blacks to gray.
-  100 = vanilla, 0 = never brighter than the area's base exposure (interiors keep their own,
-  brighter base). Bloom, effects and Reactive Pupils follow it.
+  100 = vanilla, 0 = the exposure stays at the game's lowest (1.0 in most places). Bloom and
+  effects follow it; Reactive Pupils keep reacting to the vanilla exposure. At low values set Black
+  Floor Offset to 0, or dark areas get too dark.
 - **Hue Shift White** and **Hue Shift Brightness** (Advanced): how white very bright lights are
   paled (default 80, close to vanilla; lower keeps a tint, e.g. pink neon instead of white) and how
   much brighter a paled light gets for the color it loses.
-- **Hue Shift Mode** (Advanced, for testing): After Tone Map (as before) or Before Tone Map (hue
-  only): only the hue of clipped lights turns towards the SDR clip, before the tone mapper, which
-  then pales them its own way, so PsychoV, RenoDRT and Prism keep more of their look.
 
 ## 1.13.0
 

@@ -117,7 +117,7 @@ struct ShaderInjectData {
   float custom_prism_custom_valid;
   float custom_hue_shift_white;       // Hue Shift: the clip reference is at most this far over the clip (lower = keeps more color)
   float custom_hue_shift_brightness;  // Hue Shift: brightness for the color lost (Helmholtz-Kohlrausch), 0 = lightness kept
-  float custom_hue_shift_mode;  // 0 = after the tone mapper (hue, saturation, brightness), 1 = before it (hue only)
+  float padding_0;
   float custom_eye_adaptation;  // 1 = vanilla, 0 = exposure held at the area's minimum (eye adaptation pass)
 };
 
@@ -204,7 +204,6 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
 #define CUSTOM_HUE_SHIFT_WHITE     shader_injection.custom_hue_shift_white
 #define CUSTOM_HUE_SHIFT_BRIGHTNESS shader_injection.custom_hue_shift_brightness
-#define CUSTOM_HUE_SHIFT_MODE      shader_injection.custom_hue_shift_mode
 #define CUSTOM_EYE_ADAPTATION      shader_injection.custom_eye_adaptation
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 #define CUSTOM_SKY_OCCLUSION       shader_injection.custom_sky_occlusion
