@@ -117,6 +117,7 @@ inline void RestorePrismLabel() {
 inline constexpr float kBloomVanilla = 0.f;
 inline constexpr float kBloomPyramid = 1.f;
 inline constexpr float kBloomGlare = 2.f;
+inline constexpr float kBloomConvolution = 3.f;
 
 struct BloomModeValues {
   float bloom = 1.f;
@@ -130,10 +131,12 @@ struct BloomModeValues {
 inline BloomModeValues bloom_vanilla_values;
 inline BloomModeValues bloom_pyramid_values;
 inline BloomModeValues bloom_glare_values;
+inline BloomModeValues bloom_convolution_values;
 
 inline BloomModeValues& BloomValues(float mode) {
   if (mode == kBloomPyramid) return bloom_pyramid_values;
   if (mode == kBloomGlare) return bloom_glare_values;
+  if (mode == kBloomConvolution) return bloom_convolution_values;
   return bloom_vanilla_values;
 }
 
@@ -183,6 +186,8 @@ inline renodx::utils::settings::Setting* BloomModeSetting(float mode, renodx::ut
     setting.key += "Pyramid";
   } else if (mode == kBloomGlare && setting.key != "FxBloomGlareStrength" && setting.key != "FxBloomGlareLength") {
     setting.key += "Glare";
+  } else if (mode == kBloomConvolution) {
+    setting.key += "Convolution";
   }
   setting.is_visible = [mode, visible = setting.is_visible]() {
     return shader_injection.custom_bloom_mode == mode && visible();
@@ -199,6 +204,34 @@ inline renodx::utils::settings::Setting* BloomStrengthSetting(float mode) {
       .label = "Bloom",
       .section = "Bloom",
       .tooltip = "Linear scale of the bloom. 100 = vanilla, 0 = off.",
+      .max = 200.f,
+      .parse = [](float value) { return value * 0.01f; },
+  });
+}
+
+inline renodx::utils::settings::Setting* BloomGlareSetting(float mode) {
+  return BloomModeSetting(mode, {
+      .key = "FxBloomGlareStrength",
+      .binding = &BloomValues(mode).glare,
+      .default_value = 50.f,
+      .label = "Glare",
+      .section = "Bloom",
+      .tooltip = (mode == kBloomGlare ? "Strength of the star rays of very bright lights. 0 = only the glow."
+                                      : "Strength of the stars of very bright lights (rays and a faint colored ring).\n"
+                                        "0 = only the glow, and the convolution is skipped."),
+      .max = 100.f,
+      .parse = [](float value) { return value * 0.01f; },
+  });
+}
+
+inline renodx::utils::settings::Setting* BloomGlareLengthSetting(float mode) {
+  return BloomModeSetting(mode, {
+      .key = "FxBloomGlareLength",
+      .binding = &BloomValues(mode).glare_length,
+      .default_value = 100.f,
+      .label = "Glare Length",
+      .section = "Bloom",
+      .tooltip = "Length of the star rays. 100 = default.",
       .max = 200.f,
       .parse = [](float value) { return value * 0.01f; },
   });
@@ -822,45 +855,36 @@ inline renodx::utils::settings::Settings settings = {
                    "Pyramid: six levels, a wider and smoother glow (Jimenez, Call of Duty: AW).\n"
                    "Glare: like a lens or the eye: a tight core and a long faint veil, and very bright\n"
                    "lights throw six rayed stars (Glare, Glare Length).\n"
+                   "Convolution: like Glare, but the stars are convolved by FFT: smooth rays and a faint\n"
+                   "colored ring around very bright lights. Costs a bit more GPU time than Glare.\n"
                    "All use the game's threshold. Each type keeps its own settings below.",
-        .labels = {"Vanilla", "Pyramid", "Glare"},
+        .labels = {"Vanilla", "Pyramid", "Glare", "Convolution"},
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
     BloomStrengthSetting(kBloomVanilla),
     BloomStrengthSetting(kBloomPyramid),
     BloomStrengthSetting(kBloomGlare),
-    BloomModeSetting(kBloomGlare, {
-        .key = "FxBloomGlareStrength",
-        .binding = &bloom_glare_values.glare,
-        .default_value = 50.f,
-        .label = "Glare",
-        .section = "Bloom",
-        .tooltip = "Strength of the star rays of very bright lights. 0 = only the glow.",
-        .max = 100.f,
-        .parse = [](float value) { return value * 0.01f; },
-    }),
-    BloomModeSetting(kBloomGlare, {
-        .key = "FxBloomGlareLength",
-        .binding = &bloom_glare_values.glare_length,
-        .default_value = 100.f,
-        .label = "Glare Length",
-        .section = "Bloom",
-        .tooltip = "Length of the star rays. 100 = default.",
-        .max = 200.f,
-        .parse = [](float value) { return value * 0.01f; },
-    }),
+    BloomStrengthSetting(kBloomConvolution),
+    BloomGlareSetting(kBloomGlare),
+    BloomGlareSetting(kBloomConvolution),
+    BloomGlareLengthSetting(kBloomGlare),
+    BloomGlareLengthSetting(kBloomConvolution),
     BloomSaturationSetting(kBloomVanilla),
     BloomSaturationSetting(kBloomPyramid),
     BloomSaturationSetting(kBloomGlare),
+    BloomSaturationSetting(kBloomConvolution),
     BloomThresholdSetting(kBloomVanilla),
     BloomThresholdSetting(kBloomPyramid),
     BloomThresholdSetting(kBloomGlare),
+    BloomThresholdSetting(kBloomConvolution),
     BloomKneeSetting(kBloomVanilla),
     BloomKneeSetting(kBloomPyramid),
     BloomKneeSetting(kBloomGlare),
+    BloomKneeSetting(kBloomConvolution),
     BloomRadiusSetting(kBloomVanilla),
     BloomRadiusSetting(kBloomPyramid),
     BloomRadiusSetting(kBloomGlare),
+    BloomRadiusSetting(kBloomConvolution),
     new renodx::utils::settings::Setting{
         .key = "FogStrength",
         .binding = &shader_injection.custom_fog_strength,

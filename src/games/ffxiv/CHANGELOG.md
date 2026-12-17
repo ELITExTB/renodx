@@ -11,6 +11,10 @@ Before a release, `## Unreleased` is renamed to the version.
   GitHub once per game start whether a newer release exists; a green dot on the Info button and a
   link on the Info page show it. Nothing else is sent, and you can switch it off on the Info page.
 - The Info page shows the release version (for example v1.15.0) instead of a build date.
+- **Bloom Type Convolution**: like Glare (tight core, long veil), but the stars of very bright
+  lights are a real 2D convolution (FFT): six smooth rays and a faint colored ring around lamps,
+  spell cores and neon. Glare and Glare Length work as in Glare; Glare 0 skips the convolution.
+  Costs a bit more GPU time and about 36 MB of video memory, only while selected.
 
 ### Fixed
 - **Object Motion Blur smeared your own character** (reported by Red): a character the camera

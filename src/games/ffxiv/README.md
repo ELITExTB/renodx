@@ -85,7 +85,9 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Setting | Default | What it does |
 |---|---|---|
 | Bloom | 100 | Strength of the game's bloom (0 = off). |
-| Bloom Type | Vanilla | *Vanilla*: the game's two blur levels. *Pyramid*: six levels, a wider and smoother glow (after Jimenez, Call of Duty: Advanced Warfare). |
+| Bloom Type | Vanilla | *Vanilla*: the game's two blur levels. *Pyramid*: six levels, a wider and smoother glow (after Jimenez, Call of Duty: Advanced Warfare). *Glare*: a tight core, a long faint veil and six rayed stars on very bright lights. *Convolution*: like Glare, but the stars are convolved by FFT: smooth rays and a faint colored ring (a bit more GPU time). Each type keeps its own settings. |
+| Glare *(Glare, Convolution)* | 50 | Strength of the stars (0 = only the glow). |
+| Glare Length *(Glare, Convolution)* | 100 | Length of the star rays. |
 | Bloom Saturation *(Advanced)* | 50 | Color push of the bloom (50 = vanilla). |
 | Bloom Threshold Lift *(Advanced)* | 0.00 | Raises the bloom threshold so mid-bright surfaces stop glowing. |
 | Bloom Knee *(Advanced)* | 0.00 | Soft transition around the threshold. |

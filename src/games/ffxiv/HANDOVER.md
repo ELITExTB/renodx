@@ -1208,6 +1208,38 @@ characters after the 9 ini numbers (only hand edits).
 6. Taken: menu::Configure checks the header pass before the setting's own is_visible.
 7. Not taken: LoadSetting is deprecated but works; left as is.
 
+## Bloom Convolution (Dec 17, 2026): Melchior's way A v2, reviewed by Claude
+- FxBloomMode 3 "Convolution" (bloom.hpp, bloom_fft*.hlsl): Glare's pyramid (upsample_glare
+  weights) plus stars convolved by FFT, added in the last upsample (bloom_upsample_convolution)
+  with energy 18 * Glare, the same as Glare's streaks (3 axes * 1 / (1 - a) * (1 - a) * 6).
+- Grid 1024 x 512 (shared.h), the bright pass resampled into the 768 x 384 middle (4 taps,
+  StarSource weighting shared with bloom_streak). Forward DIF (rows / 1024, columns / 512), inverse
+  DIT, no bit reversal: verified against numpy (1D and 2D, error ~1e-13). R, G in RGBA32F, B in
+  RG32F, ping-pong; kernel spectrum RGBA32F (real, divided per channel by its frequency 0 value in
+  the column pass: each channel's kernel sums to 1, neutral white); stars RGBA16F. 36 MB, only in
+  this mode. Kernel rebuilt when the bright pass size or Glare Length changes (3 passes).
+- Kernel (bloom_fft_kernel), in bright pass texels (CUSTOM_PASS_0/1 = texels per grid texel, so
+  round at any aspect and like Glare at any resolution): Glare's 3 axes (15/75/135 deg), its decay
+  (-1 / log GlareAttenuation), antialiased gaussian lines ~0.6 grid texels wide, + 0.02 per texel;
+  corona ring r 14, w 4.5, 10 % of the energy; channel scale 0.92 / 1 / 1.09 (red further).
+  Each part divided by its analytic integral (checked numerically: 0.90 / 0.10 within 1 %, down to
+  0.86 at 200 % in 1080p where the window cuts; the frequency-0 division evens that out).
+- Changes to Melchior's v2 (checked numerically before building):
+  1. His corona (weight 0.03) took 51-75 % of the kernel's energy and the rays 18-44 %, moving
+     2.4x with Glare Length: per part normalization with fixed shares instead.
+  2. His total normalization gave the stars about 1/18 of Glare's energy at the same slider.
+  3. Wrap-around reach is the whole zero border (256 across, 128 up/down), not one side's
+     padding: window 200-248 / 96-124 grid texels instead of 88-124 / 44-62.
+  4. Rays as gaussian lines along Glare's axes instead of pow(|cos 3 theta|, 48) wedges point
+     sampled per texel (dotted near the source), and Glare's decay instead of 12 / 26 / 52 with
+     1 / (r + 1.5). No core term (the pyramid has one), no atan2.
+  5. ao_full::Dispatch already takes a group size (1 for one group per row / column): no extra
+     helper. No separate normalize pass (the column pass divides by the frequency 0 value).
+  6. The last pass reuses bloom_upsample.hlsli (tent + stars, alpha from the tent like Glare);
+     its sample is clamped to the window's texel centers (the border may hold wrapped light).
+- Untested in game so far: build, Gridania / Solution Nine balance against Glare, sun at the
+  screen edges (no light on the opposite edge), mode switches and Glare Length drags (rebuild).
+
 ## Bloom Glare (Dec 13, 2026): Melchior's way B, reviewed by Claude
 - FxBloomMode 2 "Glare" (bloom.hpp, bloom_*.hlsl): same pyramid, but level 0 decodes the bright
   pass to linear (bloom_downsample_linear: Gather per channel and square per texel, the taps sit

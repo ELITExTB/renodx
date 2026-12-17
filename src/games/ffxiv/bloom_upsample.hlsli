@@ -1,5 +1,6 @@
 // Upsample: 3x3 tent of the coarser level (t_source), blended over the level being written
-// (t_detail). BLOOM_FINAL: the last step onto the bright pass resolution, only the tent.
+// (t_detail). BLOOM_FINAL: the last step onto the bright pass resolution, only the tent (plus
+// Glare's streaks or Convolution's stars).
 #include "./bloom_common.hlsli"
 
 [numthreads(8, 8, 1)]
@@ -35,6 +36,18 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const float3 streaks = max(t_detail.Load(int3(vThreadID.xy, 0)).rgb, 0.f);
   const float streak_scale = (1.f - GlareAttenuation()) * 6.f * CUSTOM_BLOOM_GLARE;
   result.rgb += streaks * streak_scale;
+#endif
+#ifdef BLOOM_CONVOLUTION
+  // Convolution: the stars (t21, the FFT grid, the bright pass in its window; unbound when Glare
+  // is 0). Each channel's kernel sums to 1; kStarEnergy gives the star Glare's energy: its three
+  // axes sum about 1 / (1 - attenuation) each, times streak_scale = (1 - attenuation) * 6 * Glare
+  // makes 18 * Glare. Clamped to the window's texel centers: the border may hold light that
+  // wrapped around.
+  static const float kStarEnergy = 18.f;
+  const float2 active = float2(BLOOM_FFT_ACTIVE_WIDTH, BLOOM_FFT_ACTIVE_HEIGHT);
+  const float2 grid_texel = clamp(uv * active, 0.5f, active - 0.5f) + float2(BLOOM_FFT_PAD_X, BLOOM_FFT_PAD_Y);
+  const float3 stars = t_detail.SampleLevel(s_linear_clamp, grid_texel / float2(BLOOM_FFT_WIDTH, BLOOM_FFT_HEIGHT), 0).rgb;
+  result.rgb += max(stars, 0.f) * (kStarEnergy * CUSTOM_BLOOM_GLARE);
 #endif
 #else
   // Lerp keeps the result a normalized blend of all levels; each level gets (1 - scatter) and

@@ -14,6 +14,16 @@
   float name##_7;                        \
   float name##_8;
 
+// Bloom Convolution (bloom.hpp, bloom_fft.hlsli): the FFT grid (powers of two) and the window the
+// bright pass is resampled into. The zero border is the kernel's reach before light wraps around
+// into the picture: up to the whole border, 256 texels across and 128 up or down.
+#define BLOOM_FFT_WIDTH         1024u
+#define BLOOM_FFT_HEIGHT        512u
+#define BLOOM_FFT_ACTIVE_WIDTH  768u
+#define BLOOM_FFT_ACTIVE_HEIGHT 384u
+#define BLOOM_FFT_PAD_X         128u  // (width - active width) / 2
+#define BLOOM_FFT_PAD_Y         64u
+
 struct ShaderInjectData {
   float peak_white_nits;
   float diffuse_white_nits;
@@ -63,7 +73,7 @@ struct ShaderInjectData {
   float custom_motion_blur;
   float custom_motion_blur_shutter;  // shutter speed, 1/x seconds
   float custom_motion_blur_samples;
-  float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid, 2 = Glare (bloom.hpp)
+  float custom_bloom_mode;  // 0 = the game's blur chain, 1 = the mod's pyramid, 2 = Glare, 3 = Convolution (bloom.hpp)
   float custom_hue_shift;   // 0 = hue of the tone mapped signal, 1 = hue of a soft per channel curve (vanilla like)
   float custom_sky_occlusion;        // 0..1, large scale AO from the height map (sky_occlusion.hpp)
   float custom_sky_occlusion_range;  // meters
@@ -101,14 +111,14 @@ struct ShaderInjectData {
   float custom_water_reflection_sharpness;  // 0 = vanilla mix of trace and blur, 1 = sharp (WaterReflectionMix)
   float custom_scene_capture;  // 1 for one tone map draw: write the scene signal (scene_capture.hpp)
   float custom_prism_primaries;  // 0 = BT.2020 (neutral), 1 = High Integration, 2 = Prism Default, 3 = Custom 1, 4 = Custom 2
-  float custom_bloom_glare;      // Glare bloom: strength of the star streaks
+  float custom_bloom_glare;      // Glare / Convolution bloom: strength of the stars
   // Per dispatch parameters of the mod's compute passes: set right before a dispatch (which pushes
   // the whole shader data), back to 0 after (bloom.hpp).
   float custom_pass_0;
   float custom_pass_1;
   float custom_pass_2;
   float custom_pass_3;
-  float custom_bloom_glare_length;  // Glare bloom: length of the star streaks (1 = default)
+  float custom_bloom_glare_length;  // Glare / Convolution bloom: length of the star rays (1 = default)
   // Prism Primaries Custom 1 / 2 (pasted in the menu, prism_custom.hpp: the active slot): three 3x3 matrices row by row,
   // contiguous (copied as 27 floats at once), then 1 once a valid paste was read.
   PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset)
