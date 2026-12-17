@@ -58,6 +58,7 @@
 #include "./user_settings.hpp"
 #include "./presets.hpp"
 #include "./info_page.hpp"
+#include "./update_check.hpp"
 
 namespace {
 
@@ -423,6 +424,7 @@ void UpdateDisplayMode(reshade::api::swapchain* swapchain) {
 void OnPresentAlways(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect* source_rect, const reshade::api::rect* dest_rect, uint32_t dirty_rect_count, const reshade::api::rect* dirty_rects) {
   UpdateDisplayMode(swapchain);
   user_settings::ApplyDerivedSettings();
+  update_check::Start();  // once per game start, if the player opted in
   static uint32_t frame = 0u;
   shader_injection.custom_frame_index = static_cast<float>(++frame % 64u);
 
@@ -490,6 +492,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       if (!initialized) {
         menu::Configure(&user_settings::settings);
         menu::draw_info = &info_page::DrawInfo;
+        menu::info_badge = &update_check::Badge;
         menu::before_page_draw = &user_settings::HidePrismInSimpleMode;
         menu::after_page_draw = &user_settings::RestorePrismLabel;
         renodx::mods::shader::force_pipeline_cloning = true;
@@ -501,6 +504,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         renodx::utils::settings::LoadSetting(renodx::utils::settings::global_name, user_settings::output_mode_setting);
         user_settings::active_output_mode = user_settings::output_mode_setting->GetValue();
         prism_custom::Load();
+        update_check::Load();
         shader_injection.custom_eye_adaptation_previous = 1.f;  // the target starts undamped
         user_settings::use_hdr10 = user_settings::active_output_mode >= 0.5f;
         shader_injection.swap_chain_output_preset = user_settings::use_hdr10 ? 1.f : 2.f;

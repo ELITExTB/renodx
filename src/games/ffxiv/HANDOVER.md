@@ -22,7 +22,8 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 - **Releases:** rename `## Unreleased` to the version, push; the release (tag `ffxiv-vX.Y.Z`,
   target `ffxiv-modernize`) is created on GitHub by hand with that section as notes. Tag pushes
   from automation are blocked. The new tag starts `.github/workflows/release-ffxiv.yml`, which
-  builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
+  writes `release_version.h` from the tag (the version the Info page shows and the update check
+  compares), builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
   notes from the CHANGELOG section plus a link to the README at that tag), no manual build needed. If the branch already has newer
   commits, the tag must point at the release commit: the release form's target list only shows
   the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
@@ -525,7 +526,7 @@ Open, not changed:
   Effects, Lighting; Characters sits on Effects until it has more than the pupils; mapped from the setting's section in `menu::Configure`), a search
   over label, section, tooltip and key, flat section headings, and an info page (`DrawInfo` in
   addon.cpp: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
-  values the shaders actually use, versions of the addon, ReShade, Dalamud and DLSS, "Copy all" for
+  values the shaders actually use, versions of the addon (release version or "dev build"), ReShade, Dalamud and DLSS, "Copy all" for
   bug reports). Layout after Rat's Endfield mod (github.com/ItsTheSewerRat/renodx, endfield-unified,
   MIT). The controls stay RenoDX's own: the menu only wraps each setting's `is_visible` and swaps
   the overlay callback (`menu::Use` after `settings::Use`), drawing `settings::OnRegisterOverlay`
@@ -540,6 +541,21 @@ Open, not changed:
   key | 0x100 Ctrl | 0x200 Shift | 0x400 Alt, stored as PresetHotkey0..3 in the renodx section;
   `SwitchPreset` takes RenoDX's own path (Off callback or LoadSettings, then OnPresetChanged).
   Quiet while the menu's text fields have the keyboard (`menu::text_input_tick`, 200 ms).
+- **Update check and release version (Dec 17, 2026, `update_check.hpp`)**: opt-in, Tom's design.
+  Until answered, the Info button carries a yellow "(!)" (`menu::info_badge`) and the top of the
+  Info page asks "Check for updates?" with Yes/No; the answer is stored as `UpdateCheckAsked` /
+  `UpdateCheck` in the `renodx` config section (global, not per preset, untouched by Reset All),
+  then the question becomes a checkbox. With Yes, `Start` (from OnPresentAlways, a no-op after
+  the first call) runs one background thread per game start: WinHTTP GET of
+  api.github.com/repos/ELITExTB/renodx/releases?per_page=50 (all releases, not releases/latest:
+  the fork also has Evercold releases), the newest `ffxiv-vX.Y.Z` tag_name wins. A newer version
+  than our own puts a green dot on the Info button and "vX.Y.Z available" plus a button to the
+  release page; failures show only a grey "Couldn't reach GitHub" on the Info page. The thread
+  holds a module reference (GetModuleHandleEx + FreeLibraryAndExitThread; its work sits in its own
+  scope because that call skips destructors). Own version: the release workflow writes
+  `release_version.h` (`#define RENODX_FFXIV_VERSION "X.Y.Z"`, git-ignored) before the build;
+  without it (local builds) the Info page shows "dev build <file version>" and never the green dot.
+  To try the green dot locally, create that file with an older version and build.
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the
   bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view

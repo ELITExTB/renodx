@@ -51,6 +51,8 @@ static char search[128] = {};
 
 // Extra content at the top of the info page (runtime info, drawn by the addon).
 static void (*draw_info)(reshade::api::effect_runtime* runtime) = nullptr;
+// Marker on the info page button: 0 none, 1 yellow "(!)" (a question waits there), 2 green dot (news).
+static int (*info_badge)() = nullptr;
 // Around the drawing of the page's settings only (no presets can load there): for options a slider
 // hides in some modes without its value range shrinking for presets and resets (user_settings.hpp,
 // tone mapper labels).
@@ -208,6 +210,21 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
         page = index;
       }
       ImGui::PopStyleColor(3);
+      const int badge = (index == 0 && info_badge != nullptr) ? info_badge() : 0;
+      if (badge != 0) {
+        // Right of the centered label.
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const ImVec2 max = ImGui::GetItemRectMax();
+        const float x = (min.x + max.x + ImGui::CalcTextSize(kPages[index].name).x) * 0.5f + spacing * 2.f;
+        const float font_size = ImGui::GetFontSize();
+        auto* draw_list = ImGui::GetWindowDrawList();
+        if (badge == 1) {
+          draw_list->AddText(ImVec2(x, (min.y + max.y - font_size) * 0.5f), IM_COL32(255, 210, 0, 255), "(!)");
+        } else {
+          draw_list->AddCircleFilled(ImVec2(x + font_size * 0.3f, (min.y + max.y) * 0.5f), font_size * 0.25f,
+                                     IM_COL32(80, 220, 100, 255));
+        }
+      }
     }
     ImGui::PopStyleVar();
     ImGui::TextWrapped("%s", kPages[page].description);

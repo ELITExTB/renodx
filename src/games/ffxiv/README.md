@@ -20,6 +20,9 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 5. Open the ReShade overlay (Home key) and go to the RenoDX tab. The settings are split into pages
    (Info, HDR & Color, Effects, Lighting), the search field finds any setting by name.
    For bug reports, the **Info** page has a "Copy all" button with your setup.
+   The first time, the **Info** page asks whether the mod may check for updates (off unless you
+   say yes). If you do, it asks GitHub once per game start whether a newer release exists, and a
+   green dot on the Info button links to it. Nothing else is sent; you can switch it off there.
    The game starts on preset 1; turn on **Remember Last Preset** (Info page) to keep the last one.
    **Preset Hotkeys** (Info page) switch presets without the overlay: click, then press a key
    (Ctrl, Shift, Alt allowed). The game sees the key too, so prefer combinations like Ctrl + F1.

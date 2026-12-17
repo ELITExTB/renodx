@@ -21,6 +21,7 @@
 #include "./menu.hpp"
 #include "./presets.hpp"
 #include "./shader_injection.hpp"
+#include "./update_check.hpp"
 #include "./user_settings.hpp"
 
 namespace info_page {
@@ -29,6 +30,8 @@ inline HMODULE addon_module = nullptr;  // the add-on's own module, for its vers
 
 // Info page of the menu: what a bug report needs. Each value can be clicked to copy it, or all at once.
 inline void DrawInfo(reshade::api::effect_runtime* runtime) {
+  update_check::Draw();
+
   std::vector<std::pair<std::string, std::string>> rows;
   auto* device = runtime->get_device();
   std::array<char, 256> gpu = {};
@@ -60,7 +63,9 @@ inline void DrawInfo(reshade::api::effect_runtime* runtime) {
                     "peak " + std::to_string(static_cast<int>(shader_injection.peak_white_nits))
                         + ", game " + std::to_string(static_cast<int>(shader_injection.diffuse_white_nits))
                         + ", UI " + std::to_string(static_cast<int>(shader_injection.graphics_white_nits)));
-  rows.emplace_back("RenoDX FFXIV", menu::LoadedVersion(addon_module));
+  rows.emplace_back("RenoDX FFXIV", (update_check::kVersion.empty()
+                                         ? "dev build " + menu::LoadedVersion(addon_module)
+                                         : "v" + std::string(update_check::kVersion)));
   rows.emplace_back("ReShade", menu::LoadedVersion(reshade::internal::get_reshade_module_handle()));
   rows.emplace_back("Dalamud", menu::LoadedVersion(GetModuleHandleW(L"Dalamud.Boot.dll")));
   rows.emplace_back("DLSS", menu::LoadedVersion(GetModuleHandleW(L"nvngx_dlss.dll")));
