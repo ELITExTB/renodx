@@ -228,14 +228,15 @@ inline void Draw() {
     case State::kDone:
       if (IsNewer(latest, kVersion)) {
         ImGui::TextColored(kAvailableColor, "v%s available", latest.c_str());
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Open release page")) {
-          renodx::utils::platform::LaunchURL(kReleaseUrl, latest);
-        }
       } else if (kVersion.empty()) {
         ImGui::TextDisabled("Latest release: v%s (this is a local build)", latest.c_str());
       } else {
         ImGui::TextDisabled("Up to date");
+        break;
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Open release page")) {
+        renodx::utils::platform::LaunchURL(kReleaseUrl, latest);
       }
       break;
     case State::kFailed:
