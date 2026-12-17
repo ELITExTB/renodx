@@ -11,6 +11,7 @@
 // rays 18-44 %, moving with the length); window losses and the per channel sums are evened out by
 // the division by the spectrum's value at frequency 0 (bloom_fft_columns).
 // Window: the reach before light wraps into the picture (shared.h), a bit inside.
+// Written to an RGBA32F texture: the values (about 1e-6 to 1e-2) are mostly below FP16's normal range.
 #include "./bloom_common.hlsli"
 
 static const float kCoronaShare = 0.1f;

@@ -1,6 +1,8 @@
 // Bloom, Convolution: forward FFT of one row (bloom_fft.hlsli). CUSTOM_PASS_2: 0 = the image (t20 =
 // the bright pass, resampled into the window with 4 taps against aliasing of thin neon, weighted
 // like Glare's streak source), 1 = the kernel (t20 = bloom_fft_kernel's output). u0 = R, G, u1 = B.
+// Only the image is divided by N: the kernel's spectrum is divided by its own frequency 0 value
+// later, and with 1 / N that value fell below the 1e-6 guard above 4K (Melchior, review 7).
 #define FFT_N BLOOM_FFT_WIDTH
 #define FFT_LOG2 10u
 #include "./shared.h"
@@ -27,7 +29,9 @@ void main(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID) {
       }
       value *= 0.25f;
     }
-    value *= 1.f / float(FFT_N);
+    if (CUSTOM_PASS_2 < 0.5f) {
+      value *= 1.f / float(FFT_N);
+    }
     s_rg[x] = float4(value.r, 0.f, value.g, 0.f);
     s_b[x] = float2(value.b, 0.f);
   }

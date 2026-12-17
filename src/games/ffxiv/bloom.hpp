@@ -82,7 +82,8 @@ struct State {
   std::array<ao_full::Texture, 2> streak_negative;
   std::array<ao_full::Texture, 2> streak_sum;
   // Convolution mode, on the FFT grid: R, G and B spectra (ping-pong between the rows and the
-  // columns), the kernel's spectrum (real), and the kernel / the convolved stars.
+  // columns; spectrum_rg[1] also holds the kernel while it is built), the kernel's spectrum
+  // (real), and the convolved stars.
   std::array<ao_full::Texture, 2> spectrum_rg;
   std::array<ao_full::Texture, 2> spectrum_b;
   ao_full::Texture kernel_spectrum;
@@ -169,7 +170,13 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 // Behind the bright pass: its render target is the pyramid's source. Runs the whole pyramid.
 inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
   state.result_ready = false;
-  if (!Enabled()) return;
+  if (!Enabled()) {
+    // Vanilla / preset Off: free the pyramid and the Glare / Convolution textures (up to ~40 MB).
+    if (state.width != 0u && cmd_list->get_device() == state.device) {
+      DestroyTextures(state.device);
+    }
+    return;
+  }
   if (state.downsample.handle == 0u || state.upsample.handle == 0u
       || state.upsample_final.handle == 0u || state.linear_clamp.handle == 0u
       || ao_full::state.constants_layout.handle == 0u) {
@@ -313,19 +320,22 @@ inline void OnBrightPassDrawn(reshade::api::command_list* cmd_list) {
         ao_full::Dispatch(cmd_list, pipeline, (rows ? 1u : BLOOM_FFT_WIDTH), (rows ? BLOOM_FFT_HEIGHT : 1u), 1u);
       };
       if (state.kernel_width != width || state.kernel_height != height || state.kernel_length != injection->custom_bloom_glare_length) {
-        // Kernel in bright pass texels per grid texel (bloom_fft_kernel), then its spectrum.
+        // Kernel in bright pass texels per grid texel (bloom_fft_kernel), then its spectrum. The
+        // kernel goes to spectrum_rg[1] (RGBA32F, free until the image's column pass): in the RGBA16F
+        // stars texture most of its values were FP16 subnormals.
         injection->custom_pass_0 = static_cast<float>(width) / static_cast<float>(BLOOM_FFT_ACTIVE_WIDTH);
         injection->custom_pass_1 = static_cast<float>(height) / static_cast<float>(BLOOM_FFT_ACTIVE_HEIGHT);
-        ao_full::PushUavs(cmd_list, 0, {state.stars.uav, {0u}});
+        ao_full::PushUavs(cmd_list, 0, {state.spectrum_rg[1].uav, {0u}});
         ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}});
         ao_full::Dispatch(cmd_list, state.fft_kernel, BLOOM_FFT_WIDTH, BLOOM_FFT_HEIGHT);
         injection->custom_pass_2 = 1.f;  // kernel
         ao_full::PushUavs(cmd_list, 0, {state.spectrum_rg[0].uav, state.spectrum_b[0].uav});
-        ao_full::PushSrvs(cmd_list, 20, {state.stars.srv, {0u}, {0u}});
+        ao_full::PushSrvs(cmd_list, 20, {state.spectrum_rg[1].srv, {0u}, {0u}});
         transform(state.fft_rows, true);
         ao_full::PushUavs(cmd_list, 0, {state.kernel_spectrum.uav, {0u}});
         ao_full::PushSrvs(cmd_list, 20, {state.spectrum_rg[0].srv, state.spectrum_b[0].srv, {0u}});
         transform(state.fft_columns, false);
+        ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}});  // the image's rows write spectrum_rg[0] / b[0] next
         state.kernel_width = width;
         state.kernel_height = height;
         state.kernel_length = injection->custom_bloom_glare_length;

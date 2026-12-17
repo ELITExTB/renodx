@@ -159,9 +159,14 @@ inline DWORD WINAPI Run(LPVOID module) {
       if (close == std::string_view::npos) break;
       const std::string_view tag = json.substr(position + 1, close - position - 1);
       if (!tag.starts_with(kTagPrefix)) continue;
-      if (const size_t prerelease = json.find(kPrereleaseKey, close); prerelease != std::string_view::npos) {
-        const size_t value = skip_spaces(skip_spaces(prerelease + kPrereleaseKey.size()) + 1);
-        if (value <= json.size() && json.substr(value, 4) == "true") continue;
+      // Only within this release (up to the next tag_name), and only as a key (followed by ':').
+      const size_t release_end = json.find(kKey, close);
+      if (const size_t prerelease = json.find(kPrereleaseKey, close); prerelease < release_end) {
+        const size_t colon = skip_spaces(prerelease + kPrereleaseKey.size());
+        if (colon < json.size() && json[colon] == ':') {
+          const size_t value = skip_spaces(colon + 1);
+          if (json.substr(value, 4) == "true") continue;
+        }
       }
       const std::string_view version_text = tag.substr(kTagPrefix.size());
       Version version = {};

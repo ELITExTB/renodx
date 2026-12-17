@@ -1237,8 +1237,20 @@ characters after the 9 ini numbers (only hand edits).
      helper. No separate normalize pass (the column pass divides by the frequency 0 value).
   6. The last pass reuses bloom_upsample.hlsli (tent + stars, alpha from the tent like Glare);
      its sample is clamped to the window's texel centers (the border may hold wrapped light).
-- Untested in game so far: build, Gridania / Solution Nine balance against Glare, sun at the
-  screen edges (no light on the opposite edge), mode switches and Glare Length drags (rebuild).
+- Tested in game (Dec 17): Gridania at night and Solution Nine, Auto Exposure 100 and 0. Mean
+  brightness around a Gridania lantern identical to Glare (15.2 / 15.2 nits): the energy holds.
+  Convolution reads softer; the corona hardly shows on large lights (kCoronaShare, kRayWidening
+  are the knobs if wanted).
+- Melchior's review 7 (checked by Claude), fixed:
+  1. The kernel was divided by N too: its frequency 0 value scales with 1 / (bright pass texels
+     per grid texel)^2 and fell under the 1e-6 guard above 4K (5120 x 2160: 8.1e-7). Only the
+     image is divided by N now (the kernel's value is 0.14-2.3).
+  2. Vanilla / preset Off returned before freeing anything: the 36 MB stayed. DestroyTextures there.
+  3. The spatial kernel went through the RGBA16F stars texture, mostly as FP16 subnormals: it now
+     uses spectrum_rg[1] (RGBA32F, free during the build).
+  4. t20 / t21 cleared after the kernel build (debug layer warning for the UAV bind next).
+  5. parse_trace.py: Ctrl+Z with the number's name taken looped forever; now the first free
+     "<number>_<n>". update_check: "prerelease" only within the release and only as a key.
 
 ## Bloom Glare (Dec 13, 2026): Melchior's way B, reviewed by Claude
 - FxBloomMode 2 "Glare" (bloom.hpp, bloom_*.hlsl): same pyramid, but level 0 decodes the bright

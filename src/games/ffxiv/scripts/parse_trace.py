@@ -129,8 +129,11 @@ def ask_name(number, used):
   while True:
     try:
       answer = input(f"  Name for trace {number} (empty: {number}): ")
-    except EOFError:  # Ctrl+Z / Ctrl+D: number as name
-      answer = ""
+    except EOFError:  # Ctrl+Z / Ctrl+D: the number, or the first free "<number>_<n>" (no prompt again)
+      name, suffix = str(number), 2
+      while name in used:
+        name, suffix = f"{number}_{suffix}", suffix + 1
+      return name
     answer = unicodedata.normalize("NFC", answer).strip().lower()
     for letter, spelled in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
       answer = answer.replace(letter, spelled)
