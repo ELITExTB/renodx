@@ -126,7 +126,8 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
   // buffer replaces (restored by the backup). SSR itself only runs compute passes (own backup).
   {
-    const performance::Scope scope(cmd_list, performance::SCREEN_SPACE_REFLECTIONS, ssr::Enabled());
+    // The composite draws twice a frame; SSR runs at the first.
+    const performance::Scope scope(cmd_list, performance::SCREEN_SPACE_REFLECTIONS, ssr::Enabled() && !ssr::Ran());
     ssr::OnBackgroundCompositeDraw(cmd_list);
   }
   if (gi::Enabled() && !gi::state.ran_this_frame) {
@@ -145,15 +146,16 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
 // Fog: the scene copy for Fog Hue Preservation belongs to the fog's row.
 bool OnFogDraw(reshade::api::command_list* cmd_list) {
-  const performance::Scope scope(cmd_list, performance::FOG, fog::Replaced());
+  const performance::Scope scope(cmd_list, performance::FOG, fog::Replaced() && shader_injection.custom_fog_hue > 0.f);
   return fog::OnDraw(cmd_list);
 }
 
 void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
-  // Timed only when it runs: once a frame, with sharpening, grain or ReShade Before UI on.
+  // Timed only when it runs (its early return): once a frame, into the back buffer, with
+  // sharpening, grain or ReShade Before UI on.
   const bool runs = (shader_injection.custom_film_grain != 0.f || shader_injection.custom_sharpening > 0.f
                      || scene_finish::render_reshade_before_ui != 0.f)
-                    && !scene_finish::done_this_frame;
+                    && !scene_finish::done_this_frame && renodx::utils::swapchain::HasBackBufferRenderTarget(cmd_list);
   const performance::Scope scope(cmd_list, performance::SCENE_FINISH, runs);
   scene_finish::OnSceneToBackBufferDrawn(cmd_list);
 }
@@ -194,7 +196,8 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .on_draw = &motion_blur::OnAoTemporalDraw,
          .on_drawn =
              [](reshade::api::command_list* cmd_list) {
-               const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION, ao_full::Enabled());
+               const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION,
+                                              ao_full::Enabled() && ao_full::state.spatial_ready);
                ao_full::OnTemporalPassDrawn(cmd_list);
              },
      }},  // AO temporal pass (not replaced), full res temporal behind it

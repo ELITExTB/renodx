@@ -156,8 +156,8 @@ inline constexpr std::array<std::pair<const char*, const char*>, 13> kGrading = 
     {"white clip", "PrismWhiteClip"},
 }};
 
-// "name=value" in a "//" line of the text, the name standing alone; spaces around '=' and a '+'
-// are fine. Returns the position of the value, npos if not found.
+// "name=value" in a "//" line of the text, the name standing alone; spaces around '=' are fine.
+// Returns the position of the value, npos if not found.
 inline size_t FindGradingValue(std::string_view text, std::string_view name) {
   auto skip_blank = [&text](size_t pos) {
     while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) ++pos;
@@ -170,8 +170,7 @@ inline size_t FindGradingValue(std::string_view text, std::string_view name) {
     const size_t line_start = text.rfind('\n', pos);
     const size_t from = (line_start == std::string_view::npos ? 0u : line_start);
     if (text.substr(from, pos - from).find("//") == std::string_view::npos) continue;
-    const size_t value = skip_blank(equals + 1u);
-    return (value < text.size() && text[value] == '+') ? value + 1u : value;
+    return skip_blank(equals + 1u);
   }
   return std::string_view::npos;
 }
@@ -186,7 +185,9 @@ inline std::vector<std::pair<std::string, float>> ReadGrading(std::string_view t
     const size_t pos = FindGradingValue(text, name);
     if (pos == std::string_view::npos) continue;
     float value = 0.f;
-    const auto [next, error] = std::from_chars(text.data() + pos, text_end, value);
+    const char* number = text.data() + pos;
+    if (number < text_end && *number == '+') ++number;  // from_chars takes no '+'
+    const auto [next, error] = std::from_chars(number, text_end, value);
     if (error != std::errc{} || !std::isfinite(value) || (next < text_end && (IsNameChar(*next) || *next == '.'))) continue;
     if (std::string_view(key) == "PrismDeepShadow") {
       value = std::pow(std::max(value, 0.f), 0.2f);

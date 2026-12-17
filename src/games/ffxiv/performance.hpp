@@ -90,7 +90,7 @@ inline constexpr std::array<Row, ID_COUNT> ROWS = {{
     {"Motion Blur", "Camera velocity pass (the blur itself runs in the tone map)."},
     {"Sharpening / Grain / ReShade Before UI", "Passes after the scene is copied into the back buffer."},
     {"AO Pass", "The game's half res AO pass (GT-VBAO when the mod replaces it, else vanilla)."},
-    {"Sun Light", "The game's sun light draws with the mod's shaders (diffuse BRDF, contact shadows). A span from the first sun draw to the next measured point: may include a few of the game's draws."},
+    {"Sun Light", "The game's sun light draws with the mod's shaders (diffuse BRDF, contact shadows)."},
     {"Point Lights", "The game's light draws with the mod's shaders (diffuse BRDF, contact shadows, sky occlusion). A span from the first light draw to the next measured point: may include a few of the game's draws."},
     {"Background Composite", "The game's composite draw (the mod's copy with SSR or the A/B test)."},
     {"Fog", "The game's fog draw and the scene copy for Fog Hue Preservation."},
@@ -196,6 +196,7 @@ inline void End(ID3D11DeviceContext* context, int interval) {
 
 // An open light span ends where the next measured point begins.
 inline void CloseSpan(ID3D11DeviceContext* context) {
+  if (context != state.context) return;  // a deferred context: the immediate one's span stays open
   End(context, state.span);
   state.span = -1;
 }
@@ -245,7 +246,9 @@ inline bool Resolve(Frame* frame) {
         || end < begin) {
       continue;
     }
-    gpu_ms[interval.id] += Ms(end - begin, disjoint.Frequency);
+    const double interval_ms = Ms(end - begin, disjoint.Frequency);
+    if (interval_ms > frame_ms) continue;  // a jump of the counter inside the pass (disjoint frames)
+    gpu_ms[interval.id] += interval_ms;
     ++scopes[interval.id];
   }
 
@@ -332,7 +335,13 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
 
   // Next frame: measured while the page is open (it is drawn every frame then) or while recording.
   const uint64_t viewed = last_page_view_ms.load();
+  const bool was_measuring = state.measuring;
   state.measuring = (viewed != 0u && GetTickCount64() - viewed < 1000u) || state.csv.is_open();
+  if (state.measuring && !was_measuring) {
+    state.shown = {};  // reopened: no numbers from before the pause (another zone)
+    state.window = {};
+    state.window_start = now;
+  }
   state.current = (state.current + 1u) % state.frames.size();
   Frame& next = state.frames[state.current];
   if (!state.measuring) return;
@@ -433,14 +442,21 @@ struct Scope {
 // module replay the draw, so only for a few fullscreen draws.
 template <typename CustomShader>
 void TimeDraws(CustomShader* shader, Id id) {
+  // Only the immediate context touches the shared state (deferred ones aren't measured).
   shader->on_draw = [id, on_draw = std::move(shader->on_draw)](reshade::api::command_list* cmd_list) {
     if (on_draw && !on_draw(cmd_list)) return false;
-    internal::state.pending_draw = internal::Begin(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()), id);
+    auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+    if (context == internal::state.context) {
+      internal::state.pending_draw = internal::Begin(context, id);
+    }
     return true;
   };
   shader->on_drawn = [on_drawn = std::move(shader->on_drawn)](reshade::api::command_list* cmd_list) {
-    internal::End(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()), internal::state.pending_draw);
-    internal::state.pending_draw = -1;
+    auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+    if (context == internal::state.context) {
+      internal::End(context, internal::state.pending_draw);
+      internal::state.pending_draw = -1;
+    }
     if (on_drawn) {
       on_drawn(cmd_list);
     }
@@ -453,8 +469,9 @@ template <typename CustomShader>
 void TimeSpans(CustomShader* shader, Id id) {
   shader->on_draw = [id, on_draw = std::move(shader->on_draw)](reshade::api::command_list* cmd_list) {
     if (on_draw && !on_draw(cmd_list)) return false;
-    if (internal::state.span < 0 || internal::state.span_id != id) {
-      internal::state.span = internal::Begin(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()), id);
+    auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+    if (context == internal::state.context && (internal::state.span < 0 || internal::state.span_id != id)) {
+      internal::state.span = internal::Begin(context, id);
       internal::state.span_id = id;
     }
     return true;
@@ -536,8 +553,9 @@ inline void Draw(reshade::api::effect_runtime*) {
     ImGui::SeparatorText("Game Passes");
     ImGui::TextDisabled("Include the game's own cost: compare with the feature off.");
     draw_table("game_passes", shown, FIRST_GAME_PASS, ID_COUNT);
-    ImGui::TextDisabled("%u frames per %.1f s%s", shown.frames, DISPLAY_INTERVAL_S,
-                        (shown.disjoint_frames != 0u ? ", some while the GPU changed its clock (less exact)" : ""));
+    ImGui::TextDisabled("%u frames per %.1f s%s%s", shown.frames, DISPLAY_INTERVAL_S,
+                        (shown.disjoint_frames != 0u ? ", some while the GPU changed its clock (less exact)" : ""),
+                        (shown.skipped_frames != 0u ? ", some skipped (the GPU was far behind)" : ""));
   }
 
   ImGui::SeparatorText("Recording");

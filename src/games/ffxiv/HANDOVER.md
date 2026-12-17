@@ -83,6 +83,14 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 - Melchior's review 8 (performance part) checked and fixed by Claude, Dec 17; tested in a
   simulation with a model GPU (latency, all-disjoint, far behind, recording). Not done: `Id` as
   `enum class` (index use everywhere).
+- Melchior's review 9 (checked by Claude): confirmed the disjoint diagnosis (no other path in the
+  old code). Fixed: Sun Light tooltip (it's TimeDraws, not a span); deferred contexts don't touch
+  span / pending_draw; Scope predicates match the early returns (Scene Finish: back buffer target;
+  Fog: hue preservation > 0; SSR: only the first of the two composites; AO temporal: spatial_ready);
+  an interval longer than its frame is dropped (counter jump in a disjoint frame); skipped frames
+  shown in the bottom line; reopening the page starts fresh (no numbers from before the pause).
+  Left: a persistent overlay device presenting before the game, or two swapchains on the game's
+  device (not seen).
 - Adding a row: an `Id` before `ID_COUNT` (mod passes before `FIRST_GAME_PASS`), its `ROWS` entry,
   then a `Scope`, `TimeDraws` or `TimeSpans` where the work happens.
 
