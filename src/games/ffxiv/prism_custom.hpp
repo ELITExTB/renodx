@@ -1,7 +1,9 @@
 /*
  * Prism Primaries Custom 1 and 2: the text of the Copy HLSL button of Jon's Prism Primary Tool,
- * pasted in the menu, one slot each (A/B in game). Only its three matrices are used (the grading
- * lines are the mod's own sliders). Global, not per preset; each slot is saved as its 27 numbers
+ * pasted in the menu, one slot each (A/B in game). Its three matrices are the primaries; its
+ * grading (the comment lines under them: grading, contrast function, compression, white clip) goes
+ * to Prism's sliders only on request (button, ReadGrading; the active preset's values, saved like a
+ * slider change). Global, not per preset; each slot is saved as its 27 numbers
  * (the ReShade ini keeps one line per value, commas split values), and the text field shows them
  * again in the tool's format after a restart. The active slot's matrices go to the shader data
  * every frame (Apply, from ApplyDerivedSettings); without a valid paste Prism runs BT.2020.
@@ -9,6 +11,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cfloat>
@@ -19,6 +22,8 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <include/reshade.hpp>
 
@@ -165,6 +170,66 @@ inline void ReadText(size_t index) {
   Apply();
 }
 
+// The tool's grading names in Copy HLSL's comment lines and Prism's setting keys (sliders in the
+// tool's units; Deep Shadow is the tool's slider, the text has its fifth power). Peak is not taken:
+// it comes from the display settings. "contrast function" is read as a word (pow / anchored).
+inline constexpr std::array<std::pair<const char*, const char*>, 13> kGrading = {{
+    {"saturation", "PrismSaturation"},
+    {"highlight_saturation", "PrismHighlightSaturation"},
+    {"blowout", "PrismBlowout"},
+    {"anchor_in", "PrismAnchorIn"},
+    {"anchor_out", "PrismAnchorOut"},
+    {"contrast", "PrismContrast"},
+    {"deep_shadow", "PrismDeepShadow"},
+    {"highlight_definition", "PrismHighlightDefinition"},
+    {"shadow_softness", "PrismShadowSoftness"},
+    {"highlight_intensity", "PrismHighlightIntensity"},
+    {"shadow_brightness", "PrismShadowBrightness"},
+    {"compression", "PrismCompression"},
+    {"white clip", "PrismWhiteClip"},
+}};
+
+// "name=value" in a "//" line of the text, the name standing alone (saturation is also the end of
+// highlight_saturation). Returns the position of the value, npos if not found.
+inline size_t FindGradingValue(std::string_view text, std::string_view name) {
+  for (size_t pos = text.find(name); pos != std::string_view::npos; pos = text.find(name, pos + 1)) {
+    if (pos > 0 && (std::isalnum(static_cast<unsigned char>(text[pos - 1])) != 0 || text[pos - 1] == '_')) continue;
+    const size_t value = pos + name.size();
+    if (value >= text.size() || text[value] != '=') continue;
+    const size_t line_start = text.rfind('\n', pos);
+    const size_t from = (line_start == std::string_view::npos ? 0u : line_start);
+    if (text.substr(from, pos - from).find("//") == std::string_view::npos) continue;
+    return value + 1u;
+  }
+  return std::string_view::npos;
+}
+
+// The tool's grading in a pasted text as Prism's setting values (empty if it has none).
+inline std::vector<std::pair<std::string, float>> ReadGrading(std::string_view text) {
+  std::vector<std::pair<std::string, float>> values;
+  for (const auto& [name, key] : kGrading) {
+    const size_t pos = FindGradingValue(text, name);
+    if (pos == std::string_view::npos) continue;
+    float value = 0.f;
+    const auto [next, error] = std::from_chars(text.data() + pos, text.data() + text.size(), value);
+    if (error != std::errc{} || !std::isfinite(value)) continue;
+    if (std::string_view(key) == "PrismDeepShadow") {
+      value = std::pow(std::max(value, 0.f), 0.2f);
+    } else if (std::string_view(key) == "PrismWhiteClip") {
+      value = std::clamp(value, 1.f, 100.f);  // the slider's range
+    }
+    values.emplace_back(key, value);
+  }
+  if (const size_t pos = FindGradingValue(text, "contrast function"); pos != std::string_view::npos) {
+    if (text.substr(pos, 3) == "pow") {
+      values.emplace_back("PrismContrastFunction", 1.f);
+    } else if (text.substr(pos, 8) == "anchored") {
+      values.emplace_back("PrismContrastFunction", 0.f);
+    }
+  }
+  return values;
+}
+
 // At start: each slot's saved numbers, shown in its text field in the tool's format.
 inline void Load() {
   for (size_t index = 0; index < slots.size(); ++index) {
@@ -207,10 +272,11 @@ inline void Load() {
   Apply();
 }
 
-// Menu: the active slot's tool link, text field and status.
-inline void Draw() {
+// Menu: the active slot's tool link, text field, status and, while the text has the tool's grading,
+// the button that applies it. Returns true when it did (the menu then saves the preset).
+inline bool Draw() {
   Slot* slot = ActiveSlot();
-  if (slot == nullptr) return;
+  if (slot == nullptr) return false;
   if (ImGui::Button("Open Prism Primary Tool")) {
     renodx::utils::platform::LaunchURL(kToolUrl);
   }
@@ -229,6 +295,18 @@ inline void Draw() {
   if (!slot->valid) {
     ImGui::TextDisabled("Until then Prism runs with the BT.2020 primaries.");
   }
+  const auto grading = ReadGrading(slot->text.data());
+  if (grading.empty()) return false;
+  const bool apply = ImGui::Button("Apply the tool's grading");
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("Sets Prism's grading sliders of this preset to the values in the pasted text\n"
+                      "(saturation, contrast, anchors, compression, white clip...). Not the peak: that comes\n"
+                      "from your display settings. Only a fresh paste has these lines.");
+  }
+  if (!apply) return false;
+  renodx::utils::settings::UpdateSettings(grading);
+  slot->status = "Custom primaries active, the tool's grading applied (" + std::to_string(grading.size()) + " values).";
+  return true;
 }
 
 }  // namespace prism_custom

@@ -966,6 +966,33 @@ RenoDRT 569 / Prism 586 flat saturated magenta (hue only keeps full chroma, and 
 mapper pales to white by itself). Fixing needs saturation again = the 1.8/1.9 double paling.
 Removed; After Tone Map stays (Hue Shift White covers the pinker look).
 
+## Prism 1.0 and tone mapper values per type (Dec 17, 2026)
+- include/prism.hlsl = Jon's Prism 1.0 (tool repo reference/prism.hlsl, MIT header; only the
+  include paths changed for include/). Config changes: gamut_compression_mode became
+  output_gamut_mode (a clip, Off / BT.709 / P3 / BT.2020), new input_gamut_mode (conditioning
+  before the inset, default BT.709) and gamut_expansion_guard. 1.0 no longer ships High
+  Integration: its matrices moved to common.hlsli next to PRISM_FFXIV_*. PRISM_DEFAULT_* is now
+  1.0's (BT.709 target, high attenuation, filmic hue flight).
+- ToneMapValues per tone mapper (user_settings.hpp, like AO / Bloom): psychov_values (old keys of
+  Highlights / Shadows / Contrast / Saturation), renodrt_values (old keys of Highlight Saturation,
+  Blowout, Flare, White Clip; ...RenoDRT for the four others), prism_values (Prism... keys, Jon's
+  units). ApplyDerivedSettings copies the selected type's into the shared tone_map_* fields (the
+  shaders didn't change). Prism-only controls bind straight to custom_prism_* fields (shared.h, 10
+  new + 2 padding = 128 floats). Output Gamut 0 = Auto resolved in ApplyDerivedSettings.
+- MigrateToneMapKeys (DllMain, before settings::Use): per preset, a missing new key is filled from
+  the old shared one (Prism converted: 50-scale * 0.02, blowout * 0.01, Deep Shadow slider =
+  (flare * 0.02)^(1/5)); tested on a fake ini, a second run changes nothing.
+- Deep Shadow's slider is the tool's (0-1, value^5), like deepShadowV2 in authoring.js.
+- Grading import (prism_custom.hpp ReadGrading): Copy HLSL's comment lines (authoring.js
+  updateHlsl: "// Prism grading: k=v, ...", "// contrast function=pow", "// Peak=..., compression=,
+  white clip="). Button "Apply the tool's grading" while the text has them; UpdateSettings, the
+  custom setting's on_draw returns true so the menu saves the preset. Peak ignored, white clip
+  clamped to 1-100. Tested with the tool's exact format (14 values, Deep Shadow 0.24 round trip).
+- Prism no longer hidden in Simple mode (HidePrismInSimpleMode / menu::before/after_page_draw
+  removed).
+- Untested in game: the look changed with 1.0 (Reinhard shoulder default, input conditioning to
+  BT.709, guard, output clip instead of compression).
+
 ## Prism tone mapper (Dec 2026)
 
 - Jon (author of several RenoDX mods, Dragon's Dogma 2 among them) shared `prism.hlsl` on the

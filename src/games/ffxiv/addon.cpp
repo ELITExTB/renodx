@@ -543,8 +543,6 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         menu::draw_performance = &performance::Draw;
         performance::addon_module = h_module;
         menu::info_badge = &update_check::Badge;
-        menu::before_page_draw = &user_settings::HidePrismInSimpleMode;
-        menu::after_page_draw = &user_settings::RestorePrismLabel;
         renodx::mods::shader::force_pipeline_cloning = true;
         renodx::mods::shader::expected_constant_buffer_space = 50;
         renodx::mods::shader::expected_constant_buffer_index = 13;
@@ -554,6 +552,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         renodx::utils::settings::LoadSetting(renodx::utils::settings::global_name, user_settings::output_mode_setting);
         user_settings::active_output_mode = user_settings::output_mode_setting->GetValue();
         prism_custom::Load();
+        user_settings::MigrateToneMapKeys();  // before renodx::utils::settings::Use loads the presets
         update_check::Load();
         shader_injection.custom_eye_adaptation_previous = 1.f;  // the target starts undamped
         user_settings::use_hdr10 = user_settings::active_output_mode >= 0.5f;
