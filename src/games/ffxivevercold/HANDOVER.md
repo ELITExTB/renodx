@@ -1,7 +1,7 @@
 # FFXIV Evercold benchmark mod: handover notes
 
 Port of `src/games/ffxiv` (`ffxiv-modernize`; first at "Water Sharpness default 75", after 1.11.1,
-brought up to date on Dec 17, 2026 at "Performance page") to the
+brought up to date on Dec 17, 2026 at "Review 9 fixes: performance page edge cases") to the
 Evercold benchmark (`game\ffxiv_dx11.exe`, a build newer than the live 7.x game). Read
 `../ffxiv/HANDOVER.md` first: the architecture, workflow and lessons there apply here too. This
 file only lists what differs. Commits: `[mod:ffxivevercold] Summary`.

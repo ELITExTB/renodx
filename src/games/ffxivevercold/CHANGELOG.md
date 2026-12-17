@@ -8,6 +8,10 @@
   Glare and Convolution, Prism tone mapper, Auto Exposure, Hue Shift White, SSR stage 2 (half res
   rays, temporal, roughness blur), Object Motion Blur fixes, Save Scene EXR, update check (opt-in,
   for this mod's own releases) and the reorganized menu.
+- Also from the FFXIV mod: **Prism 1.0** with its own grading controls (Jon's units, Apply the
+  tool's grading), each tone mapper keeps its own grading values (incl. LUT Strength, Black Floor
+  Offset and Hue Shift; your current values carry over once), and the Performance page fixes from
+  reviews 8 and 9 (keeps measuring, point lights as spans, no extra work on the light draws).
 
 ## 1.0.0
 
