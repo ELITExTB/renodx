@@ -8,8 +8,8 @@ The dump folder holds the DevKit's files named <hash>.<target>.cso/.asm/.hlsl (e
 the source of the columns; a shader without one only gets its file columns.
 
 Columns:
-  hash, type (vs/ps/cs/...), target (ps_5_0), cso / asm / hlsl (1 if the file exists; hlsl = the
-  3Dmigoto decompile worked), instructions (fxc's "Approximately N instruction slots"),
+  hash, type (vs/ps/cs/...), target (ps_5_0), cso / asm (1 if the file exists), hlsl (the folders
+  holding a decompile, e.g. "hlsl; hlsl_v2" when two decompilers were run), instructions (fxc's "Approximately N instruction slots"),
   cbuffers (names with their slot, cb0 first), cbuffer_vars (the variables inside them),
   textures, samplers, uavs (name@slot), outputs (render targets a pixel shader writes),
   role / area / mod (from ../SHADERS.md, or the generated family: point light, iris, AO mask).
@@ -117,7 +117,10 @@ def main():
       shader_hash = normalize(match.group(1))
       shader = shaders.setdefault(shader_hash, {"hash": shader_hash, "type": match.group(3),
                                                 "target": match.group(2), "cso": 0, "asm": 0, "hlsl": 0})
-      shader[match.group(4)] = 1
+      if match.group(4) == "hlsl":
+        shader.setdefault("hlsl_folders", set()).add(os.path.relpath(folder, dump).replace("\\", "/"))
+      else:
+        shader[match.group(4)] = 1
       if match.group(4) == "asm":
         shader["asm_path"] = os.path.join(folder, file_name)
 
@@ -136,6 +139,7 @@ def main():
         shader["outputs"] = info["outputs"] if shader["type"] == "ps" else ""
         for key in ("cbuffers", "cbuffer_vars", "textures", "samplers", "uavs"):
           shader[key] = "; ".join(info[key])
+      shader["hlsl"] = "; ".join(sorted(shader.get("hlsl_folders", ())))
       shader.update(roles.get(shader_hash, {}))
       writer.writerow(shader)
 
@@ -144,8 +148,20 @@ def main():
     types[shader["type"]] = types.get(shader["type"], 0) + 1
   print(f"{len(shaders)} shaders ({', '.join(f'{count} {kind}' for kind, count in sorted(types.items()))}), "
         f"{sum(1 for shader in shaders.values() if shader['asm'])} with .asm, "
-        f"{sum(1 for shader in shaders.values() if shader['hlsl'])} decompiled, "
         f"{sum(1 for shader_hash in shaders if shader_hash in roles)} known -> {output}")
+  # Decompiles per folder (two decompilers side by side: which one manages more, and where).
+  folders = sorted({folder for shader in shaders.values() for folder in shader.get("hlsl_folders", ())})
+  for folder in folders:
+    count = sum(1 for shader in shaders.values() if folder in shader.get("hlsl_folders", ()))
+    print(f"  {folder}: {count} decompiled")
+  if len(folders) > 1:
+    for folder in folders:
+      only = sorted(shader_hash for shader_hash, shader in shaders.items()
+                    if shader.get("hlsl_folders") == {folder})
+      if only:
+        print(f"  only in {folder}: {len(only)} ({', '.join(only[:10])}{' ...' if len(only) > 10 else ''})")
+  none = sum(1 for shader in shaders.values() if not shader.get("hlsl_folders"))
+  print(f"  no decompile at all: {none}")
   # Shaders the mod hooks that this dump lacks (after a patch: renamed hashes). The generated
   # families only as a count; compare_hashes.py lists them.
   missing = sorted(shader_hash for shader_hash, role in roles.items()
