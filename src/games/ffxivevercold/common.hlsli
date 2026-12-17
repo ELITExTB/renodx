@@ -9,7 +9,7 @@
 //   0xF6E81A1B  in-game gamma + optional 3D filter LUT
 //
 // Mod chain:
-//   0x85E777EF  vanilla luminance LUT kept unclamped (extended vanilla), PsychoV or RenoDRT display map
+//   0x85E777EF  vanilla luminance LUT kept unclamped (extended vanilla), PsychoV, RenoDRT or Prism display map
 //   0xF8F57F0A  clip removed
 //   0x1F264D17  SDR LUT bridge (gamut compress + max-channel Neutwo into 0-1, vanilla LUT,
 //               undo), film grain, RenderIntermediatePass (game/UI brightness split)
@@ -17,11 +17,13 @@
 
 #include "./shared.h"
 #include "../../shaders/tonemap/psychov/test35.hlsl"
+#include "./include/prism.hlsl"
 
 static const float TONE_MAP_TYPE_VANILLA = 0.f;
 static const float TONE_MAP_TYPE_NONE = 1.f;
 static const float TONE_MAP_TYPE_PSYCHOV = 2.f;
 static const float TONE_MAP_TYPE_RENODRT = 3.f;  // = renodx::draw::TONE_MAP_TYPE_RENO_DRT (BuildConfig)
+static const float TONE_MAP_TYPE_PRISM = 4.f;
 
 // fxc may fold isnan() away, check the exponent bits instead.
 bool IsFiniteColor(float3 color) {
@@ -67,6 +69,62 @@ float3 ApplyPsychoV(float3 hdr) {
 float3 ApplyRenoDRT(float3 hdr) {
   float3 clipped = clamp(hdr, 0.f, PeakRatio());
   return SanitizeColor(renodx::draw::ToneMapPass(hdr), clipped);
+}
+
+// Prism by Jon (include/prism.hlsl, kept unchanged so updates drop in): tonal grading and a
+// C-infinity Reinhard shoulder per channel in its own wide basis, then chroma grading and gamut
+// compression (Display P3 for HDR, BT.709 for SDR). Same neutral 18% anchor as PsychoV and RenoDRT.
+// FFXIV primaries (Tom, Dec 2026, from Jon's Prism Primary & Grading Tester on a scene EXR of
+// Solution Nine): neutral primaries in BT.2020 (inset = BT.709 -> BT.2020, outset its inverse), so
+// the shoulder runs per channel in BT.2020. Prism's default primaries (made for games that tone map
+// in BT.709) kept bright purple neon saturated where FFXIV's clip pales it. Being tested (Dec 13):
+// Prism's High Integration primaries, suggested by Jon, and its defaults (setting Prism Primaries).
+// Custom: matrices pasted from Prism Primary Tool's Copy HLSL (BT.2020 until a valid paste).
+#define PRISM_FFXIV_INSET float3x3( \
+  0.627403899f, 0.329283040f, 0.043313066f, \
+  0.069097289f, 0.919540395f, 0.011362316f, \
+  0.016391439f, 0.088013307f, 0.895595239f)
+#define PRISM_FFXIV_OUTSET float3x3( \
+  1.660490995f, -0.587641139f, -0.072849864f, \
+  -0.124550474f, 1.132899898f, -0.008349423f, \
+  -0.018150763f, -0.100578898f, 1.118729679f)
+#define PRISM_FFXIV_INSET_TO_XYZ float3x3( \
+  0.636958045f, 0.144616904f, 0.168880978f, \
+  0.262700211f, 0.677998072f, 0.059301717f, \
+  0.000000000f, 0.028072693f, 1.060985074f)
+
+float3 ApplyPrism(float3 hdr) {
+  float3 clipped = clamp(hdr, 0.f, PeakRatio());
+  float3x3 inset = PRISM_FFXIV_INSET;
+  float3x3 outset = PRISM_FFXIV_OUTSET;
+  float3x3 inset_to_xyz = PRISM_FFXIV_INSET_TO_XYZ;
+  if (CUSTOM_PRISM_PRIMARIES == 1.f) {
+    inset = PRISM_HIGH_INTEGRATION_INSET;
+    outset = PRISM_HIGH_INTEGRATION_OUTSET;
+    inset_to_xyz = PRISM_HIGH_INTEGRATION_INSET_TO_XYZ;
+  } else if (CUSTOM_PRISM_PRIMARIES == 2.f) {
+    inset = PRISM_DEFAULT_INSET;
+    outset = PRISM_DEFAULT_OUTSET;
+    inset_to_xyz = PRISM_DEFAULT_INSET_TO_XYZ;
+  } else if (CUSTOM_PRISM_PRIMARIES >= 3.f && CUSTOM_PRISM_CUSTOM_VALID != 0.f) {
+    inset = CUSTOM_PRISM_MATRIX(custom_prism_inset);
+    outset = CUSTOM_PRISM_MATRIX(custom_prism_outset);
+    inset_to_xyz = CUSTOM_PRISM_MATRIX(custom_prism_inset_to_xyz);
+  }
+  renodx::tonemap::prism::Config config = renodx::tonemap::prism::config::CreateResolved(
+      PeakRatio(), 0.18f, 0.18f, inset, outset, inset_to_xyz);
+  config.highlight_intensity = RENODX_TONE_MAP_HIGHLIGHTS;
+  config.shadow_brightness = RENODX_TONE_MAP_SHADOWS;
+  config.contrast = RENODX_TONE_MAP_CONTRAST;
+  config.saturation = RENODX_TONE_MAP_SATURATION;
+  config.highlight_saturation = RENODX_TONE_MAP_HIGHLIGHT_SATURATION;
+  config.blowout = RENODX_TONE_MAP_BLOWOUT;
+  config.deep_shadow = RENODX_TONE_MAP_FLARE;
+  config.tone_map_white_clip = RENODX_RENO_DRT_WHITE_CLIP;
+  config.gamut_compression_mode = (CUSTOM_SDR_DISPLAY != 0.f)
+                                      ? renodx::tonemap::prism::GAMUT_COMPRESSION_BT709
+                                      : renodx::tonemap::prism::GAMUT_COMPRESSION_P3;
+  return SanitizeColor(renodx::tonemap::prism::BT709(hdr * RENODX_TONE_MAP_EXPOSURE, config), clipped);
 }
 
 // SDR LUT bridge: brings an HDR color into 0-1 for the vanilla SDR LUTs and back.

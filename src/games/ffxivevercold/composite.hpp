@@ -10,8 +10,7 @@
  * they are; the probes start at row 4, 12 rows each) and bound at PS t20, unbound after it. The
  * header (probe count, sky SH) is read from the cbuffer itself. Its g_ShaderTypeParameter (b3) is
  * bound by shader_types.hpp.
- * The screen space reflections (ssr.hpp) are bound at t21/t22 the same way, with a linear clamp
- * sampler at s10 for their mip pyramid (the composite's own samplers end at s9).
+ * The screen space reflections (ssr.hpp, one full res texture) are bound at t21 the same way.
  */
 
 #pragma once
@@ -38,8 +37,7 @@ inline constexpr UINT VIEW_POSITION_SLOT = 9u;
 inline constexpr UINT TEXTURE_COUNT = 10u;
 inline constexpr UINT SHADER_TYPE_SLOT = 3u;  // g_ShaderTypeParameter, b3 (shader_types.hpp)
 
-inline constexpr UINT PROBE_SLOT = 20u;  // t21/t22: SSR pyramid and blur level
-inline constexpr UINT SSR_SAMPLER_SLOT = 10u;
+inline constexpr UINT PROBE_SLOT = 20u;  // t21: the screen space reflections
 inline constexpr UINT AMBIENT_SLOT = 2u;  // g_AmbientParamArray
 inline constexpr UINT ROW_BYTES = 16u;
 inline constexpr UINT ROW_COUNT = 4u + 64u * 12u;  // header, 64 probes of 12 rows
@@ -47,16 +45,15 @@ inline constexpr UINT ROW_COUNT = 4u + 64u * 12u;  // header, 64 probes of 12 ro
 struct State {
   ComPtr<ID3D11Buffer> probes;
   ComPtr<ID3D11ShaderResourceView> probes_srv;
-  ComPtr<ID3D11SamplerState> ssr_sampler;
   bool bound = false;
 };
 
 inline State state;
 
 // Copies the probes out of the bound b2 (also when the game binds it with an offset, D3D11.1) and
-// binds the copy, then the SSR views (null: none). Without a copy the shader reads zeros (no
+// binds the copy, then the SSR view (null: none). Without a copy the shader reads zeros (no
 // ambient probes, far too dark).
-inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced, const std::array<ID3D11ShaderResourceView*, 2>& ssr_views) {
+inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced, ID3D11ShaderResourceView* ssr_view) {
   if (!replaced) {
     state = {};
     return;
@@ -96,21 +93,8 @@ inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced, const st
     };
     srv_desc.Buffer.FirstElement = 0u;
     srv_desc.Buffer.NumElements = ROW_COUNT;
-    const D3D11_SAMPLER_DESC sampler_desc = {
-        .Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR,
-        .AddressU = D3D11_TEXTURE_ADDRESS_CLAMP,
-        .AddressV = D3D11_TEXTURE_ADDRESS_CLAMP,
-        .AddressW = D3D11_TEXTURE_ADDRESS_CLAMP,
-        .MipLODBias = 0.f,
-        .MaxAnisotropy = 1u,
-        .ComparisonFunc = D3D11_COMPARISON_NEVER,
-        .BorderColor = {0.f, 0.f, 0.f, 0.f},
-        .MinLOD = 0.f,
-        .MaxLOD = D3D11_FLOAT32_MAX,
-    };
     if (FAILED(device->CreateBuffer(&desc, nullptr, &state.probes))
-        || FAILED(device->CreateShaderResourceView(state.probes.Get(), &srv_desc, &state.probes_srv))
-        || FAILED(device->CreateSamplerState(&sampler_desc, &state.ssr_sampler))) {
+        || FAILED(device->CreateShaderResourceView(state.probes.Get(), &srv_desc, &state.probes_srv))) {
       state = {};
       return;
     }
@@ -118,10 +102,8 @@ inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced, const st
 
   const D3D11_BOX box = {.left = rows_begin, .top = 0u, .front = 0u, .right = rows_end, .bottom = 1u, .back = 1u};
   context->CopySubresourceRegion(state.probes.Get(), 0u, 0u, 0u, 0u, ambient.Get(), 0u, &box);
-  const std::array<ID3D11ShaderResourceView*, 3> views = {state.probes_srv.Get(), ssr_views[0], ssr_views[1]};
+  const std::array<ID3D11ShaderResourceView*, 2> views = {state.probes_srv.Get(), ssr_view};
   context->PSSetShaderResources(PROBE_SLOT, static_cast<UINT>(views.size()), views.data());
-  ID3D11SamplerState* sampler = state.ssr_sampler.Get();
-  context->PSSetSamplers(SSR_SAMPLER_SLOT, 1u, &sampler);
   state.bound = true;
 }
 
@@ -129,10 +111,8 @@ inline void OnDrawn(reshade::api::command_list* cmd_list) {
   if (!state.bound) return;
   state.bound = false;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  const std::array<ID3D11ShaderResourceView*, 3> views = {};
+  const std::array<ID3D11ShaderResourceView*, 2> views = {};
   context->PSSetShaderResources(PROBE_SLOT, static_cast<UINT>(views.size()), views.data());
-  ID3D11SamplerState* sampler = nullptr;
-  context->PSSetSamplers(SSR_SAMPLER_SLOT, 1u, &sampler);
 }
 
 inline void OnDestroyDevice(reshade::api::device*) {

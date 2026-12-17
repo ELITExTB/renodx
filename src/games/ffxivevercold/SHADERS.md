@@ -1,0 +1,89 @@
+# Known FFXIV shaders (Evercold benchmark)
+
+The FFXIV mod's list with the Evercold hashes where the benchmark's shaders differ (HANDOVER.md,
+"Shader map"); the sun shaders are generated here (`suns.hpp`). Register numbers in the notes are
+the game's (7.x): Evercold binds the composite's and the fog's textures differently.
+
+The game's shaders this mod hooks, replaces or relies on, by area, with what they do. Hashes are
+the DevKit's CRC32 (the dump's file names). `scripts/index_shaders.py` reads this table into the
+`role` column of `shaders_index.csv`, so keep one shader per row and the hash in the first column.
+
+Mod column: **replaced** (own HLSL), **hooked** (callbacks on its draw), **skipped** (draw dropped
+while the mod's version runs), **known** (traced or read, not touched).
+
+Generated families are not listed one by one; the index tags them from their source files:
+point lights (`point_lights.hpp`, about 1400), iris shaders (`irises.hpp`) and AO masks
+(`ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/generate_from_asm.py`.
+
+| Hash | Type | Area | Role | Mod |
+|---|---|---|---|---|
+| 0xB88AE7DF | cs | AO | game's XeGTAO main pass, half res (`AO_0xB88AE7DF`) | replaced |
+| 0x595895C7 | cs | AO | AO temporal pass; velocity, depths and the AO output (u7) captured here | hooked |
+| 0x18A005E9 | ps | AO | full res view depth / normal z after the AO chain (also the character preview) | hooked |
+| 0x7E61645C | cs | AO | AO spatial denoise (XeGTAO DenoisePass) | known |
+| 0xD80B1E5E | cs | AO | AO spatial denoise (XeGTAO DenoisePass) | known |
+| 0x00CC1862 | ps | AO | example object shader reading the AO (`g_SamplerOcclusion`, Nov 2026 dump) | known |
+| 0x3ED41389 | ps | Sun | sun, opaque, 3 fake specular lights (main, `SunLightMain`) | replaced |
+| 0x98E47D50 | ps | Sun | sun, opaque, 2 fake specular lights (`SunLightMain`) | replaced |
+| 0xDACFF6E2 | ps | Sun | sun, opaque, 1 fake specular light (`SunLightFakeSpecular`) | replaced |
+| 0x2763B979 | ps | Sun | sun, semi transparent layer (`SunLight`) | replaced |
+| 0xAFF6A43C | ps | Sun | sun, underwater (`SunLightUnderwater`) | replaced |
+| 0x13430823 | ps | Sun | sun, underwater, 1 fake specular light | replaced |
+| 0xFE76CE71 | ps | Sun | sun, underwater, 2 fake specular lights | replaced |
+| 0x587224A7 | ps | Sun | sun, underwater, 3 fake specular lights | replaced |
+| 0x7C37C5A0 | ps | Sun | sun without fake specular, not underwater | known |
+| 0xFDA965B0 | ps | Shadows | cloud shadow map (3x 256x256) | known |
+| 0xAB9227D4 | ps | Shadows | shadowed light variant (mask), flicker case in HANDOVER | known |
+| 0x42CB8C43 | ps | Lights | stencil marker before the point lights (writes 0, no color writes) | known |
+| 0x7A648F90 | ps | Skin | subsurface light diffuse (`g_SamplerSubsurfaceKernel`) | known |
+| 0x9A9F3429 | ps | Skin | subsurface light diffuse | known |
+| 0x82A522E3 | ps | Composite | background composite (cubemap + SH + AO, fullscreen, twice per frame) | replaced (A/B) |
+| 0xD636BE93 | ps | Fog | fullscreen fog (vs 0x9A5C99E7) | replaced |
+| 0xE2DE11FC | ps | Fog | fullscreen fog variant (no sky texture / volume map) | replaced |
+| 0x9A5C99E7 | vs | Fog | fog's vertex shader | known |
+| 0xBA613B73 | ps | Fog | sky color target the fog reads (t1) | known |
+| 0x846FACE3 | ps | SSR | normal + roughness buffer for the game's SSR (water reads it) | known |
+| 0xB4575E95 | ps | SSR | game SSR: specular weight | skipped |
+| 0xD6B8B50C | ps | SSR | game SSR: Hi-Z trace | skipped |
+| 0x3F769FD2 | ps | SSR | game SSR: blur (mips) | skipped |
+| 0x1EEB542F | ps | SSR | game SSR: blur (mips) | skipped |
+| 0x047B47EE | ps | SSR | game SSR: clear | known |
+| 0xBE761260 | ps | SSR | game SSR: resolve by roughness | skipped |
+| 0x79367196 | ps | SSR | game SSR: blend onto the scene | skipped |
+| 0x5F3C7F36 | ps | Water | water reflection mask (depth test against Hi-Z) | known |
+| 0x5901A900 | ps | Water | water reflection trace, 64 steps (`WaterReflectionTrace`) | replaced |
+| 0xC7460E51 | ps | Water | water reflection trace, 32 steps (lower setting) | replaced |
+| 0x9A2EEC52 | ps | Water | water reflection blur | known |
+| 0x264796FF | ps | Water | water reflection blur | known |
+| 0x8DBE0BBF | ps | Water | water reflection mix of trace and blur (`WaterReflectionMix`) | replaced |
+| 0xC2857DD3 | ps | Water | tessellated water surface reading the reflection map | known |
+| 0x5E653A7C | ps | Water | water surface | known |
+| 0xA6445174 | ps | VFX | Black Mage fire orbs (instance blend state) | known |
+| 0xAFEEED16 | ps | VFX | VFX clamping its premultiplied color per channel | known |
+| 0xD7CC9D75 | ps | VFX | VFX clamping its premultiplied color per channel | known |
+| 0x4C699FFE | cs | Motion | velocity buffer (full res) | hooked |
+| 0xD3925C06 | ps | Exposure | luminance chain 64x64 (harmonic mean of 1 / (L + 0.1)) | known |
+| 0xC89A4238 | ps | Exposure | luminance chain 16x4 | known |
+| 0xCC67540A | ps | Exposure | luminance chain 1x1 | known |
+| 0xB5910EBC | ps | Exposure | eye adaptation 1x1 (`cAdaptLumParam`; Auto Exposure, pupils readback) | replaced |
+| 0x7F65DAF2 | ps | Bloom | adaptation for the bloom chain | known |
+| 0xD31DE90F | ps | Bloom | bright pass, half res in, quarter res out, sqrt encoded (`BloomBrightPass`) | replaced |
+| 0xBF06786C | ps | Bloom | game bloom blur | known |
+| 0x5E42F039 | ps | Bloom | game bloom blur, eighth res, runs twice | known |
+| 0xFE5B6B3E | vs | Bloom | bloom pass 1 (radius) | replaced |
+| 0x9B242D09 | vs | Bloom | bloom pass 2 (radius) | replaced |
+| 0x1E38C801 | ps | Bloom | bloom merge, quarter res (`BloomMerge`, the mod's pyramid at t20) | replaced |
+| 0x5A8C9B6B | ps | Bloom | bloom scale, half res | known |
+| 0x749A1AA3 | ps | Bloom | bloom composite onto the scene color | hooked |
+| 0x85E777EF | ps | Tone map | tone map: exposure, luminance LUT (`Tonemap`: the mod's HDR tone mapping) | replaced |
+| 0xF8F57F0A | ps | Tone map | saturate copy, the SDR clip (`PostTonemapPreLUT`) | replaced |
+| 0x1F264D17 | ps | Tone map | LUT + color filters (`LUT`) | replaced |
+| 0xF6E81A1B | ps | Output | fullscreen gamma + filter LUT (`FullscreenGammaCorrection`) | replaced |
+| 0xCDC56365 | ps | Output | vignette mask (`Vignette`) | replaced |
+| 0xCFE32FFF | cs | Output | copy of the scene to the DLSS / back buffer path | known |
+| 0x6CFFD968 | ps | Output | scene copy into the back buffer (with DLSS) | hooked |
+| 0xB0CE42B9 | ps | Output | scene copy into the back buffer (without DLSS); also a bloom downsample | hooked |
+| 0x712EB335 | ps | Output | vignette composite into the back buffer (once per frame) | hooked |
+| 0xF902BB07 | ps | Output | generic sprite shader: cutscene letterbox bars, before the UI | known |
+| 0xFF7197B3 | vs | Output | sprite shader's vertex shader | known |
+| 0xE66DAE4E | ps | UI | UI | known |

@@ -22,17 +22,25 @@ All settings of the FFXIV mod; see its [README](../ffxiv/README.md) for what eac
 
 | Feature | In the benchmark |
 |---|---|
-| Tone mapping, color grading, Hue Shift, output (scRGB / HDR10) | same shaders as the game |
+| Tone mapping (incl. Prism), color grading, Hue Shift, output (scRGB / HDR10) | same shaders as the game |
 | Vignette, Sharpening, Film Grain, ReShade Before UI, Remove Cutscene Letterbox | same shaders as the game |
-| Bloom (Vanilla and Pyramid), Motion Blur | same shaders as the game |
+| Bloom (Vanilla, Pyramid, Glare, Convolution), Motion Blur, Auto Exposure | same shaders as the game |
 | Ambient occlusion (GT-VBAO, CORTAO, Vanilla Full), Sky Occlusion | same AO shaders; the AO masks are regenerated |
 | Fog Strength, Fog Hue Preservation | ported again: both fog shaders changed |
 | Lighting (Experimental): diffuse BRDF, contact shadows | ported again: the sun shaders and every light shader are regenerated |
 | Global Illumination, Screen Space Reflections | ported again: new background composite |
 | Water Reflections | same shaders as the game |
 | Reactive Pupils | ported again: the iris shaders are regenerated |
+| Performance page, Save Scene EXR, update check | same as the game (the update check looks for this mod's releases) |
 
 Settings are stored in the benchmark's own ReShade configuration, apart from the game's.
+
+## Measuring performance
+
+The benchmark is a fixed, repeatable run, so it suits comparisons. Open the **Performance** page,
+press *Start recording*, close the menu and run the benchmark; press *Stop recording* at the end.
+The page then shows the average GPU time of every mod pass over the run, and the CSV next to the
+add-on has every frame (time, GPU frame time, one column per pass) for a closer look per scene.
 
 ## Verification
 

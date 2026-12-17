@@ -327,7 +327,6 @@ void main(
   r8.xyz = r8.yyy * r8.xzw + g_BGAmbientParameter.xyz;
   r0.y = dot(-r2.xyz, r3.xyz);
   r0.y = r0.y + r0.y;
-  const float3 view_normal = r3.xyz;  // for the SSR's grazing stretch below
   r2.xyz = r3.xyz * -r0.yyy + -r2.xyz;
   const float surface_roughness = r4.x;  // for the SSR's specular occlusion below
   r0.y = -r4.x + 1.0;
@@ -446,7 +445,7 @@ void main(
   // occlusion (r0.w: SSAO squared, sky occlusion) applies to a hit only by roughness: a traced hit
   // already knows what is in the way, a rough lobe still reaches into the occluded directions.
   // Fresnel and the specular color (r9.xyz) still apply.
-  const float4 ssr = SsrSample(int2(v0.xy), view_normal, r4.y, surface_roughness);
+  const float4 ssr = SsrSample(int2(v0.xy));
   const float ssr_occlusion = lerp(1.0, r0.w, surface_roughness);
   r1.xyz = r8.xyz * r0.www + r10.yzw;
   r0.xyz = lerp(r0.xyz * r0.www, fresnel * ssr.rgb * ssr_occlusion, ssr.a * CUSTOM_SSR_STRENGTH) + r11.xyz;

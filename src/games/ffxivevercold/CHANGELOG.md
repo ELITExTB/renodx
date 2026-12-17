@@ -1,5 +1,14 @@
 # Changelog – RenoDX Final Fantasy XIV Evercold Benchmark
 
+## Unreleased
+
+### Added
+- Up to date with the FFXIV mod (ffxiv-modernize, Dec 17, 2026), with everything new there:
+  **Performance page** (GPU time of every mod pass, CSV recording for benchmark runs), Bloom Types
+  Glare and Convolution, Prism tone mapper, Auto Exposure, Hue Shift White, SSR stage 2 (half res
+  rays, temporal, roughness blur), Object Motion Blur fixes, Save Scene EXR, update check (opt-in,
+  for this mod's own releases) and the reorganized menu.
+
 ## 1.0.0
 
 ### Added

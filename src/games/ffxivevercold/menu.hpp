@@ -40,7 +40,9 @@ inline constexpr Page kPages[] = {
     {"HDR & Color", "Tone mapping, brightness, color grading and the output format.", 0xF2C14E},
     {"Effects", "Vignette, sharpening, film grain, letterbox, bloom, motion blur and characters.", 0xE63946},
     {"Lighting", "Ambient occlusion, sky occlusion, global illumination and the experimental lighting.", 0x4EA8DE},
+    {"Performance", "GPU and CPU time of the mod's passes, measured while this page is open.", 0x7BD389},
 };
+inline constexpr int PERFORMANCE_PAGE = 4;
 inline constexpr int kPageCount = static_cast<int>(std::size(kPages));
 
 static int page = 1;
@@ -51,6 +53,15 @@ static char search[128] = {};
 
 // Extra content at the top of the info page (runtime info, drawn by the addon).
 static void (*draw_info)(reshade::api::effect_runtime* runtime) = nullptr;
+// Content of the performance page (performance.hpp).
+static void (*draw_performance)(reshade::api::effect_runtime* runtime) = nullptr;
+// Marker on the info page button: 0 none, 1 yellow dot with "!" (a question waits there), 2 green dot (news).
+static int (*info_badge)() = nullptr;
+// Around the drawing of the page's settings only (no presets can load there): for options a slider
+// hides in some modes without its value range shrinking for presets and resets (user_settings.hpp,
+// tone mapper labels).
+static void (*before_page_draw)() = nullptr;
+static void (*after_page_draw)() = nullptr;
 
 // File version of a loaded module from its version resource (no version.lib needed).
 inline std::string LoadedVersion(HMODULE module) {
@@ -111,9 +122,9 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
     }
     setting->is_visible = [setting, section = setting->section, setting_page,
                            visible = std::move(setting->is_visible)]() {
-      if (visible && !visible()) return false;
       if (setting->key == "SettingsMode") return drawing_header;
       if (drawing_header) return false;
+      if (visible && !visible()) return false;
       if (search[0] == '\0') return page == setting_page;
       const std::string text = setting->label + " " + section + " " + setting->tooltip + " " + setting->key;
       const std::string_view needle = search;
@@ -186,10 +197,16 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
     };
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f);
     const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    // Marker on the info button: a filled circle right of the label, with room reserved for it.
+    const int badge = (info_badge != nullptr) ? info_badge() : 0;
+    const float badge_radius = ImGui::GetFrameHeight() * 0.32f;
     float widths[kPageCount] = {};
     float total = spacing * (kPageCount - 1);
     for (int index = 0; index < kPageCount; ++index) {
       widths[index] = ImGui::CalcTextSize(kPages[index].name).x + ImGui::GetStyle().FramePadding.x * 2.f;
+      if (index == 0 && badge != 0) {
+        widths[index] += (spacing * 2.f + badge_radius * 2.f + 2.f) * 2.f;  // both sides: the label stays centered
+      }
       total += widths[index];
     }
     const float extra = std::max(0.f, ImGui::GetContentRegionAvail().x - total) / kPageCount;
@@ -203,6 +220,24 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
         page = index;
       }
       ImGui::PopStyleColor(3);
+      if (index == 0 && badge != 0) {
+        // Dark rim for the light buttons; the "!" is drawn as shapes (the font has no bold weight).
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const ImVec2 max = ImGui::GetItemRectMax();
+        const float label_end = (min.x + max.x + ImGui::CalcTextSize(kPages[index].name).x) * 0.5f;
+        const ImVec2 center(std::min(label_end + spacing * 2.f + badge_radius, max.x - badge_radius - 2.f), (min.y + max.y) * 0.5f);
+        auto* draw_list = ImGui::GetWindowDrawList();
+        const ImU32 fill = (badge == 1 ? IM_COL32(255, 200, 0, 255) : IM_COL32(60, 210, 90, 255));
+        draw_list->AddCircleFilled(center, badge_radius, fill);
+        draw_list->AddCircle(center, badge_radius, IM_COL32(0, 0, 0, 200), 0, 1.5f);
+        if (badge == 1) {
+          const ImU32 mark = IM_COL32(30, 30, 30, 255);
+          const float half_width = badge_radius * 0.15f;
+          draw_list->AddRectFilled(ImVec2(center.x - half_width, center.y - badge_radius * 0.62f),
+                                   ImVec2(center.x + half_width, center.y + badge_radius * 0.18f), mark, half_width);
+          draw_list->AddCircleFilled(ImVec2(center.x, center.y + badge_radius * 0.48f), half_width * 1.2f, mark);
+        }
+      }
     }
     ImGui::PopStyleVar();
     ImGui::TextWrapped("%s", kPages[page].description);
@@ -214,11 +249,16 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   if (page == 0 && search[0] == '\0' && draw_info != nullptr) {
     draw_info(runtime);
   }
+  if (page == PERFORMANCE_PAGE && search[0] == '\0' && draw_performance != nullptr) {
+    draw_performance(runtime);
+  }
 
   // The settings of the page (or the search hits), without the preset row.
   const bool use_presets = renodx::utils::settings::use_presets;
   renodx::utils::settings::use_presets = false;
+  if (before_page_draw != nullptr) before_page_draw();
   renodx::utils::settings::OnRegisterOverlay(runtime);
+  if (after_page_draw != nullptr) after_page_draw();
   renodx::utils::settings::use_presets = use_presets;
 
   if (ImGui::GetIO().WantTextInput) {

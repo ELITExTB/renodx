@@ -1,6 +1,7 @@
 # FFXIV Evercold benchmark mod: handover notes
 
-Port of `src/games/ffxiv` (`ffxiv-modernize` at "Water Sharpness default 75", after 1.11.1) to the
+Port of `src/games/ffxiv` (`ffxiv-modernize`; first at "Water Sharpness default 75", after 1.11.1,
+brought up to date on Dec 17, 2026 at "Performance page") to the
 Evercold benchmark (`game\ffxiv_dx11.exe`, a build newer than the live 7.x game). Read
 `../ffxiv/HANDOVER.md` first: the architecture, workflow and lessons there apply here too. This
 file only lists what differs. Commits: `[mod:ffxivevercold] Summary`.
@@ -9,6 +10,24 @@ Releases work like the FFXIV mod's (see its handover): rename `## Unreleased` in
 the version, push, then create the release by hand on GitHub with the tag `ffxivevercold-vX.Y.Z`
 and the target branch `ffxivevercold`. The tag starts `.github/workflows/release-ffxivevercold.yml`
 (on this branch), which attaches `renodx-ffxivevercold.addon64` / `.pdb` and writes the notes.
+
+## Keeping up with the FFXIV mod
+
+The branch `ffxivevercold` merges `ffxiv-modernize` (no rebase, no force push). The mod folder is
+then rebuilt from `src/games/ffxiv` and the Evercold delta applied again:
+- copied from the previous Evercold folder: the fog shaders, `Composite_0x82A522E3`,
+  `shader_types.hpp`, the generated folders and headers (`suns`, `point_lights`, `irises`,
+  `ao_masks`) and the three generator scripts, as long as the FFXIV mod didn't change their 7.x
+  counterparts (otherwise port the change);
+- three-way merged (`git merge-file new base evercold`): `composite.hpp`, `gi.hpp`,
+  `gi_common.hlsli`, `pupils.hpp`, `scene_color.hpp`, `sky_occlusion.hpp`, `ssr.hpp`,
+  `ssr_sample.hlsli`; changes to the 7.x composite are ported to `Composite_0x82A522E3` by hand;
+- by hand in `addon.cpp`: the hashes in the table below, the generated suns and the
+  `shader_types::Bind` calls in the light / mask / iris / composite registrations,
+  `shader_types::Use`, the Performance page's sun list; `previous_positions.hpp` reads the view
+  positions at `composite::VIEW_POSITION_SLOT`; tag prefix and labels (`update_check.hpp`,
+  `info_page.hpp`, log prefixes).
+The changes of the 7.x mod that are not Evercold specific land in both by the merge.
 
 ## Sources
 
@@ -46,7 +65,8 @@ same problem as the composite's g_AmbientParamArray in the game. So:
   the table doesn't change within a frame), and binds it at PS t30. The generated tables carry each
   shader's cbuffer register (`shader_types::GeneratedShader`, 255 = none).
 - The composite's g_AmbientParamArray is copied whole (header + 64 probes of 12 rows) to t20 by
-  `composite.hpp`; the header (probe count, sky SH) is read from the cbuffer itself.
+  `composite.hpp`; the header (probe count, sky SH) is read from the cbuffer itself. The SSR result
+  is bound at t21 like in the FFXIV mod.
 
 ## Generated shaders
 

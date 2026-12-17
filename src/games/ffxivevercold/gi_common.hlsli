@@ -55,6 +55,15 @@ bool GiIsSurface(float3 position) {
   return distance_squared > 1e-6f && distance_squared < GI_MAX_DISTANCE * GI_MAX_DISTANCE;
 }
 
+// Reprojection check: how far last frame's view position at the reprojected pixel lies from where
+// this frame's surface was last frame (both in last frame's view space), relative to a tolerance
+// (> 1: another surface was there, e.g. the wall behind a thin branch, or the sky).
+float GiReprojectionError(float3 previous_position, float3 expected) {
+  if (!GiIsSurface(previous_position)) return 2.f;
+  const float expected_distance = length(expected);
+  return abs(length(previous_position) - expected_distance) / (0.05f + 0.02f * expected_distance);
+}
+
 // acos approximation (max error about 0.01 rad), as in ao_full_main.
 float GiFastAcos(float x) {
   float result = -0.156583f * abs(x) + GI_PI * 0.5f;

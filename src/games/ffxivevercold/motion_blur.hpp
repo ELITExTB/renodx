@@ -6,15 +6,24 @@
  * (moving objects: characters, mounts, NPCs) or, for static pixels and the sky, the camera's
  * reprojection (m_ProjToProjPrevMatrix + m_JitterVelocity). Right after it, while its constants and
  * depth are still bound, motion_blur_camera writes the camera's reprojection for every pixel into
- * the mod's own texture (the game's buffer is untouched). The blur then uses
- *   camera * Camera Motion Blur + (velocity - camera) * Object Motion Blur.
+ * the mod's own texture (the game's buffer is untouched). The blur then sorts each pixel: moving
+ * like the static world (velocity == camera) gets Camera Motion Blur, moving on its own gets
+ * Object Motion Blur, both along the pixel's real screen motion (see motion_blur.hlsli).
  */
 
 #pragma once
 
+#include <Windows.h>
+
+#include <cstdint>
+
 #include <include/reshade.hpp>
 
+#include <embed/shaders.h>
+
+#include "../../utils/state.hpp"
 #include "./ao_full.hpp"
+#include "./compute_backup.hpp"
 #include "./shared.h"
 
 namespace motion_blur {
@@ -41,6 +50,48 @@ inline reshade::api::resource_view CameraVelocityView() {
   return state.camera_velocity.srv;
 }
 
+// The game's velocity and hardware depth, bound by its AO temporal pass 0x595895C7 (compute t0,
+// t3), pushed to the tone map at t20/t21. Captured again each frame (before the tone map); without
+// it (game AO off, some cutscenes) the old views would stay, the game may reuse those textures:
+// dropped at present.
+struct Inputs {
+  reshade::api::resource_view velocity = {0u};
+  reshade::api::resource_view depth = {0u};
+};
+inline Inputs inputs;
+
+inline bool OnAoTemporalDraw(reshade::api::command_list* cmd_list) {
+  inputs.velocity = renodx::utils::state::GetBoundResourceView(
+      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::shader_resource_view, 0u);
+  inputs.depth = renodx::utils::state::GetBoundResourceView(
+      cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::shader_resource_view, 3u);
+  return true;
+}
+
+// Before the tone map: velocity, depth and the camera velocity at t20-t22.
+inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {
+  if (!Enabled()) return;
+  // Always bind all slots: without captured inputs they are cleared (the shader then skips the
+  // blur, or the camera / object split), otherwise the point lights' G-buffers could still be
+  // bound at t20/t21.
+  const bool ready = inputs.velocity.handle != 0u && inputs.depth.handle != 0u;
+  reshade::api::resource_view views[3] = {ready ? inputs.velocity : reshade::api::resource_view{0u},
+                                          ready ? inputs.depth : reshade::api::resource_view{0u},
+                                          CameraVelocityView()};
+  cmd_list->push_descriptors(
+      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
+      reshade::api::descriptor_table_update{{}, 20, 0, 3, reshade::api::descriptor_type::texture_shader_resource_view, views});
+}
+
+// Behind the tone map: the camera velocity is written as a compute UAV next frame.
+inline void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
+  if (CameraVelocityView().handle == 0u) return;
+  reshade::api::resource_view view = {0u};
+  cmd_list->push_descriptors(
+      reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
+      reshade::api::descriptor_table_update{{}, 22, 0, 1, reshade::api::descriptor_type::texture_shader_resource_view, &view});
+}
+
 // Behind the game's velocity pass 0x4C699FFE: its u0 is the velocity buffer (sizes the texture).
 inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   if (!Enabled() || cmd_list->get_device() != state.device || state.camera_pass.handle == 0u) return;
@@ -63,10 +114,9 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     state.height = desc.texture.height;
   }
 
-  const auto saved_uavs = ao_full::SaveUavs(cmd_list);
+  const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   ao_full::PushUavs(cmd_list, 0, {state.camera_velocity.uav});
   ao_full::Dispatch(cmd_list, state.camera_pass, state.width, state.height);
-  ao_full::RestoreUavs(cmd_list, saved_uavs);
   state.ready = true;
 }
 
@@ -83,9 +133,15 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   state = {};
 }
 
+inline void OnDestroyResourceView(reshade::api::device*, reshade::api::resource_view view) {
+  if (view.handle == inputs.velocity.handle) inputs.velocity = {0u};
+  if (view.handle == inputs.depth.handle) inputs.depth = {0u};
+}
+
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
   state.ready = false;
+  inputs = {};
 }
 
 inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
@@ -95,11 +151,13 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
       reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
       reshade::register_event<reshade::addon_event::present>(OnPresent);
+      reshade::register_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceView);
       break;
     case DLL_PROCESS_DETACH:
       reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
       reshade::unregister_event<reshade::addon_event::present>(OnPresent);
+      reshade::unregister_event<reshade::addon_event::destroy_resource_view>(OnDestroyResourceView);
       break;
   }
 }
