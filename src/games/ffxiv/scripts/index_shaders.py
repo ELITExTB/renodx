@@ -12,6 +12,8 @@ Columns:
   holding a decompile, e.g. "hlsl; hlsl_v2" when two decompilers were run), instructions (fxc's "Approximately N instruction slots"),
   cbuffers (names with their slot, cb0 first), cbuffer_vars (the variables inside them),
   textures, samplers, uavs (name@slot), outputs (render targets a pixel shader writes),
+  features (what decompilers tend to trip over: dynamic cbuffer index, struct cbuffer, array in a
+  cbuffer, indexable temp),
   role / area / mod (from ../SHADERS.md, or the generated family: point light, iris, AO mask).
 Lists inside a cell are separated by "; ".
 
@@ -59,7 +61,7 @@ def known_roles():
 
 def read_asm(path):
   info = {"target": "", "instructions": "", "cbuffers": [], "cbuffer_vars": [], "textures": [], "samplers": [],
-          "uavs": [], "outputs": 0}
+          "uavs": [], "outputs": 0, "features": set()}
   section = None
   for line in open(path, errors="replace"):
     line = line.rstrip()
@@ -67,6 +69,10 @@ def read_asm(path):
       info["target"] = line
       continue
     if not line.startswith("//"):
+      if line.startswith("dcl_constantbuffer") and "dynamicIndexed" in line:
+        info["features"].add("dynamic cbuffer index")
+      elif line.startswith("dcl_indexableTemp"):
+        info["features"].add("indexable temp")
       continue
     if "Buffer Definitions:" in line:
       section = "buffers"
@@ -80,6 +86,10 @@ def read_asm(path):
     if match:
       info["instructions"] = match.group(1)
     if section == "buffers":
+      if re.match(r"^//\s+struct\b", line):
+        info["features"].add("struct cbuffer")
+      if re.search(r"\w\[\d+\];\s+// Offset:", line):
+        info["features"].add("array in cbuffer")
       match = RE_CBUFFER_VAR.match(line)
       if match:
         info["cbuffer_vars"].append(match.group(1))
@@ -126,7 +136,7 @@ def main():
 
   roles = known_roles()
   columns = ["hash", "type", "target", "cso", "asm", "hlsl", "instructions", "cbuffers", "cbuffer_vars", "textures",
-             "samplers", "uavs", "outputs", "role", "area", "mod"]
+             "samplers", "uavs", "outputs", "features", "role", "area", "mod"]
   with open(output, "w", newline="", encoding="utf-8") as file:
     writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
@@ -139,6 +149,7 @@ def main():
         shader["outputs"] = info["outputs"] if shader["type"] == "ps" else ""
         for key in ("cbuffers", "cbuffer_vars", "textures", "samplers", "uavs"):
           shader[key] = "; ".join(info[key])
+        shader["features"] = "; ".join(sorted(info["features"]))
       shader["hlsl"] = "; ".join(sorted(shader.get("hlsl_folders", ())))
       shader.update(roles.get(shader_hash, {}))
       writer.writerow(shader)
@@ -160,8 +171,14 @@ def main():
                     if shader.get("hlsl_folders") == {folder})
       if only:
         print(f"  only in {folder}: {len(only)} ({', '.join(only[:10])}{' ...' if len(only) > 10 else ''})")
-  none = sum(1 for shader in shaders.values() if not shader.get("hlsl_folders"))
-  print(f"  no decompile at all: {none}")
+  failed = [shader for shader in shaders.values() if not shader.get("hlsl_folders")]
+  print(f"  no decompile at all: {len(failed)}")
+  if failed and folders:
+    for feature in ("dynamic cbuffer index", "struct cbuffer", "array in cbuffer", "indexable temp"):
+      with_feature = [shader for shader in shaders.values() if feature in shader.get("features", "")]
+      if with_feature:
+        failed_with = sum(1 for shader in with_feature if not shader.get("hlsl_folders"))
+        print(f"    {feature}: {failed_with} of {len(with_feature)} failed")
   # Shaders the mod hooks that this dump lacks (after a patch: renamed hashes). The generated
   # families only as a count; compare_hashes.py lists them.
   missing = sorted(shader_hash for shader_hash, role in roles.items()
