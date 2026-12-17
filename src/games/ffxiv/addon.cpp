@@ -58,6 +58,7 @@
 #include "./user_settings.hpp"
 #include "./presets.hpp"
 #include "./info_page.hpp"
+#include "./performance.hpp"
 #include "./update_check.hpp"
 
 namespace {
@@ -84,7 +85,11 @@ bool OnAoMainPass(reshade::api::command_list* cmd_list) {
 // Behind the game's AO main pass: the sky occlusion (CORTAO's main pass reads its horizons), then
 // the full res AO's main and denoise passes (both need the game's AO constants that are still bound).
 void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
-  sky_occlusion::OnAoMainPassDrawn(cmd_list);
+  {
+    const performance::Scope scope(cmd_list, performance::SKY_OCCLUSION);
+    sky_occlusion::OnAoMainPassDrawn(cmd_list);
+  }
+  const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION);
   ao_full::OnMainPassDrawn(cmd_list);
 }
 
@@ -114,18 +119,39 @@ bool ReplaceWaterReflections(reshade::api::command_list*) {
 
 bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  scene_color::OnBackgroundCompositeDraw(context);
+  {
+    const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS);
+    scene_color::OnBackgroundCompositeDraw(context);
+  }
   // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
   // buffer replaces (restored by the backup). SSR itself only runs compute passes (own backup).
-  ssr::OnBackgroundCompositeDraw(cmd_list);
+  {
+    const performance::Scope scope(cmd_list, performance::SCREEN_SPACE_REFLECTIONS);
+    ssr::OnBackgroundCompositeDraw(cmd_list);
+  }
   if (gi::Enabled() && !gi::state.ran_this_frame) {
+    const performance::Scope scope(cmd_list, performance::GLOBAL_ILLUMINATION);
     const D3D11StateBackup state_backup(context);
     gi::OnBackgroundCompositeDraw(cmd_list);
   }
   // Behind both: this frame's view positions for next frame's reprojection checks.
-  if (ssr::Ran() || (gi::Enabled() && gi::state.ran_this_frame)) previous_positions::Copy(context);
+  if (ssr::Ran() || (gi::Enabled() && gi::state.ran_this_frame)) {
+    const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS);
+    previous_positions::Copy(context);
+  }
   composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeView(cmd_list));
   return true;
+}
+
+// Fog: the scene copy for Fog Hue Preservation belongs to the fog's row.
+bool OnFogDraw(reshade::api::command_list* cmd_list) {
+  const performance::Scope scope(cmd_list, performance::FOG);
+  return fog::OnDraw(cmd_list);
+}
+
+void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
+  const performance::Scope scope(cmd_list, performance::SCENE_FINISH);
+  scene_finish::OnSceneToBackBufferDrawn(cmd_list);
 }
 
 // Behind the eye adaptation pass (1x1, EyeAdaptation_0xB5910EBC): the next draw undoes this
@@ -162,12 +188,20 @@ renodx::mods::shader::CustomShaders custom_shaders = {
      {
          .crc32 = 0x595895C7,
          .on_draw = &motion_blur::OnAoTemporalDraw,
-         .on_drawn = &ao_full::OnTemporalPassDrawn,
+         .on_drawn =
+             [](reshade::api::command_list* cmd_list) {
+               const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION);
+               ao_full::OnTemporalPassDrawn(cmd_list);
+             },
      }},  // AO temporal pass (not replaced), full res temporal behind it
     {0x4C699FFE,
      {
          .crc32 = 0x4C699FFE,
-         .on_drawn = &motion_blur::OnVelocityPassDrawn,
+         .on_drawn =
+             [](reshade::api::command_list* cmd_list) {
+               const performance::Scope scope(cmd_list, performance::MOTION_BLUR);
+               motion_blur::OnVelocityPassDrawn(cmd_list);
+             },
      }},  // Velocity buffer (not replaced), camera only velocity behind it (motion blur split)
     {0x18A005E9,
      {
@@ -178,7 +212,11 @@ renodx::mods::shader::CustomShaders custom_shaders = {
      {
          .crc32 = 0xD31DE90F,
          .code = __0xD31DE90F,
-         .on_drawn = &bloom::OnBrightPassDrawn,
+         .on_drawn =
+             [](reshade::api::command_list* cmd_list) {
+               const performance::Scope scope(cmd_list, performance::BLOOM);
+               bloom::OnBrightPassDrawn(cmd_list);
+             },
      }},  // Bloom bright pass (threshold, knee), bloom pyramid behind it
     {0x1E38C801,
      {
@@ -191,13 +229,23 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
     // Scene copy into the back buffer (behind DLSS / without), vignette composite: ReShade before UI
-    {0x6CFFD968, {.crc32 = 0x6CFFD968, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
-    {0xB0CE42B9, {.crc32 = 0xB0CE42B9, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
-    {0x712EB335, {.crc32 = 0x712EB335, .on_drawn = &scene_finish::OnSceneToBackBufferDrawn}},
+#define SCENE_TO_BACK_BUFFER_ENTRY(crc) {crc, {.crc32 = crc, .on_drawn = &OnSceneToBackBufferDrawn}}
+    SCENE_TO_BACK_BUFFER_ENTRY(0x6CFFD968),
+    SCENE_TO_BACK_BUFFER_ENTRY(0xB0CE42B9),
+    SCENE_TO_BACK_BUFFER_ENTRY(0x712EB335),
+#undef SCENE_TO_BACK_BUFFER_ENTRY
     // Eye adaptation (1x1): Eye Adaptation damps the exposure; pupils read it back.
     {0xB5910EBC, {.crc32 = 0xB5910EBC, .code = __0xB5910EBC, .on_drawn = &OnEyeAdaptationDrawn}},
     // GI and SSR: previous frame's scene copied before the bloom is added (scene_color.hpp).
-    {0x749A1AA3, {.crc32 = 0x749A1AA3, .on_draw = &scene_color::OnBloomCompositeDraw}},
+    {0x749A1AA3,
+     {
+         .crc32 = 0x749A1AA3,
+         .on_draw =
+             [](reshade::api::command_list* cmd_list) {
+               const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS);
+               return scene_color::OnBloomCompositeDraw(cmd_list);
+             },
+     }},
     // Fullscreen fog (both variants): replaced only while Fog Strength / Hue Preservation differ from
     // vanilla; Hue Preservation gets the scene before the fog at t20 (fog.hpp).
     {0x57A9C406,
@@ -205,7 +253,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x57A9C406,
          .code = __0x57A9C406,
          .on_replace = &fog::OnReplace,
-         .on_draw = &fog::OnDraw,
+         .on_draw = &OnFogDraw,
          .on_drawn = &fog::OnDrawn,
      }},
     {0xDB1A07BF,
@@ -213,7 +261,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0xDB1A07BF,
          .code = __0xDB1A07BF,
          .on_replace = &fog::OnReplace,
-         .on_draw = &fog::OnDraw,
+         .on_draw = &OnFogDraw,
          .on_drawn = &fog::OnDrawn,
      }},
     // The game's own screen space reflections ("Real-time Reflections"), after the background
@@ -492,6 +540,8 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       if (!initialized) {
         menu::Configure(&user_settings::settings);
         menu::draw_info = &info_page::DrawInfo;
+        menu::draw_performance = &performance::Draw;
+        performance::addon_module = h_module;
         menu::info_badge = &update_check::Badge;
         menu::before_page_draw = &user_settings::HidePrismInSimpleMode;
         menu::after_page_draw = &user_settings::RestorePrismLabel;
@@ -611,7 +661,36 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       };
     }
   }
+  if (fdw_reason == DLL_PROCESS_ATTACH) {
+    // The game draws the mod replaces, timed for the Performance page.
+    auto time_draws = [](uint32_t crc32, performance::Id id) {
+      performance::TimeDraws(&custom_shaders.at(crc32), id);
+    };
+    time_draws(0xB88AE7DF, performance::AMBIENT_OCCLUSION);
+    time_draws(0xD31DE90F, performance::BLOOM);
+    time_draws(0x1E38C801, performance::BLOOM);
+    time_draws(0x3ED01E99, performance::BACKGROUND_COMPOSITE);
+    time_draws(0x57A9C406, performance::FOG);
+    time_draws(0xDB1A07BF, performance::FOG);
+    time_draws(0x85E777EF, performance::TONE_MAP);
+    time_draws(0x1F264D17, performance::COLOR_GRADING);
+    for (const uint32_t crc32 : {0x5901A900u, 0xC7460E51u, 0x8DBE0BBFu}) {
+      time_draws(crc32, performance::WATER_REFLECTIONS);
+    }
+    for (const uint32_t crc32 : {0x9DC59665u, 0xEEB01C17u, 0xEFF706B6u, 0xABA675C4u, 0x5FA9D33Cu, 0x0E4B9506u, 0x71EEC21Fu, 0x6A2EEAD2u}) {
+      time_draws(crc32, performance::SUN_LIGHT);
+    }
+    for (const auto& sun : point_lights::kSuns) {
+      if (!sun.code.empty()) {
+        time_draws(sun.crc32, performance::SUN_LIGHT);
+      }
+    }
+    for (const auto& [crc32, code] : point_lights::kShaders) {
+      time_draws(crc32, performance::POINT_LIGHTS);
+    }
+  }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
+  performance::Use(fdw_reason);
   ao_full::Use(fdw_reason, &shader_injection);
   composite::Use(fdw_reason);
   fog::Use(fdw_reason, &shader_injection);

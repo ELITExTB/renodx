@@ -6,6 +6,12 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Added
+- **Performance page**: a fifth menu page (right of Lighting) shows the GPU time of the mod's passes
+  (AO, Sky Occlusion, GI, SSR, Bloom, Motion Blur, Sharpening / Grain) and of the game passes that
+  run the mod's shaders (lights, composite, fog, tone map, water), like ReShade's statistics for
+  its effects: average and maximum per frame, share of the GPU frame, CPU time of the mod's work.
+  Measured only while the page is open. *Start recording* writes every frame to a CSV file next to
+  the add-on, also with the menu closed, e.g. for a whole benchmark run.
 - **Update check (opt-in)**: the first time you open the menu, the Info page asks whether the mod
   may check for updates (a yellow dot on the Info button until you answer). With Yes it asks
   GitHub once per game start whether a newer release exists; a green dot on the Info button and a

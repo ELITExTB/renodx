@@ -59,6 +59,20 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 
 ## Architecture
 
+### Performance page (`performance.hpp`)
+- D3D11 timestamp queries on the immediate context, one disjoint query per frame (present to
+  present), read back `FRAME_LATENCY` (4) frames later with `D3D11_ASYNC_GETDATA_DONOTFLUSH`, never
+  waiting; a frame not ready by then is dropped (no new frame starts on a slot still pending).
+- `performance::Scope` (RAII) around the mod's passes in `addon.cpp` (GPU + CPU time);
+  `performance::TimeDraws` wraps a custom shader's `on_draw` / `on_drawn` to time the game's draw
+  (begin after the existing `on_draw`, so passes it runs keep their own row; end before the
+  existing `on_drawn`). Rows are summed per frame; many small draws (lights) are an estimate.
+- No queries unless the page was drawn within the last second or a recording runs. Recording:
+  `renodx-ffxiv-performance-<date>.csv` next to the add-on, one line per measured frame (seconds,
+  GPU frame ms, one column per row in `ROWS` order).
+- Adding a row: an `Id` before `ID_COUNT` (mod passes before `FIRST_GAME_PASS`), its `ROWS` entry,
+  then a `Scope` or `TimeDraws` where the work happens.
+
 ### Settings and injection
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
   callbacks. `shared.h`: `ShaderInjectData` (68 floats) and the `CUSTOM_*` macros.

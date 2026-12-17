@@ -40,7 +40,9 @@ inline constexpr Page kPages[] = {
     {"HDR & Color", "Tone mapping, brightness, color grading and the output format.", 0xF2C14E},
     {"Effects", "Vignette, sharpening, film grain, letterbox, bloom, motion blur and characters.", 0xE63946},
     {"Lighting", "Ambient occlusion, sky occlusion, global illumination and the experimental lighting.", 0x4EA8DE},
+    {"Performance", "GPU and CPU time of the mod's passes, measured while this page is open.", 0x7BD389},
 };
+inline constexpr int PERFORMANCE_PAGE = 4;
 inline constexpr int kPageCount = static_cast<int>(std::size(kPages));
 
 static int page = 1;
@@ -51,6 +53,8 @@ static char search[128] = {};
 
 // Extra content at the top of the info page (runtime info, drawn by the addon).
 static void (*draw_info)(reshade::api::effect_runtime* runtime) = nullptr;
+// Content of the performance page (performance.hpp).
+static void (*draw_performance)(reshade::api::effect_runtime* runtime) = nullptr;
 // Marker on the info page button: 0 none, 1 yellow dot with "!" (a question waits there), 2 green dot (news).
 static int (*info_badge)() = nullptr;
 // Around the drawing of the page's settings only (no presets can load there): for options a slider
@@ -244,6 +248,9 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
 
   if (page == 0 && search[0] == '\0' && draw_info != nullptr) {
     draw_info(runtime);
+  }
+  if (page == PERFORMANCE_PAGE && search[0] == '\0' && draw_performance != nullptr) {
+    draw_performance(runtime);
   }
 
   // The settings of the page (or the search hits), without the preset row.
