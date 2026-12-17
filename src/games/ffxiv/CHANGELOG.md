@@ -14,8 +14,9 @@ Before a release, `## Unreleased` is renamed to the version.
   Clip, Input Gamut, Output Gamut (Auto = Display P3 in HDR, BT.709 in SDR as before) and the Gamut
   Expansion Guard. Prism Default is now Prism 1.0's default primaries.
 - **Each tone mapper keeps its own grading settings**: PsychoV, RenoDRT and Prism no longer share
-  Highlights, Shadows, Contrast, Saturation and the others, so tuning one doesn't change the
-  others. Your current values carry over to all three once.
+  Highlights, Shadows, Contrast, Saturation, LUT Strength, Black Floor Offset, the Hue Shift
+  sliders and the others, so tuning one doesn't change the others. Your current values carry over
+  to all three once.
 
 ### Added
 - **Prism: Apply the tool's grading**: after pasting Copy HLSL from Jon's tool into Custom 1 / 2,

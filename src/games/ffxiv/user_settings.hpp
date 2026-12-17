@@ -44,7 +44,9 @@ inline bool IsPrism() { return shader_injection.tone_map_type == TONE_MAP_TYPE_P
 // PsychoV keeps the keys of Highlights, Shadows, Contrast and Saturation from when they were shared
 // (shown, disabled, under Vanilla and None too); RenoDRT keeps those of Highlight Saturation,
 // Blowout, Flare and White Clip and has "...RenoDRT" keys for the four others; Prism has its own
-// "Prism..." keys in Jon's units (the values of his Prism Primary Tool, 1 = neutral).
+// "Prism..." keys in Jon's units (the values of his Prism Primary Tool, 1 = neutral). LUT Strength,
+// Black Floor Offset and the Hue Shift sliders: PsychoV the old keys, the others "...RenoDRT" /
+// "...Prism".
 // MigrateToneMapKeys fills the new keys once from the shared values.
 struct ToneMapValues {
   float highlights = 1.f;
@@ -55,6 +57,12 @@ struct ToneMapValues {
   float blowout = 0.f;
   float flare = 0.f;  // Prism: deep shadow
   float white_clip = 100.f;
+  // After the tone mapper, same keys and units for all three (Vanilla and None use PsychoV's).
+  float lut_strength = 1.f;
+  float black_floor_offset = -0.02f;
+  float hue_shift = 1.f;
+  float hue_shift_white = 80.f;
+  float hue_shift_brightness = 1.f;
 };
 inline ToneMapValues psychov_values;
 inline ToneMapValues renodrt_values;
@@ -80,7 +88,7 @@ inline void MigrateToneMapKeys() {
       float existing = 0.f;
       if (reshade::get_config_value(nullptr, section.c_str(), from.c_str(), value) && std::isfinite(value)
           && !reshade::get_config_value(nullptr, section.c_str(), to.c_str(), existing)) {
-        reshade::set_config_value(nullptr, section.c_str(), to.c_str(), std::clamp(convert(std::max(value, 0.f)), min, max));
+        reshade::set_config_value(nullptr, section.c_str(), to.c_str(), std::clamp(convert(value), min, max));
       }
     };
     auto same = [](float value) { return value; };
@@ -95,8 +103,16 @@ inline void MigrateToneMapKeys() {
     copy("ColorGradeHighlightSaturation", "PrismHighlightSaturation", from_50, 2.f);
     copy("ColorGradeBlowout", "PrismBlowout", [](float value) { return value * 0.01f; }, 1.f);
     // Deep Shadow's slider is the tool's: the value is its fifth power.
-    copy("ColorGradeFlare", "PrismDeepShadow", [](float value) { return std::pow(value * 0.02f, 0.2f); }, 1.f);
+    copy("ColorGradeFlare", "PrismDeepShadow", [](float value) { return std::pow(std::max(value, 0.f) * 0.02f, 0.2f); }, 1.f);
     copy("ToneMapWhiteClip", "PrismWhiteClip", same, 100.f, 1.f);
+    // Shared until 1.15.0 too: same units for all three.
+    for (const char* suffix : {"RenoDRT", "Prism"}) {
+      copy("ColorGradeLUTStrength", std::string("ColorGradeLUTStrength") + suffix, same, 100.f);
+      copy("ColorGradeBlackFloorOffset", std::string("ColorGradeBlackFloorOffset") + suffix, same, 0.f, -0.1f);
+      copy("ColorGradeHueShift", std::string("ColorGradeHueShift") + suffix, same, 100.f);
+      copy("ColorGradeHueShiftWhite", std::string("ColorGradeHueShiftWhite") + suffix, same, 100.f, 1.f);
+      copy("ColorGradeHueShiftBrightness", std::string("ColorGradeHueShiftBrightness") + suffix, same, 200.f);
+    }
   }
 }
 
@@ -200,6 +216,11 @@ inline void ApplyDerivedSettings() {
   shader_injection.tone_map_blowout = tone_map.blowout;
   shader_injection.tone_map_flare = tone_map.flare;
   shader_injection.reno_drt_white_clip = tone_map.white_clip;
+  shader_injection.custom_lut_strength = tone_map.lut_strength;
+  shader_injection.custom_black_floor_offset = tone_map.black_floor_offset;
+  shader_injection.custom_hue_shift = tone_map.hue_shift;
+  shader_injection.custom_hue_shift_white = tone_map.hue_shift_white;
+  shader_injection.custom_hue_shift_brightness = tone_map.hue_shift_brightness;
   if (prism_output_gamut == 0.f) {
     shader_injection.custom_prism_output_gamut = (IsHdrDisplay() ? 2.f : 1.f);
   } else {
@@ -280,6 +301,98 @@ inline renodx::utils::settings::Setting* PrismSetting(renodx::utils::settings::S
     setting.format = (setting.max <= 1.f ? "%.3f" : "%.2f");
   }
   return ToneMapTypeSetting(TONE_MAP_TYPE_PRISM, std::move(setting));
+}
+
+// A slider every tone mapper has, in the same units: PsychoV keeps the key (also for Vanilla and
+// None), RenoDRT and Prism add their name to it.
+inline renodx::utils::settings::Setting* ToneMapperValueSetting(float type, float ToneMapValues::*value,
+                                                                renodx::utils::settings::Setting setting) {
+  if (type == TONE_MAP_TYPE_RENODRT) {
+    setting.key += "RenoDRT";
+  } else if (type == TONE_MAP_TYPE_PRISM) {
+    setting.key += "Prism";
+  }
+  setting.binding = &(ToneMapValuesFor(type).*value);
+  return ToneMapTypeSetting(type, std::move(setting));
+}
+
+inline renodx::utils::settings::Setting* LutStrengthSetting(float type) {
+  return ToneMapperValueSetting(type, &ToneMapValues::lut_strength, {
+      .key = "ColorGradeLUTStrength",
+      .default_value = 100.f,
+      .label = "LUT Strength",
+      .section = "Color Grading",
+      .tooltip = "Strength of the game's color grading LUT and filters.",
+      .max = 100.f,
+      .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
+      .parse = [](float value) { return value * 0.01f; },
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+inline renodx::utils::settings::Setting* BlackFloorOffsetSetting(float type) {
+  return ToneMapperValueSetting(type, &ToneMapValues::black_floor_offset, {
+      .key = "ColorGradeBlackFloorOffset",
+      .default_value = -0.02f,
+      .label = "Black Floor Offset",
+      .section = "Color Grading",
+      .tooltip = "Offset for the black lift of the game's color filter. It never goes negative.\n"
+                 "The game often uses about 0.02 to brighten darker scenes slightly, -0.02 removes that.",
+      .min = -0.1f,
+      .max = 0.f,
+      .format = "%.3f",
+      .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+inline renodx::utils::settings::Setting* HueShiftSetting(float type) {
+  return ToneMapperValueSetting(type, &ToneMapValues::hue_shift, {
+      .key = "ColorGradeHueShift",
+      .default_value = 100.f,
+      .label = "Hue Shift",
+      .section = "Color Grading",
+      .tooltip = "Color of lights the game clips. Its clip shifts their hue and pales them\n"
+                 "(purple neon turns pale pink). 100 = hue and saturation like SDR where the game clips,\n"
+                 "0 = the light's own color. Brightness stays HDR; unclipped colors are untouched.\n"
+                 "Off with the tone mapper None, which shows the game's signal untouched.",
+      .max = 100.f,
+      .is_enabled = []() { return shader_injection.tone_map_type >= 2; },
+      .parse = [](float value) { return value * 0.01f; },
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+inline renodx::utils::settings::Setting* HueShiftWhiteSetting(float type) {
+  return ToneMapperValueSetting(type, &ToneMapValues::hue_shift_white, {
+      .key = "ColorGradeHueShiftWhite",
+      .default_value = 80.f,
+      .label = "Hue Shift White",
+      .section = "Color Grading",
+      .tooltip = "How white Hue Shift pales very bright lights. Vanilla clips a light far over its range\n"
+                 "to plain white; here the clip is taken with the light at most this many times over it.\n"
+                 "Lower keeps more of the light's color (purple neon: pink core), higher is whiter like SDR.",
+      .min = 1.f,
+      .max = 100.f,
+      .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
+      .is_visible = &IsAdvancedMode,
+  });
+}
+
+inline renodx::utils::settings::Setting* HueShiftBrightnessSetting(float type) {
+  return ToneMapperValueSetting(type, &ToneMapValues::hue_shift_brightness, {
+      .key = "ColorGradeHueShiftBrightness",
+      .default_value = 100.f,
+      .label = "Hue Shift Brightness",
+      .section = "Color Grading",
+      .tooltip = "How much brighter a light gets for the color Hue Shift takes away. Saturated colors look\n"
+                 "brighter than they measure, so a paled light needs some more to look as bright.\n"
+                 "0 = same lightness as the tone mapper's color.",
+      .max = 200.f,
+      .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
+      .parse = [](float value) { return value * 0.01f; },
+      .is_visible = &IsAdvancedMode,
+  });
 }
 
 inline renodx::utils::settings::Setting* BloomModeSetting(float mode, renodx::utils::settings::Setting setting) {
@@ -974,75 +1087,21 @@ inline renodx::utils::settings::Settings settings = {
         .max = 1.f,
         .is_visible = &IsAdvancedMode,
     }),
-    new renodx::utils::settings::Setting{
-        .key = "ColorGradeLUTStrength",
-        .binding = &shader_injection.custom_lut_strength,
-        .default_value = 100.f,
-        .label = "LUT Strength",
-        .section = "Color Grading",
-        .tooltip = "Strength of the game's color grading LUT and filters.",
-        .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
-        .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "ColorGradeBlackFloorOffset",
-        .binding = &shader_injection.custom_black_floor_offset,
-        .default_value = -0.02f,
-        .label = "Black Floor Offset",
-        .section = "Color Grading",
-        .tooltip = "Offset for the black lift of the game's color filter. It never goes negative.\n"
-                   "The game often uses about 0.02 to brighten darker scenes slightly, -0.02 removes that.",
-        .min = -0.1f,
-        .max = 0.f,
-        .format = "%.3f",
-        .is_enabled = []() { return shader_injection.tone_map_type >= 1; },
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "ColorGradeHueShift",
-        .binding = &shader_injection.custom_hue_shift,
-        .default_value = 100.f,
-        .label = "Hue Shift",
-        .section = "Color Grading",
-        .tooltip = "Color of lights the game clips. Its clip shifts their hue and pales them\n"
-                   "(purple neon turns pale pink). 100 = hue and saturation like SDR where the game clips,\n"
-                   "0 = the light's own color. Brightness stays HDR; unclipped colors are untouched.\n"
-                   "Off with the tone mapper None, which shows the game's signal untouched.",
-        .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type >= 2; },
-        .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "ColorGradeHueShiftWhite",
-        .binding = &shader_injection.custom_hue_shift_white,
-        .default_value = 80.f,
-        .label = "Hue Shift White",
-        .section = "Color Grading",
-        .tooltip = "How white Hue Shift pales very bright lights. Vanilla clips a light far over its range\n"
-                   "to plain white; here the clip is taken with the light at most this many times over it.\n"
-                   "Lower keeps more of the light's color (purple neon: pink core), higher is whiter like SDR.",
-        .min = 1.f,
-        .max = 100.f,
-        .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
-        .key = "ColorGradeHueShiftBrightness",
-        .binding = &shader_injection.custom_hue_shift_brightness,
-        .default_value = 100.f,
-        .label = "Hue Shift Brightness",
-        .section = "Color Grading",
-        .tooltip = "How much brighter a light gets for the color Hue Shift takes away. Saturated colors look\n"
-                   "brighter than they measure, so a paled light needs some more to look as bright.\n"
-                   "0 = same lightness as the tone mapper's color.",
-        .max = 200.f,
-        .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
-        .parse = [](float value) { return value * 0.01f; },
-        .is_visible = &IsAdvancedMode,
-    },
+    LutStrengthSetting(TONE_MAP_TYPE_PSYCHOV),
+    LutStrengthSetting(TONE_MAP_TYPE_RENODRT),
+    LutStrengthSetting(TONE_MAP_TYPE_PRISM),
+    BlackFloorOffsetSetting(TONE_MAP_TYPE_PSYCHOV),
+    BlackFloorOffsetSetting(TONE_MAP_TYPE_RENODRT),
+    BlackFloorOffsetSetting(TONE_MAP_TYPE_PRISM),
+    HueShiftSetting(TONE_MAP_TYPE_PSYCHOV),
+    HueShiftSetting(TONE_MAP_TYPE_RENODRT),
+    HueShiftSetting(TONE_MAP_TYPE_PRISM),
+    HueShiftWhiteSetting(TONE_MAP_TYPE_PSYCHOV),
+    HueShiftWhiteSetting(TONE_MAP_TYPE_RENODRT),
+    HueShiftWhiteSetting(TONE_MAP_TYPE_PRISM),
+    HueShiftBrightnessSetting(TONE_MAP_TYPE_PSYCHOV),
+    HueShiftBrightnessSetting(TONE_MAP_TYPE_RENODRT),
+    HueShiftBrightnessSetting(TONE_MAP_TYPE_PRISM),
     new renodx::utils::settings::Setting{
         .key = "FxVignette",
         .binding = &shader_injection.custom_vignette,

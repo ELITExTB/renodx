@@ -996,6 +996,10 @@ Removed; After Tone Map stays (Hue Shift White covers the pinker look).
   the old shared one (Prism converted: 50-scale * 0.02, blowout * 0.01, Deep Shadow slider =
   (flare * 0.02)^(1/5)); tested on a fake ini, a second run changes nothing.
 - Deep Shadow's slider is the tool's (0-1, value^5), like deepShadowV2 in authoring.js.
+- Also per tone mapper (Tom, Dec 17): LUT Strength, Black Floor Offset, Hue Shift, Hue Shift White,
+  Hue Shift Brightness (ToneMapValues, ToneMapperValueSetting: same units for all three, PsychoV
+  the old keys, "...RenoDRT" / "...Prism" for the others; migrated the same way, per key, so it
+  still runs for presets migrated by the first build).
 - Grading import (prism_custom.hpp ReadGrading): Copy HLSL's comment lines (authoring.js
   updateHlsl: "// Prism grading: k=v, ...", "// contrast function=pow", "// Peak=..., compression=,
   white clip="). Button "Apply the tool's grading" while the text has them; UpdateSettings, the

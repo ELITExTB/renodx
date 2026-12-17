@@ -70,9 +70,9 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Saturation *(PsychoV, RenoDRT)* | 50 | 50 = neutral. |
 | Highlight Saturation / Blowout / Flare *(RenoDRT)* | 50 / 0 / 0 | Color in highlights (50 = neutral) / desaturates very bright highlights towards white / deepens the darkest shadows. |
 | Prism's grading *(Prism)* | 1 = neutral | In Jon's units, as in his tool: Highlight Intensity, Shadow Brightness, Contrast, Deep Shadow, Saturation, Highlight Saturation, Blowout; *Advanced:* Contrast Function (POW / Anchored), Highlight Definition, Shadow Softness, Anchor In / Out (0.18). Saturation and blowout are gamut aware. |
-| LUT Strength *(Advanced)* | 100 | Strength of the game's color grading LUT and color filters. |
-| Black Floor Offset *(Advanced)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
-| Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |
+| LUT Strength *(Advanced, per tone mapper)* | 100 | Strength of the game's color grading LUT and color filters. |
+| Black Floor Offset *(Advanced, per tone mapper)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
+| Hue Shift *(Advanced, per tone mapper)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |
 
 ### Effects
 
