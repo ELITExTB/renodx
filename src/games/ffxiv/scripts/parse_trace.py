@@ -22,6 +22,7 @@ Usage: python parse_trace.py <reshade.log> <output folder>
 import os
 import re
 import sys
+import unicodedata
 from collections import Counter
 
 from index_shaders import known_roles
@@ -126,10 +127,14 @@ def summary(frame, roles):
 
 def ask_name(number, used):
   while True:
-    answer = input(f"  Name for trace {number} (empty: {number}): ").strip().lower()
+    try:
+      answer = input(f"  Name for trace {number} (empty: {number}): ")
+    except EOFError:  # Ctrl+Z / Ctrl+D: number as name
+      answer = ""
+    answer = unicodedata.normalize("NFC", answer).strip().lower()
     for letter, spelled in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
       answer = answer.replace(letter, spelled)
-    name = re.sub(r"[^a-z0-9_-]+", "_", answer).strip("_") or str(number)
+    name = re.sub(r"[^a-z0-9_-]+", "_", answer).strip("_-") or str(number)
     if name not in used:
       return name
     print(f"  '{name}' is already used, please pick another one.")
@@ -159,7 +164,7 @@ def main(argv):
       name = str(number)
     used.add(name)
     path = os.path.join(argv[1], f"trace_{name}.txt")
-    with open(path, "w") as out:
+    with open(path, "w", encoding="utf-8") as out:
       out.write(f"# {name}: {text}\n")
       for index, line in enumerate(frame["lines"]):
         out.write(f"{index:5d} {line}\n")

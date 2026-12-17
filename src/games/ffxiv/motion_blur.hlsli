@@ -12,7 +12,7 @@
 // Each pixel blurs along its own screen motion (the velocity), scaled by Camera Motion Blur where
 // it moves like the static world would with this camera (velocity == camera) and by Object Motion
 // Blur where it moves on its own (velocity != camera: characters, mounts, NPCs, animations), faded
-// between over 0.25 to 1 pixel of difference per frame.
+// between over 0.25 to 1 pixel of difference per 1/60 s (scaled by the frame time).
 // Until Dec 2026 the blur vector was camera * Camera + (velocity - camera) * Object: a character
 // the camera follows stands still on screen (velocity ~0), but its "object part" was -camera, so
 // with Object Motion Blur it smeared like the background would (Red, Discord).
@@ -34,9 +34,13 @@ float2 MbVelocity(float2 uv, uint2 size, float2 to_pixels, float max_radius) {
   float2 v = g_ModVelocityT.Load(int3(p, 0)).xy;
   if (g_has_camera_velocity) {
     float2 camera = g_ModCameraVelocityT.Load(int3(p, 0));
-    float own_motion = length((v - camera) * float2(size));  // pixels per frame
+    // Pixels per 1/60 s, so the 0.25..1 px split doesn't depend on the frame rate (static pixels
+    // have velocity == camera exactly, so the scaling can't push them over).
+    float own_motion = length((v - camera) * float2(size)) * (16.6667f / max(CUSTOM_FRAME_TIME_MS, 1.f));
     float object = saturate((own_motion - 0.25f) / 0.75f);
     v *= lerp(CUSTOM_MOTION_BLUR_CAMERA, CUSTOM_MOTION_BLUR_OBJECT, object);
+  } else {
+    v *= max(CUSTOM_MOTION_BLUR_CAMERA, CUSTOM_MOTION_BLUR_OBJECT);  // can't sort: the stronger one, 0 if both are off
   }
   v *= to_pixels;
   float len = length(v);

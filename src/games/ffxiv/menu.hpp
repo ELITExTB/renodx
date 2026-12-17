@@ -193,10 +193,16 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
     };
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f);
     const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    // Marker on the info button: a filled circle right of the label, with room reserved for it.
+    const int badge = (info_badge != nullptr) ? info_badge() : 0;
+    const float badge_radius = ImGui::GetFrameHeight() * 0.32f;
     float widths[kPageCount] = {};
     float total = spacing * (kPageCount - 1);
     for (int index = 0; index < kPageCount; ++index) {
       widths[index] = ImGui::CalcTextSize(kPages[index].name).x + ImGui::GetStyle().FramePadding.x * 2.f;
+      if (index == 0 && badge != 0) {
+        widths[index] += (spacing * 2.f + badge_radius * 2.f + 2.f) * 2.f;  // both sides: the label stays centered
+      }
       total += widths[index];
     }
     const float extra = std::max(0.f, ImGui::GetContentRegionAvail().x - total) / kPageCount;
@@ -210,25 +216,22 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
         page = index;
       }
       ImGui::PopStyleColor(3);
-      const int badge = (index == 0 && info_badge != nullptr) ? info_badge() : 0;
-      if (badge != 0) {
-        // Filled circle right of the centered label (kept inside the button), with a dark rim for
-        // the light buttons. The "!" is drawn as shapes: the font has no bold weight.
+      if (index == 0 && badge != 0) {
+        // Dark rim for the light buttons; the "!" is drawn as shapes (the font has no bold weight).
         const ImVec2 min = ImGui::GetItemRectMin();
         const ImVec2 max = ImGui::GetItemRectMax();
-        const float radius = ImGui::GetFrameHeight() * 0.32f;
         const float label_end = (min.x + max.x + ImGui::CalcTextSize(kPages[index].name).x) * 0.5f;
-        const ImVec2 center(std::min(label_end + spacing * 2.f + radius, max.x - radius - 2.f), (min.y + max.y) * 0.5f);
+        const ImVec2 center(std::min(label_end + spacing * 2.f + badge_radius, max.x - badge_radius - 2.f), (min.y + max.y) * 0.5f);
         auto* draw_list = ImGui::GetWindowDrawList();
         const ImU32 fill = (badge == 1 ? IM_COL32(255, 200, 0, 255) : IM_COL32(60, 210, 90, 255));
-        draw_list->AddCircleFilled(center, radius, fill);
-        draw_list->AddCircle(center, radius, IM_COL32(0, 0, 0, 200), 0, 1.5f);
+        draw_list->AddCircleFilled(center, badge_radius, fill);
+        draw_list->AddCircle(center, badge_radius, IM_COL32(0, 0, 0, 200), 0, 1.5f);
         if (badge == 1) {
           const ImU32 mark = IM_COL32(30, 30, 30, 255);
-          const float half_width = radius * 0.15f;
-          draw_list->AddRectFilled(ImVec2(center.x - half_width, center.y - radius * 0.62f),
-                                   ImVec2(center.x + half_width, center.y + radius * 0.18f), mark, half_width);
-          draw_list->AddCircleFilled(ImVec2(center.x, center.y + radius * 0.48f), half_width * 1.2f, mark);
+          const float half_width = badge_radius * 0.15f;
+          draw_list->AddRectFilled(ImVec2(center.x - half_width, center.y - badge_radius * 0.62f),
+                                   ImVec2(center.x + half_width, center.y + badge_radius * 0.18f), mark, half_width);
+          draw_list->AddCircleFilled(ImVec2(center.x, center.y + badge_radius * 0.48f), half_width * 1.2f, mark);
         }
       }
     }

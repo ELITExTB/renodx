@@ -547,10 +547,11 @@ Open, not changed:
   `UpdateCheck` in the `renodx` config section (global, not per preset, untouched by Reset All),
   then the question becomes a checkbox. With Yes, `Start` (from OnPresentAlways, a no-op after
   the first call) runs one background thread per game start: WinHTTP GET of
-  api.github.com/repos/ELITExTB/renodx/releases?per_page=50 (all releases, not releases/latest:
-  the fork also has Evercold releases), the newest `ffxiv-vX.Y.Z` tag_name wins. A newer version
+  api.github.com/repos/ELITExTB/renodx/releases?per_page=100 (all releases, not releases/latest:
+  the fork also has Evercold releases), the newest `ffxiv-vX.Y.Z` tag_name that is not a
+  pre-release wins (test releases as pre-release never reach players). A newer version
   than our own puts a green dot on the Info button and "vX.Y.Z available" plus a button to the
-  release page; failures show only a grey "Couldn't reach GitHub" on the Info page. The thread
+  release page; failures show only a grey "Couldn't reach GitHub" with a Retry button on the Info page. The thread
   holds a module reference (GetModuleHandleEx + FreeLibraryAndExitThread; its work sits in its own
   scope because that call skips destructors). Own version: the release workflow writes
   `release_version.h` (`#define RENODX_FFXIV_VERSION "X.Y.Z"`, git-ignored) before the build;
@@ -1130,6 +1131,30 @@ velocity ~0, so its object part was -camera: smeared by the camera's motion. Now
 its own velocity and only the strength is chosen: Camera where velocity == camera reprojection
 (static world), Object where they differ (faded over 0.25..1 px per frame of difference). The
 followed character stays sharp, limbs / weapons / NPCs blur by their real screen motion.
+
+## Melchior's review 6 (Dec 17, 2026, 3754adca..994c762b; checked by Claude)
+
+All points checked against the code; fixed:
+1. Update check read loop: a failing `WinHttpQueryDataAvailable` left a partial body that could
+   end as kDone; now it counts as failed. Chunks are clamped to the 8 MB cap.
+2. Pre-releases were counted (GitHub lists them unauthenticated): skipped now via the release's
+   own `"prerelease"` key (it follows `tag_name`, before the release text). per_page 50 -> 100.
+3. `ParseVersion` took "-0" (from_chars on int); every part must start with a digit now.
+4. `asked` / `enabled` atomic (no reliance on present and overlay sharing a thread); `Start` does
+   a plain load before the CAS; Retry button after a failed check.
+5. Info button: room for the circle is reserved in the button width, so it can't cover the label
+   in narrow windows.
+6. Motion blur: the 0.25..1 px camera/object split is measured per 1/60 s (frame time scaled), so
+   slow NPCs at 240 fps still count as objects; without the camera texture the blur takes the
+   stronger slider instead of 100 %.
+7. index_shaders.py: StructuredBuffer / tbuffer blocks no longer count as cbuffer (struct, array,
+   variables); multi-dim arrays and `} name;` struct members are read. Found while checking: the
+   variable regex also needed `\s*` before `// Offset:` (long declarations have no space there).
+8. parse_trace.py: UTF-8 output, Ctrl+Z at the prompt takes the number, "-" alone is no name,
+   NFC normalization.
+Not changed: add-on reload while the request is in flight (the module reference delays the unload;
+the window is under a second normally, and ReShade has no in-game add-on reload), Git Bash
+isatty (Tom uses PowerShell).
 
 ## Melchior's review 5 (Dec 16, 2026, 1884dc06..bc57b4ca; checked by Claude)
 Fixed (all checked against the code):

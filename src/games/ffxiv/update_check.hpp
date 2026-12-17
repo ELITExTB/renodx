@@ -14,6 +14,7 @@
 
 #include <winhttp.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <charconv>
@@ -42,7 +43,7 @@ inline constexpr std::string_view kTagPrefix = "ffxiv-v";
 inline constexpr const char* kReleaseUrl = "https://github.com/ELITExTB/renodx/releases/tag/ffxiv-v";
 // All releases, not releases/latest: the fork also publishes releases of other games.
 inline constexpr wchar_t kHost[] = L"api.github.com";
-inline constexpr wchar_t kPath[] = L"/repos/ELITExTB/renodx/releases?per_page=50";
+inline constexpr wchar_t kPath[] = L"/repos/ELITExTB/renodx/releases?per_page=100";
 inline constexpr size_t kMaxBytes = 8u << 20;
 inline constexpr const char* kExplanation =
     "Asks GitHub once per game start whether a newer release of this mod exists. Nothing else is sent.";
@@ -52,8 +53,9 @@ inline const ImVec4 kAvailableColor = {0.31f, 0.86f, 0.39f, 1.f};
 enum class State : int { kIdle, kChecking, kDone, kFailed };
 inline std::atomic<State> state = State::kIdle;
 inline std::string latest;  // newest release ("1.15.0"); written by the thread before it sets kDone
-inline bool asked = false;
-inline bool enabled = false;
+// Atomic only to not depend on the present callback and the overlay sharing a thread.
+inline std::atomic<bool> asked = false;
+inline std::atomic<bool> enabled = false;
 
 using Version = std::array<int, 3>;
 
@@ -66,8 +68,9 @@ inline bool ParseVersion(std::string_view text, Version* version) {
       if (position == end || *position != '.') return false;
       ++position;
     }
+    if (position == end || *position < '0' || *position > '9') return false;  // from_chars takes "-0"
     const auto [next, error] = std::from_chars(position, end, (*version)[index]);
-    if (error != std::errc() || next == position || (*version)[index] < 0) return false;
+    if (error != std::errc()) return false;
     position = next;
   }
   return position == end;
@@ -109,12 +112,20 @@ inline DWORD WINAPI Run(LPVOID module) {
           && WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                  WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size, WINHTTP_NO_HEADER_INDEX)
           && status == 200u) {
-        DWORD available = 0u;
-        while (body.size() < kMaxBytes && WinHttpQueryDataAvailable(request.get(), &available) && available != 0u) {
+        // A transfer cut off by an error counts as failed; one cut off at kMaxBytes keeps what arrived
+        // (newest releases come first).
+        while (body.size() < kMaxBytes) {
+          DWORD available = 0u;
+          if (!WinHttpQueryDataAvailable(request.get(), &available)) {
+            body.clear();
+            break;
+          }
+          if (available == 0u) break;
           const size_t offset = body.size();
-          body.resize(offset + available);
+          const DWORD chunk = static_cast<DWORD>(std::min<size_t>(available, kMaxBytes - offset));
+          body.resize(offset + chunk);
           DWORD read = 0u;
-          if (!WinHttpReadData(request.get(), body.data() + offset, available, &read)) {
+          if (!WinHttpReadData(request.get(), body.data() + offset, chunk, &read)) {
             body.clear();
             break;
           }
@@ -124,9 +135,11 @@ inline DWORD WINAPI Run(LPVOID module) {
       }
     }
 
-    // Every "tag_name": "ffxiv-v..." of the JSON. Quotes inside JSON strings are escaped, so a
-    // release text can't fake a tag_name key.
+    // Every "tag_name": "ffxiv-v..." of the JSON that isn't a pre-release. Quotes inside JSON
+    // strings are escaped, so a release text can't fake a key. GitHub lists "prerelease" after
+    // "tag_name" and before the release text, so the next "prerelease" key is this release's.
     constexpr std::string_view kKey = "\"tag_name\"";
+    constexpr std::string_view kPrereleaseKey = "\"prerelease\"";
     const std::string_view json = body;
     auto skip_spaces = [&json](size_t position) {
       while (position < json.size()
@@ -146,6 +159,10 @@ inline DWORD WINAPI Run(LPVOID module) {
       if (close == std::string_view::npos) break;
       const std::string_view tag = json.substr(position + 1, close - position - 1);
       if (!tag.starts_with(kTagPrefix)) continue;
+      if (const size_t prerelease = json.find(kPrereleaseKey, close); prerelease != std::string_view::npos) {
+        const size_t value = skip_spaces(skip_spaces(prerelease + kPrereleaseKey.size()) + 1);
+        if (value <= json.size() && json.substr(value, 4) == "true") continue;
+      }
       const std::string_view version_text = tag.substr(kTagPrefix.size());
       Version version = {};
       if (ParseVersion(version_text, &version) && version > newest_version) {
@@ -162,7 +179,7 @@ inline DWORD WINAPI Run(LPVOID module) {
 
 // Once per game start (no-op until the player opted in, and after the first start).
 inline void Start() {
-  if (!enabled) return;
+  if (!enabled || state.load(std::memory_order_relaxed) != State::kIdle) return;  // plain load every frame
   State expected = State::kIdle;
   if (!state.compare_exchange_strong(expected, State::kChecking)) return;
   HMODULE module = nullptr;
@@ -241,6 +258,12 @@ inline void Draw() {
       break;
     case State::kFailed:
       ImGui::TextDisabled("Couldn't reach GitHub");
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Retry")) {
+        // The thread has finished (it sets kFailed last), so the check can start again.
+        state = State::kIdle;
+        Start();
+      }
       break;
     default:
       ImGui::TextDisabled("Checking...");

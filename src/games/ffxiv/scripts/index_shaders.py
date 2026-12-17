@@ -30,7 +30,9 @@ MOD_FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RE_FILE = re.compile(r"^(0x[0-9A-Fa-f]{8})\.((vs|ps|cs|gs|hs|ds)_\d_\d)\.(cso|asm|hlsl)$")
 RE_TARGET = re.compile(r"^(vs|ps|cs|gs|hs|ds)_\d_\d$")
 RE_CBUFFER = re.compile(r"^// cbuffer (\w+)")
-RE_CBUFFER_VAR = re.compile(r"^//\s+[\w<>, ]+?\s+(\w+)(?:\[\d+\])?;\s+// Offset:")
+# "float4 x[2][4];// Offset:" (no space before "//" when the declaration is long), and "} m_Light;"
+# for a struct member.
+RE_CBUFFER_VAR = re.compile(r"^//\s+(?:[\w<>, ]+?\s+|\}\s*)(\w+)((?:\[\d+\])*);\s*// Offset:")
 RE_BINDING = re.compile(r"^// (\S+)\s+(sampler|texture|cbuffer|tbuffer|UAV|structured|byteaddress|\w+)\s+\S+\s+\S+\s+(\S+)\s+(\d+)\s*$")
 RE_INSTRUCTIONS = re.compile(r"^// Approximately (\d+) instruction slots used")
 RE_OUTPUT = re.compile(r"^// SV_TARGET\s+(\d+)")
@@ -48,14 +50,17 @@ def known_roles():
   for file_name, role in GENERATED.items():
     path = os.path.join(MOD_FOLDER, file_name)
     if os.path.exists(path):
-      for shader_hash in re.findall(r"0x[0-9A-Fa-f]{8}\b", open(path, errors="replace").read()):
+      with open(path, errors="replace") as file:
+        text = file.read()
+      for shader_hash in re.findall(r"0x[0-9A-Fa-f]{8}\b", text):
         roles[normalize(shader_hash)] = {"role": role, "area": "", "mod": "replaced"}
   path = os.path.join(MOD_FOLDER, "SHADERS.md")
   if os.path.exists(path):
-    for line in open(path, encoding="utf-8", errors="replace"):
-      match = RE_ROW.match(line)
-      if match:
-        roles[normalize(match.group(1))] = {"role": match.group(4), "area": match.group(3), "mod": match.group(5)}
+    with open(path, encoding="utf-8", errors="replace") as file:
+      for line in file:
+        match = RE_ROW.match(line)
+        if match:
+          roles[normalize(match.group(1))] = {"role": match.group(4), "area": match.group(3), "mod": match.group(5)}
   return roles
 
 
@@ -63,7 +68,10 @@ def read_asm(path):
   info = {"target": "", "instructions": "", "cbuffers": [], "cbuffer_vars": [], "textures": [], "samplers": [],
           "uavs": [], "outputs": 0, "features": set()}
   section = None
-  for line in open(path, errors="replace"):
+  in_cbuffer = False  # Buffer Definitions also list StructuredBuffer ("Resource bind info") and tbuffer blocks
+  with open(path, errors="replace") as file:
+    lines = file.readlines()
+  for line in lines:
     line = line.rstrip()
     if RE_TARGET.match(line):
       info["target"] = line
@@ -86,13 +94,19 @@ def read_asm(path):
     if match:
       info["instructions"] = match.group(1)
     if section == "buffers":
+      if RE_CBUFFER.match(line):
+        in_cbuffer = True
+      elif line.startswith(("// Resource bind info", "// tbuffer")):
+        in_cbuffer = False
+      if not in_cbuffer:
+        continue
       if re.match(r"^//\s+struct\b", line):
         info["features"].add("struct cbuffer")
-      if re.search(r"\w\[\d+\];\s+// Offset:", line):
-        info["features"].add("array in cbuffer")
       match = RE_CBUFFER_VAR.match(line)
       if match:
         info["cbuffer_vars"].append(match.group(1))
+        if match.group(2):
+          info["features"].add("array in cbuffer")
     elif section == "bindings":
       match = RE_BINDING.match(line)
       if match and not match.group(1).startswith("-"):
