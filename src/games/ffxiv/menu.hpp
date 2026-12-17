@@ -57,12 +57,6 @@ static void (*draw_info)(reshade::api::effect_runtime* runtime) = nullptr;
 static void (*draw_performance)(reshade::api::effect_runtime* runtime) = nullptr;
 // Marker on the info page button: 0 none, 1 yellow dot with "!" (a question waits there), 2 green dot (news).
 static int (*info_badge)() = nullptr;
-// Around the drawing of the page's settings only (no presets can load there): for options a slider
-// hides in some modes without its value range shrinking for presets and resets (user_settings.hpp,
-// tone mapper labels).
-static void (*before_page_draw)() = nullptr;
-static void (*after_page_draw)() = nullptr;
-
 // File version of a loaded module from its version resource (no version.lib needed).
 inline std::string LoadedVersion(HMODULE module) {
   if (module == nullptr) return "Not loaded";
@@ -256,9 +250,7 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   // The settings of the page (or the search hits), without the preset row.
   const bool use_presets = renodx::utils::settings::use_presets;
   renodx::utils::settings::use_presets = false;
-  if (before_page_draw != nullptr) before_page_draw();
   renodx::utils::settings::OnRegisterOverlay(runtime);
-  if (after_page_draw != nullptr) after_page_draw();
   renodx::utils::settings::use_presets = use_presets;
 
   if (ImGui::GetIO().WantTextInput) {

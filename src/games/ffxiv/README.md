@@ -39,7 +39,7 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 
 | Setting | Default | What it does |
 |---|---|---|
-| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper), *RenoDRT* (RenoDX's display rendering transform, with the extra options below) or *Prism* (Advanced, experimental: Jon's tone mapper, per channel in BT.2020, gamut compressed to Display P3 in HDR; needs Hue Shift at 100 until its primaries are tuned for FFXIV). |
+| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper), *RenoDRT* (RenoDX's display rendering transform, with the extra options below) or *Prism* (Jon's tone mapper, Prism 1.0, with its own grading controls below). Each tone mapper keeps its own grading settings. |
 | Peak Brightness | 1000 nits | Brightest white your display can show. Set it to your display's peak. |
 | Game Brightness | 203 nits | Brightness of 100% white in the game image. |
 | UI Brightness | 203 nits | Brightness of the UI and HUD (also Dalamud windows with scRGB output). |
@@ -50,6 +50,11 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 | Hue Processor *(Advanced, RenoDRT)* | OKLab | Color model for hue correction, saturation and blowout (OKLab, ICtCp, darkTable UCS). |
 | Hue Correction *(Advanced, RenoDRT)* | 100 | How much RenoDRT keeps the hue of its input (Hue Shift comes after it). |
 | White Clip *(Advanced, RenoDRT, Prism)* | 100 | Scene brightness (relative to game white) that reaches peak brightness. |
+| Prism Primaries *(Prism)* | BT.2020 | Prism's working primaries: BT.2020 (neutral), High Integration, Prism Default (Prism 1.0's), or Custom 1 / 2 pasted from Jon's [Prism Primary Tool](https://oopydoopy.github.io/Prism-Primary-Tool/) (Copy HLSL). *Apply the tool's grading* (shown after a paste) sets Prism's sliders to the tool's values too. |
+| Shoulder / Compression *(Advanced, Prism)* | Reinhard / 1.50 | Prism's highlight shoulder: C∞ Reinhard (smoother gradients) or C∞ rolloff (keeps more brightness, Compression sets its strength). |
+| Input Gamut *(Advanced, Prism)* | BT.709 | Pulls colors outside this gamut towards gray before Prism (Off, CIE Locus, BT.709, Display P3, BT.2020). |
+| Output Gamut *(Advanced, Prism)* | Auto | The gamut Prism keeps colors in: Auto (Display P3 in HDR, BT.709 in SDR), BT.709, Display P3, BT.2020 or Off. |
+| Gamut Expansion Guard *(Advanced, Prism)* | On | Blends towards a luminance only adjustment where the grading would push colors out of the gamut. |
 | Clamp Color Space / Clamp Peak *(Advanced, RenoDRT)* | None / BT709 | Removes colors outside a color space / limits each channel to peak brightness after RenoDRT. |
 
 On an SDR display (Windows HDR off, also when toggled while the game runs) peak, game and UI
@@ -60,15 +65,14 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Setting | Default | What it does |
 |---|---|---|
 | Exposure | 1.00 | Overall exposure. |
-| Highlights / Shadows | 50 | Brightens or darkens highlights and shadows (50 = neutral). |
-| Contrast | 50 | 50 = neutral (PsychoV: cone response, 50 = vanilla contrast). |
-| Saturation | 50 | 50 = neutral. |
-| Highlight Saturation *(RenoDRT, Prism)* | 50 | Adds or removes color in highlights (50 = neutral). |
-| Blowout *(RenoDRT, Prism)* | 0 | Desaturates very bright highlights towards white, like overexposure. |
-| Flare *(RenoDRT, Prism)* | 0 | Flare/glare compensation, deepens the darkest shadows. |
-| LUT Strength *(Advanced)* | 100 | Strength of the game's color grading LUT and color filters. |
-| Black Floor Offset *(Advanced)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
-| Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |
+| Highlights / Shadows *(PsychoV, RenoDRT)* | 50 | Brightens or darkens highlights and shadows (50 = neutral). |
+| Contrast *(PsychoV, RenoDRT)* | 50 | 50 = neutral (PsychoV: cone response, 50 = vanilla contrast). |
+| Saturation *(PsychoV, RenoDRT)* | 50 | 50 = neutral. |
+| Highlight Saturation / Blowout / Flare *(RenoDRT)* | 50 / 0 / 0 | Color in highlights (50 = neutral) / desaturates very bright highlights towards white / deepens the darkest shadows. |
+| Prism's grading *(Prism)* | 1 = neutral | In Jon's units, as in his tool: Highlight Intensity, Shadow Brightness, Contrast, Deep Shadow, Saturation, Highlight Saturation, Blowout; *Advanced:* Contrast Function (POW / Anchored), Highlight Definition, Shadow Softness, Anchor In / Out (0.18). Saturation and blowout are gamut aware. |
+| LUT Strength *(Advanced, per tone mapper)* | 100 | Strength of the game's color grading LUT and color filters. |
+| Black Floor Offset *(Advanced, per tone mapper)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
+| Hue Shift *(Advanced, per tone mapper)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |
 
 ### Effects
 
@@ -201,8 +205,8 @@ glass keep their own reflections. Off by default.
 
 The Performance page shows what the mod costs, measured with GPU timestamps like ReShade's own
 statistics: per pass the average and maximum GPU time per frame, its share of the GPU frame and the
-CPU time of the mod's work. *Mod passes* are the mod's own work; *game passes with the mod's
-shaders* include what the game draws anyway, so compare them with the feature off. Numbers update
+CPU time of the mod's work. *Mod passes* are the mod's own work (rows of features that are off show
+*off*); *game passes* include what the game draws anyway, so compare them with the feature off. Numbers update
 twice a second and are only measured while the page is open. *Start recording* writes every frame
 into a CSV file next to the add-on (also with the menu closed) and shows the averages when stopped.
 

@@ -1,19 +1,28 @@
 /*
+ * Copyright (C) 2026 ELITExTB
+ * SPDX-License-Identifier: MIT
+ *
  * Performance page of the menu: GPU (and CPU) time of the mod's passes, measured with D3D11
  * timestamp queries like ReShade's statistics for its effects.
  *
  * Two kinds of rows:
- *   - mod passes: the mod's own compute passes and copies (Scope around the call),
- *   - game passes with the mod's shader: the game's draw the mod replaces (TimeDraws: from its
- *     on_draw to its on_drawn). Their time includes what the game would draw anyway; compare with
- *     the feature off to see the mod's share.
- * Draws are timed separately and summed per row: many small draws (lights) overlap on the GPU, so
- * their sum is an estimate, like ReShade's numbers.
+ *   - mod passes: the mod's own compute passes and copies (Scope around the call, only while the
+ *     feature runs, so an inactive one shows "off"),
+ *   - game passes: the game's draws, most with the mod's shader. Their time includes what the game
+ *     would draw anyway; compare with the feature off to see the mod's share.
+ * A few fullscreen draws are timed from their on_draw to their on_drawn (TimeDraws). The lights are
+ * hundreds of small overlapping draws: timing each overstated them and needed the draw replay on
+ * all of them, also with the page closed. They are timed as spans instead (TimeSpans: from the
+ * first light draw to the next measured point), which may include a few of the game's draws after
+ * the lights.
  *
- * Measured only while the page is open or a recording runs: no queries otherwise. A frame's queries
- * are read FRAME_LATENCY frames later without waiting (GetData with DONOTFLUSH); a frame whose
- * queries aren't ready by then, or that the GPU marks disjoint, is dropped.
+ * Measured only while the page is open or a recording runs. A frame's queries are read back without
+ * waiting (GetData with DONOTFLUSH) once the GPU is done, in order. Frames the GPU marks disjoint
+ * (its clock changed) are still used and counted: dropping them left the page empty for good on
+ * GPUs that change clocks every frame.
  * Recording writes one CSV line per measured frame next to the add-on (for benchmark runs).
+ * The present callback and the page run on the game's render thread (one swapchain); presents of
+ * other devices are ignored.
  */
 
 #pragma once
@@ -25,10 +34,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -51,42 +62,46 @@ enum Id : uint32_t {
   BLOOM,
   MOTION_BLUR,
   SCENE_FINISH,
-  // Game passes with the mod's shader
+  // Game passes
+  AO_PASS,
   SUN_LIGHT,
   POINT_LIGHTS,
   BACKGROUND_COMPOSITE,
   FOG,
+  BLOOM_PASSES,
   TONE_MAP,
   COLOR_GRADING,
   WATER_REFLECTIONS,
   ID_COUNT,
 };
-inline constexpr uint32_t FIRST_GAME_PASS = SUN_LIGHT;
+inline constexpr uint32_t FIRST_GAME_PASS = AO_PASS;
 
 struct Row {
   const char* name;
   const char* tooltip;
 };
 inline constexpr std::array<Row, ID_COUNT> ROWS = {{
-    {"Ambient Occlusion", "Full res AO passes (main, denoise, temporal) and the game's AO main pass (half res GT-VBAO when the mod replaces it)."},
+    {"Ambient Occlusion", "Full res AO passes (main, denoise, temporal)."},
     {"Sky Occlusion", "Height maps from the sun shadow cascades and the sky visibility pass."},
     {"Global Illumination", "Bounce light passes and their composite into the light buffer."},
     {"Screen Space Reflections", "Hi-Z, trace, resolve, temporal and blur passes."},
     {"GI / SSR Inputs", "Copy of the scene (with mips) and of the view positions for next frame."},
-    {"Bloom", "Bloom pyramid (Glare, Convolution) plus the game's bright pass and merge with the mod's shaders."},
+    {"Bloom", "The mod's bloom pyramid (Pyramid, Glare, Convolution)."},
     {"Motion Blur", "Camera velocity pass (the blur itself runs in the tone map)."},
     {"Sharpening / Grain / ReShade Before UI", "Passes after the scene is copied into the back buffer."},
+    {"AO Pass", "The game's half res AO pass (GT-VBAO when the mod replaces it, else vanilla)."},
     {"Sun Light", "The game's sun light draws with the mod's shaders (diffuse BRDF, contact shadows)."},
-    {"Point Lights", "The game's light draws with the mod's shaders (diffuse BRDF, contact shadows, sky occlusion). Many small draws: an estimate."},
+    {"Point Lights", "The game's light draws with the mod's shaders (diffuse BRDF, contact shadows, sky occlusion). A span from the first light draw to the next measured point: may include a few of the game's draws."},
     {"Background Composite", "The game's composite draw (the mod's copy with SSR or the A/B test)."},
     {"Fog", "The game's fog draw and the scene copy for Fog Hue Preservation."},
+    {"Bloom Bright Pass / Merge", "The game's bloom bright pass and merge with the mod's shaders (also with Vanilla bloom)."},
     {"Tone Map", "The game's tone map draw with the mod's shader (tone mapping, motion blur, debug views)."},
     {"Color Grading", "The game's color grading LUT draw with the mod's shader."},
     {"Water Reflections", "The game's water reflection trace and mix draws."},
 }};
 
-inline constexpr uint32_t FRAME_LATENCY = 4u;       // frames in flight before a frame is read back
-inline constexpr uint32_t MAX_TIMESTAMPS = 4096u;   // per frame; scopes beyond it aren't timed
+inline constexpr uint32_t FRAME_LATENCY = 4u;       // frames in flight before a frame should be read back
+inline constexpr uint32_t MAX_TIMESTAMPS = 1024u;   // per frame; scopes beyond it aren't timed
 inline constexpr double DISPLAY_INTERVAL_S = 0.5;  // the page's numbers are averages over this long
 
 inline HMODULE addon_module = nullptr;  // recordings go next to the add-on
@@ -96,7 +111,7 @@ namespace internal {
 struct Interval {
   Id id;
   uint32_t first_query;  // begin; end is the next query
-  bool ended;
+  bool ended;            // one whose end never came (a draw without its on_drawn) is dropped
 };
 
 struct Frame {
@@ -106,6 +121,10 @@ struct Frame {
   std::vector<ComPtr<ID3D11Query>> timestamps;
   std::vector<Interval> intervals;
   uint32_t used_timestamps = 0u;
+  uint64_t sequence = 0u;      // read back in this order
+  uint64_t recording_id = 0u;  // the recording it belongs to (0: none)
+  std::chrono::steady_clock::time_point start;
+  std::array<double, ID_COUNT> cpu_ms = {};
   bool recording = false;  // queries issued, frame not ended yet
   bool pending = false;    // ended, waiting for the GPU
 };
@@ -118,33 +137,39 @@ struct Window {
   double frame_sum_ms = 0.;
   double frame_max_ms = 0.;
   uint32_t frames = 0u;
+  uint32_t disjoint_frames = 0u;  // used anyway, the GPU's clock changed during them
+  uint32_t skipped_frames = 0u;   // not measured: the GPU was more than FRAME_LATENCY frames behind
 };
 
 struct State {
-  ID3D11Device* device = nullptr;
-  ComPtr<ID3D11DeviceContext> context;  // immediate context: the only one the game draws with
+  ID3D11Device* device = nullptr;          // the game's device (not owned)
+  ID3D11DeviceContext* context = nullptr;  // its immediate context, the only one the game draws with
   std::array<Frame, FRAME_LATENCY + 1u> frames;
   uint32_t current = 0u;
+  uint64_t next_sequence = 1u;
   bool measuring = false;
-  int pending_draw = -1;  // TimeDraws: begin query of the draw between on_draw and on_drawn
-  Id pending_draw_id = AMBIENT_OCCLUSION;
-  std::array<double, ID_COUNT> cpu_frame_ms = {};  // this frame's CPU time, added when it is read back
+  int pending_draw = -1;  // TimeDraws: interval of the draw between on_draw and on_drawn
+  int span = -1;          // TimeSpans: the open span's interval
+  Id span_id = POINT_LIGHTS;
+  std::array<double, ID_COUNT> cpu_frame_ms = {};  // CPU time of the frame being measured
   Window window;
-  Window shown;  // last complete window, drawn by the page
+  Window shown;  // last window with frames, drawn by the page
   std::chrono::steady_clock::time_point window_start = std::chrono::steady_clock::now();
   // Recording
   std::ofstream csv;
   std::filesystem::path csv_path;
+  uint64_t recording_id = 0u;  // of the running recording (0: none)
+  uint64_t last_recording_id = 0u;
   Window recorded;
   std::chrono::steady_clock::time_point recording_start;
   bool has_recording = false;
 };
 inline State state;
 
-inline uint64_t last_page_view_ms = 0u;  // GetTickCount64 of the last draw of the page
+inline std::atomic<uint64_t> last_page_view_ms = 0u;  // GetTickCount64 of the last draw of the page
 
 inline Frame* RecordingFrame(ID3D11DeviceContext* context) {
-  if (!state.measuring || context != state.context.Get()) return nullptr;
+  if (!state.measuring || context != state.context) return nullptr;
   Frame& frame = state.frames[state.current];
   return frame.recording ? &frame : nullptr;
 }
@@ -159,18 +184,6 @@ inline ID3D11Query* Timestamp(Frame* frame, uint32_t index) {
   return frame->timestamps[index].Get();
 }
 
-// Begin of an interval: its index (or -1 when not measured).
-inline int Begin(ID3D11DeviceContext* context, Id id) {
-  Frame* frame = RecordingFrame(context);
-  if (frame == nullptr || frame->used_timestamps + 2u > MAX_TIMESTAMPS) return -1;
-  ID3D11Query* begin = Timestamp(frame, frame->used_timestamps);
-  if (begin == nullptr || Timestamp(frame, frame->used_timestamps + 1u) == nullptr) return -1;
-  context->End(begin);
-  frame->intervals.push_back({.id = id, .first_query = frame->used_timestamps, .ended = false});
-  frame->used_timestamps += 2u;
-  return static_cast<int>(frame->intervals.size() - 1u);
-}
-
 inline void End(ID3D11DeviceContext* context, int interval) {
   if (interval < 0) return;
   Frame* frame = RecordingFrame(context);
@@ -181,54 +194,83 @@ inline void End(ID3D11DeviceContext* context, int interval) {
   entry.ended = true;
 }
 
+// An open light span ends where the next measured point begins.
+inline void CloseSpan(ID3D11DeviceContext* context) {
+  if (context != state.context) return;  // a deferred context: the immediate one's span stays open
+  End(context, state.span);
+  state.span = -1;
+}
+
+// Begin of an interval: its index (or -1 when not measured).
+inline int Begin(ID3D11DeviceContext* context, Id id) {
+  CloseSpan(context);
+  Frame* frame = RecordingFrame(context);
+  if (frame == nullptr || frame->used_timestamps + 2u > MAX_TIMESTAMPS) return -1;
+  ID3D11Query* begin = Timestamp(frame, frame->used_timestamps);
+  if (begin == nullptr || Timestamp(frame, frame->used_timestamps + 1u) == nullptr) return -1;
+  context->End(begin);
+  frame->intervals.push_back({.id = id, .first_query = frame->used_timestamps, .ended = false});
+  frame->used_timestamps += 2u;
+  return static_cast<int>(frame->intervals.size() - 1u);
+}
+
 inline double Ms(uint64_t ticks, uint64_t frequency) {
   return static_cast<double>(ticks) * 1000. / static_cast<double>(frequency);
 }
 
-// Reads a pending frame back if the GPU is done with it; false while it isn't.
+// Reads an ended frame back if the GPU is done with it; false while it isn't.
 inline bool Resolve(Frame* frame) {
   D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
   const HRESULT ready = state.context->GetData(frame->disjoint.Get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
   if (ready == S_FALSE) return false;
   frame->pending = false;
-  if (FAILED(ready) || disjoint.Disjoint || disjoint.Frequency == 0u) return true;
+  if (FAILED(ready) || disjoint.Frequency == 0u) return true;
 
   uint64_t frame_begin = 0u;
   uint64_t frame_end = 0u;
   if (state.context->GetData(frame->frame_begin.Get(), &frame_begin, sizeof(frame_begin), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-      || state.context->GetData(frame->frame_end.Get(), &frame_end, sizeof(frame_end), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+      || state.context->GetData(frame->frame_end.Get(), &frame_end, sizeof(frame_end), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
+      || frame_end <= frame_begin) {
     return true;
   }
+  const double frame_ms = Ms(frame_end - frame_begin, disjoint.Frequency);
+  if (frame_ms > 1000.) return true;  // a clock jump, not a frame
   std::array<double, ID_COUNT> gpu_ms = {};
   std::array<uint32_t, ID_COUNT> scopes = {};
   for (const auto& interval : frame->intervals) {
     uint64_t begin = 0u;
     uint64_t end = 0u;
-    if (state.context->GetData(frame->timestamps[interval.first_query].Get(), &begin, sizeof(begin), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
+    if (!interval.ended
+        || state.context->GetData(frame->timestamps[interval.first_query].Get(), &begin, sizeof(begin), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
         || state.context->GetData(frame->timestamps[interval.first_query + 1u].Get(), &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
         || end < begin) {
       continue;
     }
-    gpu_ms[interval.id] += Ms(end - begin, disjoint.Frequency);
+    const double interval_ms = Ms(end - begin, disjoint.Frequency);
+    if (interval_ms > frame_ms) continue;  // a jump of the counter inside the pass (disjoint frames)
+    gpu_ms[interval.id] += interval_ms;
     ++scopes[interval.id];
   }
-  const double frame_ms = (frame_end > frame_begin ? Ms(frame_end - frame_begin, disjoint.Frequency) : 0.);
 
   auto add = [&](Window* window) {
     for (uint32_t id = 0u; id < ID_COUNT; ++id) {
       window->gpu_sum_ms[id] += gpu_ms[id];
       window->gpu_max_ms[id] = std::max(window->gpu_max_ms[id], gpu_ms[id]);
+      window->cpu_sum_ms[id] += frame->cpu_ms[id];
       window->scopes[id] += scopes[id];
     }
     window->frame_sum_ms += frame_ms;
     window->frame_max_ms = std::max(window->frame_max_ms, frame_ms);
     ++window->frames;
+    if (disjoint.Disjoint) {
+      ++window->disjoint_frames;
+    }
   };
   add(&state.window);
-  if (state.csv.is_open()) {
+  if (frame->recording_id != 0u && frame->recording_id == state.recording_id && state.csv.is_open()) {
     add(&state.recorded);
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - state.recording_start).count();
-    state.csv << seconds << ',' << frame_ms;
+    state.csv << std::chrono::duration<double>(frame->start - state.recording_start).count() << ',' << frame_ms << ','
+              << (disjoint.Disjoint ? 1 : 0);
     for (const double ms : gpu_ms) {
       state.csv << ',' << ms;
     }
@@ -239,69 +281,74 @@ inline bool Resolve(Frame* frame) {
 
 inline void Reset() {
   state.csv.close();
-  state.device = nullptr;
-  state.context.Reset();
-  state.frames = {};
-  state.current = 0u;
-  state.measuring = false;
-  state.pending_draw = -1;
+  state = {};
 }
 
 inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
-  auto* context = reinterpret_cast<ID3D11DeviceContext*>(queue->get_immediate_command_list()->get_native());
-  ComPtr<ID3D11Device> device;
-  context->GetDevice(&device);
-  if (device.Get() != state.device) {
-    Reset();
-    state.device = device.Get();
+  auto* device = queue->get_device();
+  auto* cmd_list = queue->get_immediate_command_list();
+  if (device->get_api() != reshade::api::device_api::d3d11 || cmd_list == nullptr) return;
+  auto* native_device = reinterpret_cast<ID3D11Device*>(device->get_native());
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  if (state.device == nullptr) {
+    state.device = native_device;
     state.context = context;
+  } else if (native_device != state.device || context != state.context) {
+    return;  // another device's swapchain (overlays): the game's frames go on
   }
 
-  // End the frame that was recorded.
+  // End the frame that was measured; a draw whose on_drawn never came stays open and is dropped.
+  CloseSpan(context);
+  state.pending_draw = -1;
   Frame& frame = state.frames[state.current];
   if (frame.recording) {
-    for (auto& interval : frame.intervals) {
-      if (!interval.ended) {  // a draw whose on_drawn never came: close it here
-        context->End(frame.timestamps[interval.first_query + 1u].Get());
-        interval.ended = true;
-      }
-    }
     context->End(frame.frame_end.Get());
     context->End(frame.disjoint.Get());
+    frame.cpu_ms = state.cpu_frame_ms;
     frame.recording = false;
     frame.pending = true;
   }
-  state.pending_draw = -1;
-
-  // Read back the frames the GPU finished, oldest first.
-  for (uint32_t age = FRAME_LATENCY; age >= 1u; --age) {
-    Frame& old = state.frames[(state.current + state.frames.size() - age) % state.frames.size()];
-    if (old.pending) {
-      Resolve(&old);
-    }
-  }
-  // CPU time belongs to the frame just ended; the window is averaged over the same span anyway.
-  for (uint32_t id = 0u; id < ID_COUNT; ++id) {
-    state.window.cpu_sum_ms[id] += state.cpu_frame_ms[id];
-    if (state.csv.is_open()) {
-      state.recorded.cpu_sum_ms[id] += state.cpu_frame_ms[id];
-    }
-  }
   state.cpu_frame_ms = {};
+
+  // Read back the frames the GPU finished, oldest first; stop at the first that isn't done.
+  while (true) {
+    Frame* oldest = nullptr;
+    for (auto& candidate : state.frames) {
+      if (candidate.pending && (oldest == nullptr || candidate.sequence < oldest->sequence)) {
+        oldest = &candidate;
+      }
+    }
+    if (oldest == nullptr || !Resolve(oldest)) break;
+  }
 
   const auto now = std::chrono::steady_clock::now();
   if (std::chrono::duration<double>(now - state.window_start).count() >= DISPLAY_INTERVAL_S) {
-    state.shown = state.window;
+    if (state.window.frames != 0u) {  // an empty window keeps the last numbers on the page
+      state.shown = state.window;
+    } else {
+      state.shown.skipped_frames = state.window.skipped_frames;
+    }
     state.window = {};
     state.window_start = now;
   }
 
   // Next frame: measured while the page is open (it is drawn every frame then) or while recording.
-  state.measuring = (GetTickCount64() - last_page_view_ms < 1000u) || state.csv.is_open();
+  const uint64_t viewed = last_page_view_ms.load();
+  const bool was_measuring = state.measuring;
+  state.measuring = (viewed != 0u && GetTickCount64() - viewed < 1000u) || state.csv.is_open();
+  if (state.measuring && !was_measuring) {
+    state.shown = {};  // reopened: no numbers from before the pause (another zone)
+    state.window = {};
+    state.window_start = now;
+  }
   state.current = (state.current + 1u) % state.frames.size();
   Frame& next = state.frames[state.current];
-  if (!state.measuring || next.pending) return;  // the GPU is more than FRAME_LATENCY frames behind
+  if (!state.measuring) return;
+  if (next.pending) {  // the GPU is more than FRAME_LATENCY frames behind
+    ++state.window.skipped_frames;
+    return;
+  }
   if (next.disjoint == nullptr) {
     const D3D11_QUERY_DESC disjoint_desc = {.Query = D3D11_QUERY_TIMESTAMP_DISJOINT, .MiscFlags = 0u};
     const D3D11_QUERY_DESC timestamp_desc = {.Query = D3D11_QUERY_TIMESTAMP, .MiscFlags = 0u};
@@ -309,11 +356,16 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
         || FAILED(state.device->CreateQuery(&timestamp_desc, &next.frame_begin))
         || FAILED(state.device->CreateQuery(&timestamp_desc, &next.frame_end))) {
       next.disjoint.Reset();
+      next.frame_begin.Reset();
+      next.frame_end.Reset();
       return;
     }
   }
   next.intervals.clear();
   next.used_timestamps = 0u;
+  next.sequence = state.next_sequence++;
+  next.recording_id = (state.csv.is_open() ? state.recording_id : 0u);
+  next.start = now;
   context->Begin(next.disjoint.Get());
   context->End(next.frame_begin.Get());
   next.recording = true;
@@ -328,44 +380,54 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 inline void StartRecording() {
   if (state.csv.is_open()) return;
   std::array<wchar_t, MAX_PATH> module_path = {};
-  GetModuleFileNameW(addon_module, module_path.data(), static_cast<DWORD>(module_path.size()));
+  const DWORD length = GetModuleFileNameW(addon_module, module_path.data(), static_cast<DWORD>(module_path.size()));
+  if (length == 0u || length >= module_path.size()) return;
   const std::time_t now = std::time(nullptr);
   std::tm local = {};
   localtime_s(&local, &now);
-  std::array<char, 32> stamp = {};
-  std::strftime(stamp.data(), stamp.size(), "%Y-%m-%d_%H-%M-%S", &local);
-  const std::filesystem::path stem = std::filesystem::path(module_path.data()).stem();
-  state.csv_path = std::filesystem::path(module_path.data()).parent_path() / (stem.string() + "-performance-" + stamp.data() + ".csv");
+  std::array<wchar_t, 32> stamp = {};
+  std::wcsftime(stamp.data(), stamp.size(), L"%Y-%m-%d_%H-%M-%S", &local);
+  const std::filesystem::path module_file(module_path.data());
+  state.csv_path = module_file.parent_path() / (module_file.stem().wstring() + L"-performance-" + stamp.data() + L".csv");
   state.csv.open(state.csv_path);
   if (!state.csv.is_open()) return;
-  state.csv << "seconds,frame_gpu_ms";
+  state.csv << "seconds,frame_gpu_ms,disjoint";
   for (const auto& row : ROWS) {
     state.csv << ',' << row.name;
   }
   state.csv << '\n';
   state.recorded = {};
+  state.recording_id = ++state.last_recording_id;
   state.recording_start = std::chrono::steady_clock::now();
   state.has_recording = true;
 }
 
 inline void StopRecording() {
   state.csv.close();
+  state.recording_id = 0u;
+}
+
+// UTF-8 for ImGui (the narrow path is the ANSI code page and throws outside it).
+inline std::string Utf8(const std::filesystem::path& path) {
+  const std::u8string text = path.u8string();
+  return {text.begin(), text.end()};
 }
 
 }  // namespace internal
 
-// A mod pass: GPU and CPU time from construction to destruction.
+// A mod pass: GPU and CPU time from construction to destruction, only when active (the feature
+// runs this frame; inactive rows show "off").
 struct Scope {
   ID3D11DeviceContext* context;
   Id id;
   int interval;
   std::chrono::steady_clock::time_point cpu_start;
 
-  Scope(reshade::api::command_list* cmd_list, Id scope_id)
+  Scope(reshade::api::command_list* cmd_list, Id scope_id, bool active = true)
       : context(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())),
         id(scope_id),
-        interval(internal::Begin(context, scope_id)),
-        cpu_start(std::chrono::steady_clock::now()) {}
+        interval(active ? internal::Begin(context, scope_id) : -1),
+        cpu_start(interval >= 0 ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{}) {}
   Scope(const Scope&) = delete;
   Scope& operator=(const Scope&) = delete;
   ~Scope() {
@@ -375,23 +437,44 @@ struct Scope {
   }
 };
 
-// A game draw the mod replaces: timed from its on_draw (after the existing callback, which may run
-// mod passes with their own Scope) to its on_drawn (before the existing callback).
+// A game draw, timed from its on_draw (after the existing callback, which may run mod passes with
+// their own Scope) to its on_drawn (before the existing callback). An on_drawn makes the shader
+// module replay the draw, so only for a few fullscreen draws.
 template <typename CustomShader>
 void TimeDraws(CustomShader* shader, Id id) {
+  // Only the immediate context touches the shared state (deferred ones aren't measured).
   shader->on_draw = [id, on_draw = std::move(shader->on_draw)](reshade::api::command_list* cmd_list) {
     if (on_draw && !on_draw(cmd_list)) return false;
     auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-    internal::End(context, internal::state.pending_draw);  // one without its on_drawn
-    internal::state.pending_draw = internal::Begin(context, id);
+    if (context == internal::state.context) {
+      internal::state.pending_draw = internal::Begin(context, id);
+    }
     return true;
   };
   shader->on_drawn = [on_drawn = std::move(shader->on_drawn)](reshade::api::command_list* cmd_list) {
-    internal::End(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()), internal::state.pending_draw);
-    internal::state.pending_draw = -1;
+    auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+    if (context == internal::state.context) {
+      internal::End(context, internal::state.pending_draw);
+      internal::state.pending_draw = -1;
+    }
     if (on_drawn) {
       on_drawn(cmd_list);
     }
+  };
+}
+
+// Many small draws (lights): on_draw only (no replay). The first one opens a span, the next
+// measured point (another span, scope, timed draw or the present) closes it.
+template <typename CustomShader>
+void TimeSpans(CustomShader* shader, Id id) {
+  shader->on_draw = [id, on_draw = std::move(shader->on_draw)](reshade::api::command_list* cmd_list) {
+    if (on_draw && !on_draw(cmd_list)) return false;
+    auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+    if (context == internal::state.context && (internal::state.span < 0 || internal::state.span_id != id)) {
+      internal::state.span = internal::Begin(context, id);
+      internal::state.span_id = id;
+    }
+    return true;
   };
 }
 
@@ -400,24 +483,6 @@ inline void Draw(reshade::api::effect_runtime*) {
   using internal::state;
   internal::last_page_view_ms = GetTickCount64();
   const auto& shown = state.shown;
-
-  if (state.device == nullptr || shown.frames == 0u) {
-    ImGui::TextWrapped("Measuring... (starts when this page is open)");
-    return;
-  }
-  const double frames = static_cast<double>(shown.frames);
-  const double frame_ms = shown.frame_sum_ms / frames;
-  double mod_ms = 0.;
-  for (uint32_t id = 0u; id < ID_COUNT; ++id) {
-    if (id < FIRST_GAME_PASS) {
-      mod_ms += shown.gpu_sum_ms[id] / frames;
-    }
-  }
-  ImGui::Text("GPU frame: %.2f ms (%.0f fps on the GPU)", frame_ms, (frame_ms > 0. ? 1000. / frame_ms : 0.));
-  ImGui::Text("Mod passes: %.2f ms (%.1f %%)", mod_ms, (frame_ms > 0. ? mod_ms * 100. / frame_ms : 0.));
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("Only the mod's own passes. The game passes below include what the game would draw anyway.");
-  }
 
   auto draw_table = [](const char* table_id, const internal::Window& window, uint32_t first, uint32_t last) {
     if (!ImGui::BeginTable(table_id, 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) return;
@@ -457,7 +522,7 @@ inline void Draw(reshade::api::effect_runtime*) {
       std::snprintf(label.data(), label.size(), "%.1f %%", share * 100.f);
       ImGui::ProgressBar(std::clamp(share, 0.f, 1.f), ImVec2(-1.f, 0.f), label.data());
       ImGui::TableNextColumn();
-      if (id < FIRST_GAME_PASS) {
+      if (window.cpu_sum_ms[id] > 0.) {
         ImGui::Text("%.3f", window.cpu_sum_ms[id] / window_frames);
       } else {
         ImGui::TextDisabled("-");
@@ -466,18 +531,40 @@ inline void Draw(reshade::api::effect_runtime*) {
     ImGui::EndTable();
   };
 
-  ImGui::SeparatorText("Mod Passes");
-  draw_table("mod_passes", shown, 0u, FIRST_GAME_PASS);
-  ImGui::SeparatorText("Game Passes With the Mod's Shaders");
-  ImGui::TextDisabled("Includes the game's own cost: compare with the feature off.");
-  draw_table("game_passes", shown, FIRST_GAME_PASS, ID_COUNT);
+  if (state.device == nullptr || shown.frames == 0u) {
+    ImGui::TextWrapped("Measuring... (starts when this page is open)");
+    if (shown.skipped_frames != 0u) {
+      ImGui::TextDisabled("Waiting for the GPU (%u frames skipped).", shown.skipped_frames);
+    }
+  } else {
+    const double frames = static_cast<double>(shown.frames);
+    const double frame_ms = shown.frame_sum_ms / frames;
+    double mod_ms = 0.;
+    for (uint32_t id = 0u; id < FIRST_GAME_PASS; ++id) {
+      mod_ms += shown.gpu_sum_ms[id] / frames;
+    }
+    ImGui::Text("GPU frame: %.2f ms (%.0f fps on the GPU)", frame_ms, (frame_ms > 0. ? 1000. / frame_ms : 0.));
+    ImGui::Text("Mod passes: %.2f ms (%.1f %%)", mod_ms, (frame_ms > 0. ? mod_ms * 100. / frame_ms : 0.));
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("Only the mod's own passes. The game passes below include what the game would draw anyway.");
+    }
+    ImGui::SeparatorText("Mod Passes");
+    draw_table("mod_passes", shown, 0u, FIRST_GAME_PASS);
+    ImGui::SeparatorText("Game Passes");
+    ImGui::TextDisabled("Include the game's own cost: compare with the feature off.");
+    draw_table("game_passes", shown, FIRST_GAME_PASS, ID_COUNT);
+    ImGui::TextDisabled("%u frames per %.1f s%s%s", shown.frames, DISPLAY_INTERVAL_S,
+                        (shown.disjoint_frames != 0u ? ", some while the GPU changed its clock (less exact)" : ""),
+                        (shown.skipped_frames != 0u ? ", some skipped (the GPU was far behind)" : ""));
+  }
 
   ImGui::SeparatorText("Recording");
   ImGui::TextWrapped("Writes every measured frame to a CSV file next to the add-on, also with the menu closed (e.g. for a benchmark run).");
   if (state.csv.is_open()) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - state.recording_start).count();
-    std::array<char, 64> label = {};
-    std::snprintf(label.data(), label.size(), "Stop recording (%.0f s, %u frames)", seconds, state.recorded.frames);
+    std::array<char, 96> label = {};
+    // The ID after ### stays the same while the text counts up (else no click would land).
+    std::snprintf(label.data(), label.size(), "Stop recording (%.0f s, %u frames)###StopRecording", seconds, state.recorded.frames);
     if (ImGui::Button(label.data())) {
       internal::StopRecording();
     }
@@ -488,7 +575,7 @@ inline void Draw(reshade::api::effect_runtime*) {
     if (state.recorded.frames == 0u) {
       ImGui::TextDisabled("No frames recorded.");
     } else {
-      const std::string path = state.csv_path.string();
+      const std::string path = internal::Utf8(state.csv_path);
       ImGui::TextWrapped("Saved: %s", path.c_str());
       if (ImGui::IsItemHovered()) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);

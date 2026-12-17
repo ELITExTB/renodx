@@ -1,11 +1,35 @@
+// Copyright (c) 2026 OopyDoopy
+// SPDX-License-Identifier: MIT
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 #ifndef RENODX_MOD_PRISM_HLSL_
 #define RENODX_MOD_PRISM_HLSL_
+#define PRISM_VERSION_MAJOR 1
+#define PRISM_VERSION_MINOR 0
+#define PRISM_VERSION_PATCH 0
 
 #include "../../../shaders/tonemap/neutwo.hlsl"
 #include "../../../shaders/math.hlsl"
 #include "../../../shaders/color/rgb.hlsl"
 
-// Prism tone mapping. This file is intended to live directly in a RenoDX mod folder.
+// Prism tone mapping v1.0.0. This file is intended to live directly in a RenoDX mod folder.
 // Public entry points accept and return linear BT.709.
 //
 // Primary authoring resolves the gamut hull, white point, primary controls,
@@ -20,48 +44,34 @@ static const int CONTRAST_FUNCTION_ANCHORED = 0;
 static const int CONTRAST_FUNCTION_POW = 1;
 static const int SHOUDER_CINFINITY_ROLLOFF = 0;
 static const int SHOULDER_CINFINITY_REINHARD = 1;
-static const int GAMUT_COMPRESSION_BT709 = 0;
-static const int GAMUT_COMPRESSION_P3 = 1;
-static const int GAMUT_COMPRESSION_BT2020 = 2;
-static const int GAMUT_CLIP_BT709 = 3;
-static const int GAMUT_CLIP_P3 = 4;
-static const int GAMUT_CLIP_BT2020 = 5;
+static const int GAMUT_TARGET_OFF = 0;
+static const int GAMUT_TARGET_BT709 = 1;
+static const int GAMUT_TARGET_P3 = 2;
+static const int GAMUT_TARGET_BT2020 = 3;
+static const int INPUT_GAMUT_OFF = 0;
+static const int INPUT_GAMUT_CIE_LOCUS = 1;
+static const int INPUT_GAMUT_BT709 = 2;
+static const int INPUT_GAMUT_P3 = 3;
+static const int INPUT_GAMUT_BT2020 = 4;
 
-bool IsGamutClipMode(int mode) {
-  return mode >= GAMUT_CLIP_BT709 && mode <= GAMUT_CLIP_BT2020;
-}
-
-float3 BT709ToCompressionTarget(float3 color, int mode);
+float3 BT709ToGamutTarget(float3 color, int mode);
 
 // Override the complete formation data together when using custom primaries.
-// Prism Default primaries: BT.2020, D65, good for BT.709-rendered games.
+// PRISM_MATRICES_BEGIN
+// Prism Default primaries: High attenuation (75/85/78%), Filmic hue (+6/-2/0 deg).
 #define PRISM_DEFAULT_INSET float3x3( \
-  0.579479914f, 0.374371692f, 0.046148397f, \
-  0.080419268f, 0.831769730f, 0.087811001f, \
-  0.036042467f, 0.131647981f, 0.832309538f)
+  0.722870501f, 0.215897356f, 0.061232142f, \
+  0.085309256f, 0.816556990f, 0.098133754f, \
+  0.063217175f, 0.172480004f, 0.764302821f)
 #define PRISM_DEFAULT_OUTSET float3x3( \
-  1.841297735f, -0.826391411f, -0.014906333f, \
-  -0.172487462f, 1.300086474f, -0.127599012f, \
-  -0.052453185f, -0.169850960f, 1.222304163f)
-// Formation RGB to XYZ, corresponding to the default inset and outset.
+  1.432315985f, -0.364346774f, -0.067969211f, \
+  -0.139177176f, 1.294197307f, -0.155020130f, \
+  -0.087061946f, -0.261925217f, 1.348987163f)
 #define PRISM_DEFAULT_INSET_TO_XYZ float3x3( \
-  0.688188637f, 0.093439513f, 0.168827776f, \
-  0.264387373f, 0.741796144f, -0.006183517f, \
-  -0.034824251f, -0.022460100f, 1.146342119f)
-
-// Prism High Integration primaries: BT.2020, D65, ideal for extremely wide colors.
-#define PRISM_HIGH_INTEGRATION_INSET float3x3( \
-  0.549737516f, 0.371638297f, 0.078624190f, \
-  0.139220197f, 0.719788111f, 0.140991690f, \
-  0.089362351f, 0.175562933f, 0.735074705f)
-#define PRISM_HIGH_INTEGRATION_OUTSET float3x3( \
-  2.094701286f, -1.077278804f, -0.017422490f, \
-  -0.372709243f, 1.649163258f, -0.276454015f, \
-  -0.165634190f, -0.262917185f, 1.428551392f)
-#define PRISM_HIGH_INTEGRATION_INSET_TO_XYZ float3x3( \
-  0.700666760f, 0.098003586f, 0.151785581f, \
-  0.166907707f, 0.931377814f, -0.098285521f, \
-  -0.161373328f, -0.074164267f, 1.324595363f)
+  0.525193347f, 0.265258962f, 0.160003619f, \
+  0.198745886f, 0.829186054f, -0.027931941f, \
+  -0.071656531f, -0.101749899f, 1.262464180f)
+// PRISM_MATRICES_END
 
 struct Config {
   // Display and tonal reference values.
@@ -91,9 +101,11 @@ struct Config {
   float highlight_definition;
   float shadow_softness;
 
-  int gamut_compression_mode;
+  int output_gamut_mode;
   float tone_map_white_clip;
   int shoulder_mode;
+  bool gamut_expansion_guard;
+  int input_gamut_mode;
 };
 
 namespace config {
@@ -119,8 +131,10 @@ Config CreateResolved(
     float shadow_softness = 1.f,
     float tone_map_white_clip = 100.f,
     int shoulder_mode = SHOULDER_CINFINITY_REINHARD,
-    // Compress to BT.709 for SDR or Display P3 for HDR (default).
-    int gamut_compression_mode = GAMUT_COMPRESSION_P3) {
+    // Clip to BT.709 (default) for SDR or Display P3 for HDR.
+    int output_gamut_mode = GAMUT_TARGET_BT709,
+    bool gamut_expansion_guard = true,
+    int input_gamut_mode = INPUT_GAMUT_BT709) {
   const Config config = {
       tone_map_peak,
       anchor_in,
@@ -139,9 +153,11 @@ Config CreateResolved(
       deep_shadow,
       highlight_definition,
       shadow_softness,
-      gamut_compression_mode,
+      output_gamut_mode,
       tone_map_white_clip,
-      shoulder_mode
+      shoulder_mode,
+      gamut_expansion_guard,
+      input_gamut_mode
   };
   return config;
 }
@@ -187,10 +203,10 @@ float3 ApplyYChromaScale(float3 color, float chroma_scale, Config config) {
       chroma_scale = 1.f + (headroom > 0.f ? renodx::tonemap::Neutwo(chroma_scale - 1.f, headroom) : 0.f);
     }
   }
-  if (chroma_scale > 1.f && IsGamutClipMode(config.gamut_compression_mode)) {
+  if (chroma_scale > 1.f && config.output_gamut_mode != GAMUT_TARGET_OFF) {
     const float peak = max(config.tone_map_peak, 1e-6f);
-    const float3 origin = BT709ToCompressionTarget(mul(config.outset_matrix, neutral), config.gamut_compression_mode);
-    const float3 delta = BT709ToCompressionTarget(mul(config.outset_matrix, direction), config.gamut_compression_mode);
+    const float3 origin = BT709ToGamutTarget(mul(config.outset_matrix, neutral), config.output_gamut_mode);
+    const float3 delta = BT709ToGamutTarget(mul(config.outset_matrix, direction), config.output_gamut_mode);
     if (all(origin >= 0.f)) {
       float boundary = 1e30f;
       [unroll] for (int i = 0; i < 3; ++i) {
@@ -212,19 +228,19 @@ float3 ApplyAnchoredTonalGrading(
     float3 anchor_in = 0.18f,
     float3 anchor_out = 0.18f,
     float contrast = 1.f,
-    float flare = 0.f,
-    float highlight_contrast = 1.f,
-    float shadow_contrast = 1.f,
-    float highlights = 1.f,
-    float shadows = 1.f,
+    float deep_shadow = 0.f,
+    float highlight_definition = 1.f,
+    float shadow_softness = 1.f,
+    float highlight_intensity = 1.f,
+    float shadow_brightness = 1.f,
     int contrast_function = CONTRAST_FUNCTION_POW) {
   [branch]
   if (contrast == 1.f
-      && flare == 0.f
-      && highlight_contrast == 1.f
-      && shadow_contrast == 1.f
-      && highlights == 1.f
-      && shadows == 1.f
+      && deep_shadow == 0.f
+      && highlight_definition == 1.f
+      && shadow_softness == 1.f
+      && highlight_intensity == 1.f
+      && shadow_brightness == 1.f
       && all(anchor_in == anchor_out)) {
     return color;
   }
@@ -236,22 +252,22 @@ float3 ApplyAnchoredTonalGrading(
   if (contrast_function == CONTRAST_FUNCTION_POW) {
     float3 exponent = max(contrast, 0.f);
     [branch]
-    if (flare > 0.f) {
+    if (deep_shadow > 0.f) {
       float3 shadow_distance = saturate(1.f - normalized);
       float3 flat_shadow_weight = exp2(-normalized / shadow_distance);
-      exponent *= mad(flat_shadow_weight, flare / (normalized + flare), 1.f);
+      exponent *= mad(flat_shadow_weight, deep_shadow / (normalized + deep_shadow), 1.f);
     }
     contrasted_normalized = pow(max(normalized, 1e-30f), exponent);
   } else {
     // Anchored contrast uses a bounded highlight response.
     [branch]
-    if (contrast != 1.f || flare > 0.f) {
+    if (contrast != 1.f || deep_shadow > 0.f) {
       float3 exponent = contrast;
       [branch]
-      if (flare > 0.f) {
+      if (deep_shadow > 0.f) {
         float3 shadow_distance = saturate(1.f - normalized);
         float3 flat_shadow_weight = exp2(-normalized / shadow_distance);
-        exponent *= mad(flat_shadow_weight, flare / (normalized + flare), 1.f);
+        exponent *= mad(flat_shadow_weight, deep_shadow / (normalized + deep_shadow), 1.f);
       }
       float3 input_stops = log2(normalized);
       float3 highlight_stops = max(input_stops, 0.f);
@@ -269,7 +285,7 @@ float3 ApplyAnchoredTonalGrading(
 
   // Broad highlight contrast.
   [branch]
-  if (highlight_contrast != 1.f) {
+  if (highlight_definition != 1.f) {
     float3 highlight_distance = max(contrasted_normalized - 1.f, 0.f);
     float3 highlight_distance_squared = highlight_distance * highlight_distance;
     float3 flat_highlight_distance =
@@ -278,12 +294,12 @@ float3 ApplyAnchoredTonalGrading(
 
     contrasted_normalized +=
         highlight_distance
-        * (pow(1.f + flat_highlight_distance, 0.5f * (highlight_contrast - 1.f)) - 1.f);
+        * (pow(1.f + flat_highlight_distance, 0.5f * (highlight_definition - 1.f)) - 1.f);
   }
 
   // Broad shadow contrast.
   [branch]
-  if (shadow_contrast != 1.f) {
+  if (shadow_softness != 1.f) {
     float3 shadow_distance = saturate(1.f - contrasted_normalized);
     float3 shadow_distance_squared = shadow_distance * shadow_distance;
     float3 flat_shadow_distance =
@@ -292,19 +308,19 @@ float3 ApplyAnchoredTonalGrading(
         * exp2(1.f - 1.f / shadow_distance_squared);
 
     contrasted_normalized *=
-        pow(1.f + flat_shadow_distance, shadow_contrast - 1.f);
+        pow(1.f + flat_shadow_distance, shadow_softness - 1.f);
   }
 
   // Mirror offsets about the anchor:
   // start at one stop and reach full strength at eight stops.
   [branch]
-  if (highlights != 1.f || shadows != 1.f) {
+  if (highlight_intensity != 1.f || shadow_brightness != 1.f) {
     float3 tonal_stops = log2(contrasted_normalized);
     float3 tonal_displacement = 0.f;
 
     [branch]
-    if (highlights != 1.f) {
-      float highlight_adjustment = highlights - 1.f;
+    if (highlight_intensity != 1.f) {
+      float highlight_adjustment = highlight_intensity - 1.f;
       float highlight_displacement =
           highlight_adjustment * mad(1.5f, abs(highlight_adjustment), 0.5f);
       float3 highlight_weight =
@@ -314,8 +330,8 @@ float3 ApplyAnchoredTonalGrading(
     }
 
     [branch]
-    if (shadows != 1.f) {
-      float shadow_adjustment = shadows - 1.f;
+    if (shadow_brightness != 1.f) {
+      float shadow_adjustment = shadow_brightness - 1.f;
       float shadow_displacement =
           shadow_adjustment * mad(1.5f, abs(shadow_adjustment), 0.5f);
       float3 shadow_weight =
@@ -335,14 +351,14 @@ float3 ApplyAnchoredPowContrast(
     float3 anchor_in,
     float3 anchor_out,
     float contrast,
-    float flare = 0.f) {
+    float deep_shadow = 0.f) {
   float3 normalized = color / max(anchor_in, renodx::math::FLT_MIN);
   float3 magnitude = abs(normalized);
   float3 exponent = max(contrast, 0.f);
-  if (flare > 0.f) {
+  if (deep_shadow > 0.f) {
     float3 shadow_distance = saturate(1.f - magnitude);
     float3 weight = exp2(-magnitude / max(shadow_distance, 1e-9f));
-    exponent *= 1.f + weight * flare / (magnitude + flare);
+    exponent *= 1.f + weight * deep_shadow / (magnitude + deep_shadow);
   }
   return sign(normalized) * pow(max(magnitude, 1e-30f), exponent) * anchor_out;
 }
@@ -454,58 +470,20 @@ float GamutSmoothUnitLimit(float demand) {
   return lerp(near_zero, mapped_demand, transition);
 }
 
-float3 BT709ToCompressionTarget(float3 color, int mode) {
-  if (IsGamutClipMode(mode)) mode -= GAMUT_CLIP_BT709;
-  if (mode == GAMUT_COMPRESSION_P3) return mul(renodx::color::BT709_TO_DISPLAYP3_MAT, color);
-  if (mode == GAMUT_COMPRESSION_BT2020) return mul(renodx::color::BT709_TO_BT2020_MAT, color);
+float3 BT709ToGamutTarget(float3 color, int mode) {
+  if (mode == GAMUT_TARGET_P3) return mul(renodx::color::BT709_TO_DISPLAYP3_MAT, color);
+  if (mode == GAMUT_TARGET_BT2020) return mul(renodx::color::BT709_TO_BT2020_MAT, color);
   return color;
 }
 
-float3 CompressionTargetToBT709(float3 color, int mode) {
-  if (IsGamutClipMode(mode)) mode -= GAMUT_CLIP_BT709;
-  if (mode == GAMUT_COMPRESSION_P3) return mul(renodx::color::DISPLAYP3_TO_BT709_MAT, color);
-  if (mode == GAMUT_COMPRESSION_BT2020) return mul(renodx::color::BT2020_TO_BT709_MAT, color);
+float3 GamutTargetToBT709(float3 color, int mode) {
+  if (mode == GAMUT_TARGET_P3) return mul(renodx::color::DISPLAYP3_TO_BT709_MAT, color);
+  if (mode == GAMUT_TARGET_BT2020) return mul(renodx::color::BT2020_TO_BT709_MAT, color);
   return color;
 }
 
-// Post-shoulder compression along a Prism RGB ray against the target cube.
-float3 CompressOutputGamut(float3 color, Config config) {
-  const float peak = max(config.tone_map_peak, 1e-6f);
-  const float3 target = BT709ToCompressionTarget(mul(config.outset_matrix, color), config.gamut_compression_mode);
-  const float y = XYZY(color, config);
-  const float3 visible = clamp(target, 0.f, peak);
-  const float visible_y = max(XYZY(mul(config.inset_matrix, CompressionTargetToBT709(visible, config.gamut_compression_mode)), config), 0.f);
-  // Magic numbers, not color-space standards: 0.85 is the recovery
-  // floor as a fraction of clipped target XYZ Y (not display peak).
-  // 0.15 is the smooth join's half-width, also relative to clipped Y.
-  // These values are independent and need not sum to 1.
-  const float floor_y = 0.85f * visible_y;
-  const float width = 0.15f * visible_y;
-  float recovered_y = max(y, floor_y);
-  if (width > 0.f) {
-    const float overlap = max(width - abs(y - floor_y), 0.f) / width;
-    recovered_y += 0.25f * width * overlap * overlap;
-  }
-  const float3 neutral = YNeutral(recovered_y, config);
-  const float3 origin = BT709ToCompressionTarget(mul(config.outset_matrix, neutral), config.gamut_compression_mode);
-  if (any(origin < 0.f)) return color;
-  const float3 delta = target - origin;
-  float demand = 0.f;
-  [unroll] for (int i = 0; i < 3; ++i) {
-    if (delta[i] == 0.f) continue;
-    const float room = delta[i] < 0.f ? origin[i] : peak - origin[i];
-    if (room <= 0.f) return neutral;
-    // The first cube face hit sets the limit; do not round off cube corners.
-    demand = max(demand, abs(delta[i]) / room);
-  }
-  if (demand == 0.f) return color;
-  const float scale = GamutSmoothUnitLimit(demand) / demand;
-  return scale == 1.f ? color : neutral + (color - neutral) * scale;
-}
-
-// Apply only tonal grading; chroma grading requires the shoulder result.
-float3 ApplyGradingOnly(float3 color, Config config) {
-  color = ApplyAnchoredTonalGrading(
+float3 ApplyTonalGradingRaw(float3 color, Config config) {
+  return ApplyAnchoredTonalGrading(
       color,
       config.anchor_in,
       config.anchor_out,
@@ -516,27 +494,110 @@ float3 ApplyGradingOnly(float3 color, Config config) {
       config.highlight_intensity,
       config.shadow_brightness,
       config.contrast_function);
+}
 
-  return color;
+float3 ApplyShoulder(float3 color, Config config) {
+  if (config.shoulder_mode == SHOULDER_CINFINITY_REINHARD) {
+    return ApplyReinhardCInfinityShoulder(color, config.tone_map_peak, config.anchor_out,
+        config.tone_map_white_clip);
+  }
+  return ApplyAnchoredCInfinityShoulder(color, config.tone_map_peak, config.anchor_out,
+      config.cinfinite_rolloff_compression_strength, config.tone_map_white_clip);
+}
+
+float3 ApplyGamutExpansionGuard(float3 target_rgb, float3 reference_lum, Config config) {
+  if (!config.gamut_expansion_guard) return target_rgb;
+  const float3 origin = BT709ToGamutTarget(mul(config.outset_matrix, reference_lum), config.output_gamut_mode);
+  const float3 delta = BT709ToGamutTarget(mul(config.outset_matrix, target_rgb - reference_lum), config.output_gamut_mode);
+  const float floor_eps = max(max(origin.x, max(origin.y, origin.z)), 1e-6f) * 1e-5f;
+  float demand = 0.f;
+  [unroll] for (int i = 0; i < 3; ++i) {
+    if (delta[i] < 0.f) {
+      demand = max(demand, -delta[i] / (max(origin[i], 0.f) + floor_eps));
+    }
+  }
+  if (demand <= 0.f) return target_rgb;
+  return lerp(reference_lum, target_rgb, GamutSmoothUnitLimit(demand) / demand);
+}
+
+// Apply only tonal grading, with the guard before the shoulder for split pipelines.
+float3 ApplyGradingOnly(float3 color, Config config) {
+  const float3 graded_rgb = ApplyTonalGradingRaw(color, config);
+  if (!config.gamut_expansion_guard) return graded_rgb;
+  const float y = XYZY(color, config);
+  if (y <= 1e-9f) return graded_rgb;
+  const float3 graded_lum = color * (ApplyTonalGradingRaw(y.xxx, config).x / y);
+  return ApplyGamutExpansionGuard(graded_rgb, graded_lum, config);
 }
 
 // Tonal grading, shoulder, then chroma, all in the formation basis.
 float3 ApplyWithShoulder(float3 color, Config config) {
   const float highlight_rolloff = ComputePrismYHighlightRolloff(color, config);
-  color = ApplyGradingOnly(color, config);
-  if (config.shoulder_mode == SHOULDER_CINFINITY_REINHARD) {
-    color = ApplyReinhardCInfinityShoulder(color, config.tone_map_peak, config.anchor_out,
-      config.tone_map_white_clip);
-  } else {
-    color = ApplyAnchoredCInfinityShoulder(color, config.tone_map_peak, config.anchor_out,
-        config.cinfinite_rolloff_compression_strength, config.tone_map_white_clip);
+  const float3 shouldered_rgb = ApplyShoulder(ApplyTonalGradingRaw(color, config), config);
+  float3 guarded = shouldered_rgb;
+  if (config.gamut_expansion_guard) {
+    const float y = XYZY(color, config);
+    if (y > 1e-9f) {
+      const float3 graded_lum = color * (ApplyTonalGradingRaw(y.xxx, config).x / y);
+      guarded = ApplyGamutExpansionGuard(shouldered_rgb, ApplyShoulder(graded_lum, config), config);
+    }
   }
-
-  return ApplyChromaGrading(color, highlight_rolloff, config);
+  return ApplyChromaGrading(guarded, highlight_rolloff, config);
 }
 
 float3 Apply(float3 color, Config config) {
   return ApplyWithShoulder(color, config);
+}
+
+float3 ConditionInputGamut(float3 bt709, Config config) {
+  if (config.input_gamut_mode == INPUT_GAMUT_OFF) return bt709;
+  static const float3 kBT709Y = float3(0.2126390059f, 0.7151686788f, 0.0721923154f);
+  const float y = dot(bt709, kBT709Y);
+  if (y <= 0.f) return 0.f;
+  if (config.input_gamut_mode == INPUT_GAMUT_CIE_LOCUS) {
+    static const float3x3 kBT709ToXYZ = float3x3(
+        0.4123907993f, 0.3575843394f, 0.1804807884f,
+        0.2126390059f, 0.7151686788f, 0.0721923154f,
+        0.0193308187f, 0.1191947798f, 0.9505321522f);
+    static const float3 kCieLocusNormals[25] = {
+    float3(1.07748291, .00981379, -.03114051),
+    float3(1.09810637, .07527688, -.10924910),
+    float3(1.03502796, .18294270, -.15305999),
+    float3(.91046561, .30881498, -.15992946),
+    float3(.79799822, .40449214, -.14962868),
+    float3(.67213360, .50864204, -.13541560),
+    float3(.56187122, .59593166, -.11933756),
+    float3(.56148962, .59622233, -.11927142),
+    float3(.40781343, .70961735, -.08927537),
+    float3(.06267833, .96111680, -.01899789),
+    float3(-.33196076, 1.24711291, .06280766),
+    float3(-.49225580, 1.36321273, .09609657),
+    float3(0.0, 0.0, .91822495),
+    float3(.00121746, -.00295193, .91987297),
+    float3(.00124048, -.00298315, .91988155),
+    float3(.00759785, -.00807105, .91900510),
+    float3(.02801644, -.02024436, .91236298),
+    float3(.08454220, -.04463241, .88542483),
+    float3(.18201353, -.07304266, .82644545),
+    float3(.26849517, -.08896964, .76559467),
+    float3(.31617891, -.09642303, .73082342),
+    float3(.47086232, -.10889139, .60727496),
+    float3(.70881399, -.10701674, .39788549),
+    float3(.90426687, -.08060544, .20305594),
+    float3(1.02142474, -.03845388, .06210386)
+    };
+    const float3 xyz = mul(kBT709ToXYZ, bt709);
+    float t = 1.f;
+    for (int i = 0; i < 25; i++) {
+      const float d = dot(kCieLocusNormals[i], xyz);
+      if (d < 0.f) t = min(t, y / (y - d));
+    }
+    return lerp(y.xxx, bt709, t);
+  }
+  const int target_mode = config.input_gamut_mode - INPUT_GAMUT_BT709 + GAMUT_TARGET_BT709;
+  const float3 clamped = GamutTargetToBT709(max(BT709ToGamutTarget(bt709, target_mode), 0.f), target_mode);
+  const float y_clamped = dot(clamped, kBT709Y);
+  return y_clamped > 0.f ? clamped * (y / y_clamped) : 0.f;
 }
 
 // Public BT.709 -> formation -> grade -> tone map -> output BT.709 path.
@@ -547,16 +608,16 @@ float3 Apply(float3 color, Config config) {
 //
 // outset_matrix is the inverse of inset_matrix.
 //
-// Output gamut compression defaults to Display P3; the return value is linear BT.709.
+// The output gamut target defaults to BT.709; the return value is linear BT.709.
 float3 BT709(float3 bt709, Config config) {
+  bt709 = ConditionInputGamut(bt709, config);
   float3 color = mul(config.inset_matrix, bt709);
   color = ApplyWithShoulder(color, config);
-  if (!IsGamutClipMode(config.gamut_compression_mode)) {
-    color = CompressOutputGamut(color, config);
-  }
-  const float3 target = BT709ToCompressionTarget(mul(config.outset_matrix, color), config.gamut_compression_mode);
-  const float3 output709 = CompressionTargetToBT709(clamp(target, 0.f, max(config.tone_map_peak, 1e-6f)), config.gamut_compression_mode);
-  return renodx::math::ZeroNaN(output709);
+  const float3 bt709_output = mul(config.outset_matrix, color);
+  if (config.output_gamut_mode == GAMUT_TARGET_OFF) return renodx::math::ZeroNaN(bt709_output);
+  const float3 target = BT709ToGamutTarget(bt709_output, config.output_gamut_mode);
+  const float3 output709 = GamutTargetToBT709(clamp(target, 0.f, max(config.tone_map_peak, 1e-6f)), config.output_gamut_mode);
+  return output709;
 }
 
 

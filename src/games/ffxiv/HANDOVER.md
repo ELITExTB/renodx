@@ -60,18 +60,39 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 ## Architecture
 
 ### Performance page (`performance.hpp`)
-- D3D11 timestamp queries on the immediate context, one disjoint query per frame (present to
-  present), read back `FRAME_LATENCY` (4) frames later with `D3D11_ASYNC_GETDATA_DONOTFLUSH`, never
-  waiting; a frame not ready by then is dropped (no new frame starts on a slot still pending).
-- `performance::Scope` (RAII) around the mod's passes in `addon.cpp` (GPU + CPU time);
-  `performance::TimeDraws` wraps a custom shader's `on_draw` / `on_drawn` to time the game's draw
-  (begin after the existing `on_draw`, so passes it runs keep their own row; end before the
-  existing `on_drawn`). Rows are summed per frame; many small draws (lights) are an estimate.
+- D3D11 timestamp queries on the game's immediate context (other devices' presents are ignored),
+  one disjoint query per frame (present to present), read back with
+  `D3D11_ASYNC_GETDATA_DONOTFLUSH` once ready, oldest first by sequence number, never waiting; a
+  slot still pending when its turn comes skips a frame (counted). Disjoint frames (GPU clock
+  changed) are used and counted: dropping them left the page empty for good (Tom, Dec 17: it showed
+  numbers once, then never again). An empty 0.5 s window keeps the last numbers.
+- `performance::Scope(cmd_list, id, active)` (RAII) around the mod's passes in `addon.cpp` (GPU +
+  CPU time), active = the feature runs, else no queries and the row shows "off".
+  `performance::TimeDraws` wraps `on_draw` / `on_drawn` of a few fullscreen game draws (an
+  `on_drawn` makes mods::shader replay the draw). `performance::TimeSpans` (on_draw only, no
+  replay) for the ~1400 point light shaders: the first draw opens a span, the next measured point
+  (scope, draw, span of another row, present) closes it; one span instead of 2 queries per draw.
+  Game passes: AO Pass and Bloom Bright Pass / Merge are the game's draws (also vanilla), not mod
+  passes.
+- CPU time per frame travels with its frame (Frame::cpu_ms) and is added when the frame is read
+  back; recordings take only frames started during them (recording_id).
 - No queries unless the page was drawn within the last second or a recording runs. Recording:
   `renodx-ffxiv-performance-<date>.csv` next to the add-on, one line per measured frame (seconds,
-  GPU frame ms, one column per row in `ROWS` order).
+  GPU frame ms, disjoint 0/1, one column per row in `ROWS` order). Stop button with a fixed ImGui id
+  (`###StopRecording`): its label counts frames, a changing id swallowed the click.
+- Melchior's review 8 (performance part) checked and fixed by Claude, Dec 17; tested in a
+  simulation with a model GPU (latency, all-disjoint, far behind, recording). Not done: `Id` as
+  `enum class` (index use everywhere).
+- Melchior's review 9 (checked by Claude): confirmed the disjoint diagnosis (no other path in the
+  old code). Fixed: Sun Light tooltip (it's TimeDraws, not a span); deferred contexts don't touch
+  span / pending_draw; Scope predicates match the early returns (Scene Finish: back buffer target;
+  Fog: hue preservation > 0; SSR: only the first of the two composites; AO temporal: spatial_ready);
+  an interval longer than its frame is dropped (counter jump in a disjoint frame); skipped frames
+  shown in the bottom line; reopening the page starts fresh (no numbers from before the pause).
+  Left: a persistent overlay device presenting before the game, or two swapchains on the game's
+  device (not seen).
 - Adding a row: an `Id` before `ID_COUNT` (mod passes before `FIRST_GAME_PASS`), its `ROWS` entry,
-  then a `Scope` or `TimeDraws` where the work happens.
+  then a `Scope`, `TimeDraws` or `TimeSpans` where the work happens.
 
 ### Settings and injection
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
@@ -965,6 +986,44 @@ yellow streak at the tube edge (the near-white clip's slight yellow flips the bl
 RenoDRT 569 / Prism 586 flat saturated magenta (hue only keeps full chroma, and neither tone
 mapper pales to white by itself). Fixing needs saturation again = the 1.8/1.9 double paling.
 Removed; After Tone Map stays (Hue Shift White covers the pinker look).
+
+## Prism 1.0 and tone mapper values per type (Dec 17, 2026)
+- include/prism.hlsl = Jon's Prism 1.0 (tool repo reference/prism.hlsl, MIT header; only the
+  include paths changed for include/). Config changes: gamut_compression_mode became
+  output_gamut_mode (a clip, Off / BT.709 / P3 / BT.2020), new input_gamut_mode (conditioning
+  before the inset, default BT.709) and gamut_expansion_guard. 1.0 no longer ships High
+  Integration: its matrices moved to common.hlsli next to PRISM_FFXIV_*. PRISM_DEFAULT_* is now
+  1.0's (BT.709 target, high attenuation, filmic hue flight).
+- ToneMapValues per tone mapper (user_settings.hpp, like AO / Bloom): psychov_values (old keys of
+  Highlights / Shadows / Contrast / Saturation), renodrt_values (old keys of Highlight Saturation,
+  Blowout, Flare, White Clip; ...RenoDRT for the four others), prism_values (Prism... keys, Jon's
+  units). ApplyDerivedSettings copies the selected type's into the shared tone_map_* fields (the
+  shaders didn't change). Prism-only controls bind straight to custom_prism_* fields (shared.h, 10
+  new + 2 padding = 128 floats). Output Gamut 0 = Auto resolved in ApplyDerivedSettings.
+- MigrateToneMapKeys (DllMain, before settings::Use): per preset, a missing new key is filled from
+  the old shared one (Prism converted: 50-scale * 0.02, blowout * 0.01, Deep Shadow slider =
+  (flare * 0.02)^(1/5)); tested on a fake ini, a second run changes nothing.
+- Deep Shadow's slider is the tool's (0-1, value^5), like deepShadowV2 in authoring.js.
+- Also per tone mapper (Tom, Dec 17): LUT Strength, Black Floor Offset, Hue Shift, Hue Shift White,
+  Hue Shift Brightness (ToneMapValues, ToneMapperValueSetting: same units for all three, PsychoV
+  the old keys, "...RenoDRT" / "...Prism" for the others; migrated the same way, per key, so it
+  still runs for presets migrated by the first build).
+- Grading import (prism_custom.hpp ReadGrading): Copy HLSL's comment lines (authoring.js
+  updateHlsl: "// Prism grading: k=v, ...", "// contrast function=pow", "// Peak=..., compression=,
+  white clip="). Button "Apply the tool's grading" while the text has them; UpdateSettings, the
+  custom setting's on_draw returns true so the menu saves the preset. Peak ignored, white clip
+  clamped to 1-100. Tested with the tool's exact format (14 values, Deep Shadow 0.24 round trip).
+- Prism no longer hidden in Simple mode (HidePrismInSimpleMode / menu::before/after_page_draw
+  removed).
+- Tested in game by Tom (Dec 17): looks good.
+- Melchior's review 8 (Prism part, checked by Claude), fixed: migration clamps to the new
+  sliders' ranges and skips non-finite values (Flare > 50 gave Deep Shadow > 1, a negative one
+  NaN, which the load clamp doesn't catch); Tone Mapper and the grading button apply at once
+  (on_change_value / on_change, before: one frame with the previous tone mapper's values); the
+  import clamps every value to its setting's range (FindSetting), allows spaces around '=' and
+  '+', rejects "1.2abc" / "powered", reads pow / anchored in any case, is parsed once per edit
+  (Slot::grading) and only offered for a valid paste; White Clip (RenoDRT) and Prism Primaries
+  through ToneMapTypeSetting / PrismSetting; tooltip example 1000 / 203 = 4.9.
 
 ## Prism tone mapper (Dec 2026)
 

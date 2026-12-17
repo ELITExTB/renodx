@@ -129,6 +129,20 @@ struct ShaderInjectData {
   float custom_hue_shift_brightness;  // Hue Shift: brightness for the color lost (Helmholtz-Kohlrausch), 0 = lightness kept
   float custom_eye_adaptation_previous;  // the setting at the previous adaptation draw (its damping is undone)
   float custom_eye_adaptation;  // 1 = vanilla, 0 = exposure held at the area's minimum (eye adaptation pass)
+  // Prism's own controls in Jon's units (its grading values also use the shared tone map fields
+  // above while Prism is selected; user_settings.hpp ApplyDerivedSettings).
+  float custom_prism_highlight_definition;  // 1 = neutral
+  float custom_prism_shadow_softness;       // 1 = neutral
+  float custom_prism_contrast_function;     // 0 = anchored, 1 = POW
+  float custom_prism_shoulder;              // 0 = C-infinity rolloff, 1 = C-infinity Reinhard
+  float custom_prism_compression;           // rolloff shoulder's compression strength (>= 1)
+  float custom_prism_input_gamut;           // 0 off, 1 CIE locus, 2 BT.709, 3 Display P3, 4 BT.2020
+  float custom_prism_output_gamut;          // 0 off, 1 BT.709, 2 Display P3, 3 BT.2020 (resolved from Auto)
+  float custom_prism_gamut_guard;           // 1 = gamut expansion guard on
+  float custom_prism_anchor_in;             // 0.18 = neutral
+  float custom_prism_anchor_out;
+  float padding_0;
+  float padding_1;
 };
 
 #ifdef __cplusplus
@@ -215,6 +229,16 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_HUE_SHIFT_WHITE     shader_injection.custom_hue_shift_white
 #define CUSTOM_HUE_SHIFT_BRIGHTNESS shader_injection.custom_hue_shift_brightness
 #define CUSTOM_EYE_ADAPTATION      shader_injection.custom_eye_adaptation
+#define CUSTOM_PRISM_HIGHLIGHT_DEFINITION shader_injection.custom_prism_highlight_definition
+#define CUSTOM_PRISM_SHADOW_SOFTNESS      shader_injection.custom_prism_shadow_softness
+#define CUSTOM_PRISM_CONTRAST_FUNCTION    shader_injection.custom_prism_contrast_function
+#define CUSTOM_PRISM_SHOULDER             shader_injection.custom_prism_shoulder
+#define CUSTOM_PRISM_COMPRESSION          shader_injection.custom_prism_compression
+#define CUSTOM_PRISM_INPUT_GAMUT          shader_injection.custom_prism_input_gamut
+#define CUSTOM_PRISM_OUTPUT_GAMUT         shader_injection.custom_prism_output_gamut
+#define CUSTOM_PRISM_GAMUT_GUARD          shader_injection.custom_prism_gamut_guard
+#define CUSTOM_PRISM_ANCHOR_IN            shader_injection.custom_prism_anchor_in
+#define CUSTOM_PRISM_ANCHOR_OUT           shader_injection.custom_prism_anchor_out
 #define CUSTOM_EYE_ADAPTATION_PREVIOUS shader_injection.custom_eye_adaptation_previous
 #define CUSTOM_VIGNETTE            shader_injection.custom_vignette
 #define CUSTOM_SKY_OCCLUSION       shader_injection.custom_sky_occlusion

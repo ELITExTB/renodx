@@ -5,10 +5,26 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Changed
+- **Prism 1.0** (Jon's tone mapper, now MIT licensed) replaces the preview version, and Prism is
+  no longer Advanced-only or experimental. It has its own grading controls, in Jon's units as in
+  his Prism Primary Tool: Highlight Intensity, Shadow Brightness, Contrast, Deep Shadow,
+  Saturation, Highlight Saturation, Blowout, and in Advanced mode Contrast Function, Highlight
+  Definition, Shadow Softness, Anchor In / Out, Shoulder (Reinhard / Rolloff), Compression, White
+  Clip, Input Gamut, Output Gamut (Auto = Display P3 in HDR, BT.709 in SDR as before) and the Gamut
+  Expansion Guard. Prism Default is now Prism 1.0's default primaries.
+- **Each tone mapper keeps its own grading settings**: PsychoV, RenoDRT and Prism no longer share
+  Highlights, Shadows, Contrast, Saturation, LUT Strength, Black Floor Offset, the Hue Shift
+  sliders and the others, so tuning one doesn't change the others. Your current values carry over
+  to all three once.
+
 ### Added
+- **Prism: Apply the tool's grading**: after pasting Copy HLSL from Jon's tool into Custom 1 / 2,
+  a button sets Prism's sliders to the grading values in the text as well (not the peak, which
+  comes from your display settings).
 - **Performance page**: a fifth menu page (right of Lighting) shows the GPU time of the mod's passes
   (AO, Sky Occlusion, GI, SSR, Bloom, Motion Blur, Sharpening / Grain) and of the game passes that
-  run the mod's shaders (lights, composite, fog, tone map, water), like ReShade's statistics for
+  run the mod's shaders (AO, lights, composite, fog, bloom, tone map, water), like ReShade's statistics for
   its effects: average and maximum per frame, share of the GPU frame, CPU time of the mod's work.
   Measured only while the page is open. *Start recording* writes every frame to a CSV file next to
   the add-on, also with the menu closed, e.g. for a whole benchmark run.
