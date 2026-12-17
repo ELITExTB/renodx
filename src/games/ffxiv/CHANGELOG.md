@@ -23,7 +23,7 @@ Before a release, `## Unreleased` is renamed to the version.
   comes from your display settings).
 - **Performance page**: a fifth menu page (right of Lighting) shows the GPU time of the mod's passes
   (AO, Sky Occlusion, GI, SSR, Bloom, Motion Blur, Sharpening / Grain) and of the game passes that
-  run the mod's shaders (lights, composite, fog, tone map, water), like ReShade's statistics for
+  run the mod's shaders (AO, lights, composite, fog, bloom, tone map, water), like ReShade's statistics for
   its effects: average and maximum per frame, share of the GPU frame, CPU time of the mod's work.
   Measured only while the page is open. *Start recording* writes every frame to a CSV file next to
   the add-on, also with the menu closed, e.g. for a whole benchmark run.

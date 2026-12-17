@@ -60,18 +60,31 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 ## Architecture
 
 ### Performance page (`performance.hpp`)
-- D3D11 timestamp queries on the immediate context, one disjoint query per frame (present to
-  present), read back `FRAME_LATENCY` (4) frames later with `D3D11_ASYNC_GETDATA_DONOTFLUSH`, never
-  waiting; a frame not ready by then is dropped (no new frame starts on a slot still pending).
-- `performance::Scope` (RAII) around the mod's passes in `addon.cpp` (GPU + CPU time);
-  `performance::TimeDraws` wraps a custom shader's `on_draw` / `on_drawn` to time the game's draw
-  (begin after the existing `on_draw`, so passes it runs keep their own row; end before the
-  existing `on_drawn`). Rows are summed per frame; many small draws (lights) are an estimate.
+- D3D11 timestamp queries on the game's immediate context (other devices' presents are ignored),
+  one disjoint query per frame (present to present), read back with
+  `D3D11_ASYNC_GETDATA_DONOTFLUSH` once ready, oldest first by sequence number, never waiting; a
+  slot still pending when its turn comes skips a frame (counted). Disjoint frames (GPU clock
+  changed) are used and counted: dropping them left the page empty for good (Tom, Dec 17: it showed
+  numbers once, then never again). An empty 0.5 s window keeps the last numbers.
+- `performance::Scope(cmd_list, id, active)` (RAII) around the mod's passes in `addon.cpp` (GPU +
+  CPU time), active = the feature runs, else no queries and the row shows "off".
+  `performance::TimeDraws` wraps `on_draw` / `on_drawn` of a few fullscreen game draws (an
+  `on_drawn` makes mods::shader replay the draw). `performance::TimeSpans` (on_draw only, no
+  replay) for the ~1400 point light shaders: the first draw opens a span, the next measured point
+  (scope, draw, span of another row, present) closes it; one span instead of 2 queries per draw.
+  Game passes: AO Pass and Bloom Bright Pass / Merge are the game's draws (also vanilla), not mod
+  passes.
+- CPU time per frame travels with its frame (Frame::cpu_ms) and is added when the frame is read
+  back; recordings take only frames started during them (recording_id).
 - No queries unless the page was drawn within the last second or a recording runs. Recording:
   `renodx-ffxiv-performance-<date>.csv` next to the add-on, one line per measured frame (seconds,
-  GPU frame ms, one column per row in `ROWS` order).
+  GPU frame ms, disjoint 0/1, one column per row in `ROWS` order). Stop button with a fixed ImGui id
+  (`###StopRecording`): its label counts frames, a changing id swallowed the click.
+- Melchior's review 8 (performance part) checked and fixed by Claude, Dec 17; tested in a
+  simulation with a model GPU (latency, all-disjoint, far behind, recording). Not done: `Id` as
+  `enum class` (index use everywhere).
 - Adding a row: an `Id` before `ID_COUNT` (mod passes before `FIRST_GAME_PASS`), its `ROWS` entry,
-  then a `Scope` or `TimeDraws` where the work happens.
+  then a `Scope`, `TimeDraws` or `TimeSpans` where the work happens.
 
 ### Settings and injection
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,

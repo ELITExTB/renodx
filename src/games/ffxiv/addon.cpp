@@ -86,10 +86,10 @@ bool OnAoMainPass(reshade::api::command_list* cmd_list) {
 // the full res AO's main and denoise passes (both need the game's AO constants that are still bound).
 void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   {
-    const performance::Scope scope(cmd_list, performance::SKY_OCCLUSION);
+    const performance::Scope scope(cmd_list, performance::SKY_OCCLUSION, sky_occlusion::Enabled());
     sky_occlusion::OnAoMainPassDrawn(cmd_list);
   }
-  const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION);
+  const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION, ao_full::Enabled());
   ao_full::OnMainPassDrawn(cmd_list);
 }
 
@@ -120,13 +120,13 @@ bool ReplaceWaterReflections(reshade::api::command_list*) {
 bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   {
-    const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS);
+    const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS, scene_color::Needed());
     scene_color::OnBackgroundCompositeDraw(context);
   }
   // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
   // buffer replaces (restored by the backup). SSR itself only runs compute passes (own backup).
   {
-    const performance::Scope scope(cmd_list, performance::SCREEN_SPACE_REFLECTIONS);
+    const performance::Scope scope(cmd_list, performance::SCREEN_SPACE_REFLECTIONS, ssr::Enabled());
     ssr::OnBackgroundCompositeDraw(cmd_list);
   }
   if (gi::Enabled() && !gi::state.ran_this_frame) {
@@ -145,12 +145,16 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
 // Fog: the scene copy for Fog Hue Preservation belongs to the fog's row.
 bool OnFogDraw(reshade::api::command_list* cmd_list) {
-  const performance::Scope scope(cmd_list, performance::FOG);
+  const performance::Scope scope(cmd_list, performance::FOG, fog::Replaced());
   return fog::OnDraw(cmd_list);
 }
 
 void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
-  const performance::Scope scope(cmd_list, performance::SCENE_FINISH);
+  // Timed only when it runs: once a frame, with sharpening, grain or ReShade Before UI on.
+  const bool runs = (shader_injection.custom_film_grain != 0.f || shader_injection.custom_sharpening > 0.f
+                     || scene_finish::render_reshade_before_ui != 0.f)
+                    && !scene_finish::done_this_frame;
+  const performance::Scope scope(cmd_list, performance::SCENE_FINISH, runs);
   scene_finish::OnSceneToBackBufferDrawn(cmd_list);
 }
 
@@ -190,7 +194,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .on_draw = &motion_blur::OnAoTemporalDraw,
          .on_drawn =
              [](reshade::api::command_list* cmd_list) {
-               const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION);
+               const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION, ao_full::Enabled());
                ao_full::OnTemporalPassDrawn(cmd_list);
              },
      }},  // AO temporal pass (not replaced), full res temporal behind it
@@ -199,7 +203,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x4C699FFE,
          .on_drawn =
              [](reshade::api::command_list* cmd_list) {
-               const performance::Scope scope(cmd_list, performance::MOTION_BLUR);
+               const performance::Scope scope(cmd_list, performance::MOTION_BLUR, motion_blur::Enabled());
                motion_blur::OnVelocityPassDrawn(cmd_list);
              },
      }},  // Velocity buffer (not replaced), camera only velocity behind it (motion blur split)
@@ -214,7 +218,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .code = __0xD31DE90F,
          .on_drawn =
              [](reshade::api::command_list* cmd_list) {
-               const performance::Scope scope(cmd_list, performance::BLOOM);
+               const performance::Scope scope(cmd_list, performance::BLOOM, bloom::Enabled());
                bloom::OnBrightPassDrawn(cmd_list);
              },
      }},  // Bloom bright pass (threshold, knee), bloom pyramid behind it
@@ -242,7 +246,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x749A1AA3,
          .on_draw =
              [](reshade::api::command_list* cmd_list) {
-               const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS);
+               const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS, scene_color::Needed());
                return scene_color::OnBloomCompositeDraw(cmd_list);
              },
      }},
@@ -661,13 +665,14 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     }
   }
   if (fdw_reason == DLL_PROCESS_ATTACH) {
-    // The game draws the mod replaces, timed for the Performance page.
+    // The game draws the mod replaces, timed for the Performance page (game passes): the few
+    // fullscreen ones per draw, the point lights as spans (performance.hpp).
     auto time_draws = [](uint32_t crc32, performance::Id id) {
       performance::TimeDraws(&custom_shaders.at(crc32), id);
     };
-    time_draws(0xB88AE7DF, performance::AMBIENT_OCCLUSION);
-    time_draws(0xD31DE90F, performance::BLOOM);
-    time_draws(0x1E38C801, performance::BLOOM);
+    time_draws(0xB88AE7DF, performance::AO_PASS);
+    time_draws(0xD31DE90F, performance::BLOOM_PASSES);
+    time_draws(0x1E38C801, performance::BLOOM_PASSES);
     time_draws(0x3ED01E99, performance::BACKGROUND_COMPOSITE);
     time_draws(0x57A9C406, performance::FOG);
     time_draws(0xDB1A07BF, performance::FOG);
@@ -685,7 +690,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       }
     }
     for (const auto& [crc32, code] : point_lights::kShaders) {
-      time_draws(crc32, performance::POINT_LIGHTS);
+      performance::TimeSpans(&custom_shaders.at(crc32), performance::POINT_LIGHTS);
     }
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);

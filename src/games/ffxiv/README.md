@@ -205,8 +205,8 @@ glass keep their own reflections. Off by default.
 
 The Performance page shows what the mod costs, measured with GPU timestamps like ReShade's own
 statistics: per pass the average and maximum GPU time per frame, its share of the GPU frame and the
-CPU time of the mod's work. *Mod passes* are the mod's own work; *game passes with the mod's
-shaders* include what the game draws anyway, so compare them with the feature off. Numbers update
+CPU time of the mod's work. *Mod passes* are the mod's own work (rows of features that are off show
+*off*); *game passes* include what the game draws anyway, so compare them with the feature off. Numbers update
 twice a second and are only measured while the page is open. *Start recording* writes every frame
 into a CSV file next to the add-on (also with the menu closed) and shows the averages when stopped.
 
