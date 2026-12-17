@@ -44,6 +44,7 @@
 
 #include "../../utils/data.hpp"
 #include "./ao_full.hpp"
+#include "./compute_backup.hpp"
 #include "./shared.h"
 
 namespace sky_occlusion {
@@ -377,7 +378,7 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
     return;
   }
 
-  const auto saved_uavs = ao_full::SaveUavs(cmd_list);
+  const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
 
   // Matrices (main camera at b0, cascade cameras at t21); cascades not captured this frame get
   // zero rows (stale cameras of earlier frames would scatter misplaced casters).
@@ -424,7 +425,6 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0, {{0u}});
   ao_full::PushSrvs(cmd_list, 27, {{0u}, {0u}, {0u}});
   ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});
-  ao_full::RestoreUavs(cmd_list, saved_uavs);
 
   if (cortao) {
     ao_full::state.sky_horizons = state.result.srv;

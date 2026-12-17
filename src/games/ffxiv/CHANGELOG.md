@@ -6,12 +6,135 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Added
+- **Performance page**: a fifth menu page (right of Lighting) shows the GPU time of the mod's passes
+  (AO, Sky Occlusion, GI, SSR, Bloom, Motion Blur, Sharpening / Grain) and of the game passes that
+  run the mod's shaders (lights, composite, fog, tone map, water), like ReShade's statistics for
+  its effects: average and maximum per frame, share of the GPU frame, CPU time of the mod's work.
+  Measured only while the page is open. *Start recording* writes every frame to a CSV file next to
+  the add-on, also with the menu closed, e.g. for a whole benchmark run.
+- **Update check (opt-in)**: the first time you open the menu, the Info page asks whether the mod
+  may check for updates (a yellow dot on the Info button until you answer). With Yes it asks
+  GitHub once per game start whether a newer release exists; a green dot on the Info button and a
+  link on the Info page show it. Nothing else is sent, and you can switch it off on the Info page.
+- The Info page shows the release version (for example v1.15.0) instead of a build date.
+- **Bloom Type Convolution**: like Glare (tight core, long veil), but the stars of very bright
+  lights are a real 2D convolution (FFT): six smooth rays and a faint colored ring around lamps,
+  spell cores and neon. Glare and Glare Length work as in Glare; Glare 0 skips the convolution.
+  Costs a bit more GPU time and about 36 MB of video memory, only while selected.
+
+### Fixed
+- **Object Motion Blur smeared your own character** (reported by Red): a character the camera
+  follows barely moves on screen, but its blur was taken from its motion through the world, so it
+  smeared like the background would. Now every pixel blurs along its real screen motion; Object
+  Motion Blur sets how much for things moving on their own, Camera Motion Blur for the rest. Your
+  character stays sharp while running, swinging arms, weapons and passing NPCs still blur.
+
+## 1.14.0
+
+### Added
+- **Auto Exposure** (Color Grading, asked for by Spleenczar): the game's auto exposure (eye
+  adaptation), how much it brightens the image when the view gets darker, e.g. looking at the
+  night sky, which lifts the blacks to gray. 100 = vanilla, 0 = the exposure stays at the game's
+  lowest (1.0 in most places). Bloom and effects follow it; Reactive Pupils keep reacting to the
+  vanilla exposure. At low values set Black Floor Offset to 0, or dark areas get too dark.
+- **Hue Shift White** and **Hue Shift Brightness** (Advanced): how white very bright lights are
+  paled (default 80, close to vanilla; lower keeps a tint, e.g. pink neon instead of white) and how
+  much brighter a paled light gets for the color it loses.
+- **Prism Primaries Custom 2**: a second slot for your own primaries from Jon's Prism Primary
+  Tool, to compare two in game (Custom 1 keeps what you pasted before).
+
+### Changed
+- **Hue Shift brightness**: lights Hue Shift pales (purple neon) no longer get far brighter than
+  their own color. Their strongest channel used to be kept, so a purple neon tube turned white at its
+  blue channel's level: about 4x the luminance (PsychoV at peak 10000: 1650 -> 7060 nits). Now the
+  tone mapper's lightness is kept, raised a little for the color taken away (saturated colors look
+  brighter than they measure).
+
+## 1.13.0
+
+### Added
+- **Bloom Type Glare** (concept by Melchior): bloom like a lens or the eye, with a tight core and a
+  long faint veil (Bloom Radius moves between them); very bright lights (lamps, the sun, spell
+  cores, neon) throw six rayed stars. New sliders **Glare** and **Glare Length** for the rays.
+- **Bloom settings per type**: Vanilla, Pyramid and Glare each keep their own Bloom, Saturation,
+  Threshold Lift, Knee and Radius (like the AO modes), so they can be compared as each is set up.
+  Vanilla keeps the values set so far; Pyramid starts from the defaults.
+- **Prism Primaries** (Advanced, Prism only, for testing): Prism's working primaries. BT.2020 (the
+  current neutral ones), High Integration (suggested by Jon for FFXIV), Prism Default or **Custom**:
+  set up your own in Jon's Prism Primary Tool (button in the menu opens it), press Copy HLSL and
+  paste the text into the field below. Saved globally, not per preset.
+
+### Fixed
+- **Prism lost from presets in Simple mode**: once the menu had been open in Simple mode, loading
+  a preset with Prism (by hotkey, the preset buttons or Remember Last Preset) switched it to RenoDRT,
+  and the next change saved it that way. Prism is now only hidden from the slider itself.
+- **Sharpening and film grain with ReShade Before UI**: when ReShade Before UI's passes couldn't be
+  set up (back buffer of another size, mode switches), sharpening and film grain were dropped too.
+- **Reset All** applies the settings that depend on others (AO mode values, sky occlusion, BRDF,
+  point light shadows) right away instead of a frame later.
+- **Fullscreen resolution change with ReShade Before UI**: switching resolution in fullscreen could
+  fail with ReShade Before UI on; the game kept the old size, its image shifted to the left and the
+  rest of the screen smeared. Its view of the back buffer is now released before the resize.
+
+## 1.12.0
+
+### Changed
+- **Screen Space Reflections, stage 2**: rays now follow the surface's roughness (GGX, sampled at
+  half resolution, a different pixel of each 2x2 block every frame), are resolved at full
+  resolution from their neighbors (only the same plane, similar normal and roughness; single
+  bright hits damped) and averaged over frames (last frame's reflection found on the surface and
+  at the reflection's mirror image, clamped to the current frame so nothing trails), then blurred
+  in proportion to roughness (near mirrors stay sharp). Saturated neon (blue, violet, red) no
+  longer slips through as single colored pixels, and rough surfaces read the scene's color
+  prefiltered to their reflection's spread instead of single pixels. Replaces the
+  blurred mip pyramid and the grazing stretch, which smeared bright edges into vertical lines on
+  stair fronts. Debug View gets **Raw Trace** (the rays), **Resolved** (before the frame average)
+  and **History** (where last frame's reflection was found).
+
+### Added
 - **Water Reflections** (Screen Space Reflections section, on by default): the game's own water
   reflections, improved. Its trace now takes twice the steps, keeps far hits at full confidence and
   refines the hit point, and the new **Water Sharpness** slider (default 75) shows the sharp
   result instead of the blurred copy the game mostly showed (0 = vanilla). Ships, rocks and buildings show in the
   water instead of a faint smear. Needs Real-time Reflections in the game's settings; still half
   resolution, waves distort it as before.
+- **Prism tone mapper** by Jon (experimental, Advanced settings only) as a fifth Tone Mapper option:
+  tonal grading and a smooth shoulder per channel in BT.2020, gamut compressed to Display P3 in HDR
+  (BT.709 on SDR displays). Exposure, Highlights, Shadows, Contrast, Saturation, Highlight
+  Saturation, Blowout, Flare and White Clip work with it. For now it needs **Hue Shift at 100**
+  (the default) so bright neon pales like in SDR; once its primaries are tuned for FFXIV, that won't
+  be needed anymore. PsychoV stays the default.
+
+- **Save Scene EXR** (Display Output, Advanced): saves the image the tone mappers get as an
+  OpenEXR file in the game folder (scene linear BT.709, game white = 1, no UI, before exposure, Hue
+  Shift and LUTs), to tune tone mappers outside the game, e.g. Prism's primaries in Jon's Prism
+  Primary & Grading Tester (https://oopydoopy.github.io/Prism-Primary-Tool/). The frame after the
+  click shows the raw image once.
+
+### Fixed
+- **Screen Space Reflections lit up in motion**: a hit takes its color from last frame's image at
+  the reprojected position; while the camera moved, that could be next to or behind the hit surface
+  (a thin dark tree took the bright wall behind it, and its reflection glowed). Hits now keep their
+  color only if last frame saw the same surface there, else the cubemap stays. New Debug View
+  option **Reprojection** shows that check for every pixel.
+- **Global Illumination: light from behind edges in motion**: the bounce light took last frame's
+  image at the reprojected position the same way; while the camera moved, the edge of a character
+  or pillar could take the light of the wall behind it. It now only takes light where last frame
+  saw the same surface (the same check as the reflections, sharing one copy of last frame's
+  positions).
+- **Hue Shift: bright saturated neon too dark**: the pale SDR color now keeps the strongest channel
+  of the tone mapped color instead of its lightness, as the clip does. Blue/purple neon the tone
+  mapper took to the peak in one channel ended up at a third of its brightness (RenoDRT per channel:
+  240 nits on a pillar that None shows at 680).
+- **Tone mapper None shows the game's signal untouched**: Hue Shift no longer runs there (it
+  changed the brightness of saturated lights, so None measured 1800 or 10,000 nits on the same
+  neon depending on the Hue Shift version). Use None with a measuring tool for raw game values.
+- **White Clip tooltip**: RenoDRT never goes below Peak / Game Brightness, lower values act like it.
+
+### Known issues
+- **Motion blur at the screen edges** (reported by Tjoma): motion blur affects the right side and a
+  thin line at the bottom left of the screen; turning Motion Blur off makes it go away. Not
+  reproduced yet, still being investigated.
 
 ## 1.11.1
 

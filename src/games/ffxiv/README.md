@@ -20,6 +20,9 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 5. Open the ReShade overlay (Home key) and go to the RenoDX tab. The settings are split into pages
    (Info, HDR & Color, Effects, Lighting), the search field finds any setting by name.
    For bug reports, the **Info** page has a "Copy all" button with your setup.
+   The first time, the **Info** page asks whether the mod may check for updates (off unless you
+   say yes). If you do, it asks GitHub once per game start whether a newer release exists, and a
+   green dot on the Info button links to it. Nothing else is sent; you can switch it off there.
    The game starts on preset 1; turn on **Remember Last Preset** (Info page) to keep the last one.
    **Preset Hotkeys** (Info page) switch presets without the overlay: click, then press a key
    (Ctrl, Shift, Alt allowed). The game sees the key too, so prefer combinations like Ctrl + F1.
@@ -36,7 +39,7 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 
 | Setting | Default | What it does |
 |---|---|---|
-| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper) or *RenoDRT* (RenoDX's display rendering transform, with the extra options below). |
+| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper), *RenoDRT* (RenoDX's display rendering transform, with the extra options below) or *Prism* (Advanced, experimental: Jon's tone mapper, per channel in BT.2020, gamut compressed to Display P3 in HDR; needs Hue Shift at 100 until its primaries are tuned for FFXIV). |
 | Peak Brightness | 1000 nits | Brightest white your display can show. Set it to your display's peak. |
 | Game Brightness | 203 nits | Brightness of 100% white in the game image. |
 | UI Brightness | 203 nits | Brightness of the UI and HUD (also Dalamud windows with scRGB output). |
@@ -46,7 +49,7 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 | Working Color Space *(Advanced, RenoDRT)* | BT709 | Color space RenoDRT tone maps in (BT709, BT2020, AP1). |
 | Hue Processor *(Advanced, RenoDRT)* | OKLab | Color model for hue correction, saturation and blowout (OKLab, ICtCp, darkTable UCS). |
 | Hue Correction *(Advanced, RenoDRT)* | 100 | How much RenoDRT keeps the hue of its input (Hue Shift comes after it). |
-| White Clip *(Advanced, RenoDRT)* | 100 | Scene brightness (relative to game white) that reaches peak brightness. |
+| White Clip *(Advanced, RenoDRT, Prism)* | 100 | Scene brightness (relative to game white) that reaches peak brightness. |
 | Clamp Color Space / Clamp Peak *(Advanced, RenoDRT)* | None / BT709 | Removes colors outside a color space / limits each channel to peak brightness after RenoDRT. |
 
 On an SDR display (Windows HDR off, also when toggled while the game runs) peak, game and UI
@@ -60,9 +63,9 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Highlights / Shadows | 50 | Brightens or darkens highlights and shadows (50 = neutral). |
 | Contrast | 50 | 50 = neutral (PsychoV: cone response, 50 = vanilla contrast). |
 | Saturation | 50 | 50 = neutral. |
-| Highlight Saturation *(RenoDRT)* | 50 | Adds or removes color in highlights (50 = neutral). |
-| Blowout *(RenoDRT)* | 0 | Desaturates very bright highlights towards white, like overexposure. |
-| Flare *(RenoDRT)* | 0 | Flare/glare compensation, deepens the darkest shadows. |
+| Highlight Saturation *(RenoDRT, Prism)* | 50 | Adds or removes color in highlights (50 = neutral). |
+| Blowout *(RenoDRT, Prism)* | 0 | Desaturates very bright highlights towards white, like overexposure. |
+| Flare *(RenoDRT, Prism)* | 0 | Flare/glare compensation, deepens the darkest shadows. |
 | LUT Strength *(Advanced)* | 100 | Strength of the game's color grading LUT and color filters. |
 | Black Floor Offset *(Advanced)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
 | Hue Shift *(Advanced)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |
@@ -82,7 +85,9 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Setting | Default | What it does |
 |---|---|---|
 | Bloom | 100 | Strength of the game's bloom (0 = off). |
-| Bloom Type | Vanilla | *Vanilla*: the game's two blur levels. *Pyramid*: six levels, a wider and smoother glow (after Jimenez, Call of Duty: Advanced Warfare). |
+| Bloom Type | Vanilla | *Vanilla*: the game's two blur levels. *Pyramid*: six levels, a wider and smoother glow (after Jimenez, Call of Duty: Advanced Warfare). *Glare*: a tight core, a long faint veil and six rayed stars on very bright lights. *Convolution*: like Glare, but the stars are convolved by FFT: smooth rays and a faint colored ring (a bit more GPU time). Each type keeps its own settings. |
+| Glare *(Glare, Convolution)* | 50 | Strength of the stars (0 = only the glow). |
+| Glare Length *(Glare, Convolution)* | 100 | Length of the star rays. |
 | Bloom Saturation *(Advanced)* | 50 | Color push of the bloom (50 = vanilla). |
 | Bloom Threshold Lift *(Advanced)* | 0.00 | Raises the bloom threshold so mid-bright surfaces stop glowing. |
 | Bloom Knee *(Advanced)* | 0.00 | Soft transition around the threshold. |
@@ -170,9 +175,10 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 
 Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars, neon signs)
 instead of the game's baked environment map, which stays wherever a ray finds nothing (off screen,
-behind objects, the sky). One ray per pixel in the mirror direction, blurred by the surface's
-roughness; it reuses the previous frame's image. Rays jump over empty screen areas through a
-depth pyramid (Hi-Z), so long reflections across big floors stay cheap. It replaces the game's own Real-time Reflections on
+behind objects, the sky). One ray per 2x2 pixels, spread by the surface's roughness (a rough
+floor reflects blurry, a polished one sharp), combined with its neighbors, averaged over frames and
+blurred by roughness; it reuses the previous frame's image. Rays jump over empty screen areas
+through a depth pyramid (Hi-Z), so long reflections across big floors stay cheap. It replaces the game's own Real-time Reflections on
 the world (both together would reflect twice). The world's surfaces only: characters, water and
 glass keep their own reflections. Off by default.
 
@@ -182,7 +188,7 @@ glass keep their own reflections. Off by default.
 | Strength | 100 | How much of the environment map reflection is replaced at a hit. |
 | Quality | Medium | Search limit per ray: Low 48, Medium 96, High 160. Rays skip empty screen areas in big jumps (Hi-Z), so most end long before the limit; higher mostly helps far hits in busy scenes. |
 | Max Roughness | 65 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
-| Debug View | Off | Shows only the screen space reflection on the world (black = no hit). |
+| Debug View | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
 
 ### Characters
 
@@ -190,6 +196,15 @@ glass keep their own reflections. Off by default.
 |---|---|---|
 | Reactive Pupils | On | Pupils narrow in bright light and widen in the dark, following the game's eye adaptation (vanilla pupils never change). Works with every race, iris size and pupil shape. |
 | Pupil Strength | 50 | How strongly the pupils react. |
+
+### Performance
+
+The Performance page shows what the mod costs, measured with GPU timestamps like ReShade's own
+statistics: per pass the average and maximum GPU time per frame, its share of the GPU frame and the
+CPU time of the mod's work. *Mod passes* are the mod's own work; *game passes with the mod's
+shaders* include what the game draws anyway, so compare them with the feature off. Numbers update
+twice a second and are only measured while the page is open. *Start recording* writes every frame
+into a CSV file next to the add-on (also with the menu closed) and shows the averages when stopped.
 
 ### Display output
 
@@ -220,7 +235,7 @@ CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF 
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
 inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),
 inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty:
-Advanced Warfare, SIGGRAPH 2014). PsychoV and RenoDRT by ShortFuse. Hue Shift after the hue correction of Ersh's original mod. Menu layout after Rat's Endfield mod (MIT). Sharpening: AMD FidelityFX RCAS (MIT).
+Advanced Warfare, SIGGRAPH 2014). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon (MIT). Hue Shift after the hue correction of Ersh's original mod. Menu layout after Rat's Endfield mod (MIT). Sharpening: AMD FidelityFX RCAS (MIT).
 
 Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).
 

@@ -39,13 +39,18 @@ inline constexpr float kReferenceExposure = 2.f;
 inline constexpr float kResponse = 1.f;
 inline constexpr float kMinScale = 0.6f;  // pupils narrower than this or wider than kMaxScale look wrong
 inline constexpr float kMaxScale = 1.6f;
+inline constexpr float kAdaptationMin = 1.f;  // the game's exposure minimum (cAdaptLumParam.x), 1.0 wherever measured
+inline constexpr float kMaxVanillaExposure = 10.f;  // bound for the undone damping (measured up to 5)
 
 struct State {
   reshade::api::device* device = nullptr;  // first D3D11 device, see ao_full::State
   std::array<reshade::api::resource, kReadbackFrames> readback = {};
+  std::array<float, kReadbackFrames> readback_damping = {};  // Auto Exposure setting when each copy was made
   reshade::api::format format = reshade::api::format::unknown;
   uint32_t copies = 0u;
-  float exposure = 0.f;  // last value read back, 0: none yet
+  uint32_t read_copies = 0u;  // copies when the ring was last read (no new copy: nothing to read)
+  float exposure = 0.f;          // last value read back (.x, the one the game uses), 0: none yet
+  float vanilla_exposure = 0.f;  // before Eye Adaptation (undone from exposure)
   bool unsupported_logged = false;
 };
 
@@ -67,7 +72,9 @@ inline void DestroyReadback(reshade::api::device* device) {
   }
   state.format = reshade::api::format::unknown;
   state.copies = 0u;
+  state.read_copies = 0u;
   state.exposure = 0.f;
+  state.vanilla_exposure = 0.f;
 }
 
 inline void OnInitDevice(reshade::api::device* device) {
@@ -82,7 +89,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 }
 
 // Behind the adaptation pass: copies its 1x1 target for the readback.
-inline void OnAdaptationDrawn(reshade::api::command_list* cmd_list) {
+inline void OnAdaptationDrawn(reshade::api::command_list* cmd_list, float auto_exposure) {
   auto* device = cmd_list->get_device();
   if (!Enabled() || device != state.device) return;
 
@@ -113,6 +120,7 @@ inline void OnAdaptationDrawn(reshade::api::command_list* cmd_list) {
     state.format = source_desc.texture.format;
   }
   cmd_list->copy_resource(source, state.readback[state.copies % kReadbackFrames]);
+  state.readback_damping[state.copies % kReadbackFrames] = auto_exposure;
   ++state.copies;
 }
 
@@ -122,12 +130,17 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
   if (injection == nullptr || device != state.device) return;
   if (!Enabled()) {
     injection->custom_pupil_scale = 1.f;
+    state.copies = 0u;  // the ring is stale once the feature is back on
+    state.read_copies = 0u;
     return;
   }
 
-  // The oldest copy in the ring, written kReadbackFrames - 1 frames ago.
-  if (state.copies >= kReadbackFrames) {
-    const auto readback = state.readback[state.copies % kReadbackFrames];
+  // The oldest copy in the ring, written kReadbackFrames - 1 frames ago; only if a new one was made
+  // since (loading screens skip the adaptation pass).
+  if (state.copies >= kReadbackFrames && state.copies != state.read_copies) {
+    state.read_copies = state.copies;
+    const auto slot = state.copies % kReadbackFrames;
+    const auto readback = state.readback[slot];
     reshade::api::subresource_data mapped = {};
     if (device->map_texture_region(readback, 0u, nullptr, reshade::api::map_access::read_only, &mapped)
         && mapped.data != nullptr) {
@@ -155,12 +168,23 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
           }
           break;
       }
+      // Auto Exposure damps the exposure (EyeAdaptation_0xB5910EBC: min * (e / min)^s); the pupils
+      // follow vanilla's, so undo it with the setting this copy was made with. The target is
+      // R32_FLOAT (format 41), no room for a second value; the minimum is taken as 1.0 (measured
+      // everywhere so far). With a higher one the result is bounded, not exact.
+      state.vanilla_exposure = state.exposure;
+      const float damping = state.readback_damping[slot];
+      if (damping < 1.f && state.exposure > 0.f) {
+        const float undone = kAdaptationMin * std::pow(state.exposure / kAdaptationMin, 1.f / std::max(damping, 0.01f));
+        state.vanilla_exposure = std::isfinite(undone) ? std::clamp(undone, kAdaptationMin, kMaxVanillaExposure)
+                                                        : kMaxVanillaExposure;
+      }
       device->unmap_texture_region(readback, 0u);
     }
   }
 
-  if (state.exposure > 0.f) {
-    injection->custom_pupil_scale = std::clamp(std::pow(state.exposure / kReferenceExposure, kResponse * setting_strength / 100.f),
+  if (state.vanilla_exposure > 0.f) {
+    injection->custom_pupil_scale = std::clamp(std::pow(state.vanilla_exposure / kReferenceExposure, kResponse * setting_strength / 100.f),
                                                kMinScale, kMaxScale);
   } else {
     injection->custom_pupil_scale = 1.f;

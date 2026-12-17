@@ -52,6 +52,16 @@ jobs:
       - name: Configure CMake (x64)
         run: cmake --preset clang-x64 -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
+      # The Info page shows this version, and the update check compares releases against it
+      # (src/games/ffxiv/update_check.hpp). Test builds stay "dev build".
+      - name: Write release version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^ffxiv-v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Tag ${{ github.ref_name }} is not ffxiv-vX.Y.Z" }
+          Set-Content -Path src/games/ffxiv/release_version.h -Value "#define RENODX_FFXIV_VERSION `"$version`"" -Encoding ascii
+
       - name: Build FFXIV (x64)
         run: cmake --build --preset clang-x64-release --target ffxiv --verbose
 

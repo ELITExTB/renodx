@@ -22,7 +22,8 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 - **Releases:** rename `## Unreleased` to the version, push; the release (tag `ffxiv-vX.Y.Z`,
   target `ffxiv-modernize`) is created on GitHub by hand with that section as notes. Tag pushes
   from automation are blocked. The new tag starts `.github/workflows/release-ffxiv.yml`, which
-  builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
+  writes `release_version.h` from the tag (the version the Info page shows and the update check
+  compares), builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
   notes from the CHANGELOG section plus a link to the README at that tag), no manual build needed. If the branch already has newer
   commits, the tag must point at the release commit: the release form's target list only shows
   the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
@@ -57,6 +58,20 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   (AO, sky occlusion, bloom) still rely on the `RenderPass` revert and show nothing like it so far.
 
 ## Architecture
+
+### Performance page (`performance.hpp`)
+- D3D11 timestamp queries on the immediate context, one disjoint query per frame (present to
+  present), read back `FRAME_LATENCY` (4) frames later with `D3D11_ASYNC_GETDATA_DONOTFLUSH`, never
+  waiting; a frame not ready by then is dropped (no new frame starts on a slot still pending).
+- `performance::Scope` (RAII) around the mod's passes in `addon.cpp` (GPU + CPU time);
+  `performance::TimeDraws` wraps a custom shader's `on_draw` / `on_drawn` to time the game's draw
+  (begin after the existing `on_draw`, so passes it runs keep their own row; end before the
+  existing `on_drawn`). Rows are summed per frame; many small draws (lights) are an estimate.
+- No queries unless the page was drawn within the last second or a recording runs. Recording:
+  `renodx-ffxiv-performance-<date>.csv` next to the add-on, one line per measured frame (seconds,
+  GPU frame ms, one column per row in `ROWS` order).
+- Adding a row: an `Id` before `ID_COUNT` (mod passes before `FIRST_GAME_PASS`), its `ROWS` entry,
+  then a `Scope` or `TimeDraws` where the work happens.
 
 ### Settings and injection
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
@@ -205,6 +220,18 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   g_ToneMapSampler). The tone map itself uses a CPU constant (cCommonTexParam.y, from a readback),
   and the post-process constant buffers are a shared pool remapped per pass, so the mod reads the
   1x1 target back itself (staging ring, 3 frames late, no stall).
+- Auto Exposure (setting label; key ColorGradeEyeAdaptation, field custom_eye_adaptation) (Dec 16, 2026, Spleenczar: at night looking at the sky brightens the image and
+  makes black gray): 0xB5910EBC replaced (EyeAdaptation_0xB5910EBC, from Tom's dump in
+  G:\Code\Shader-Dumps\ffxiv-modernize). Vanilla: previous = key / last exposure (1 if rate
+  >= 1), adapted = previous + (scene - previous) * rate, exposure = clamp(key / adapted, .x, .y),
+  cAdaptLumParam = (min, max, rate, key). Setting < 1: exposure' = min * (exposure / min)^s, and
+  the previous frame's value is undone with the inverse (^(1/s), s >= 0.01) so the adaptation runs
+  as in vanilla. Only lowers exposure (vanilla never goes below min). The game's readback, bloom,
+  VFX get the damped value. The target is R32_FLOAT (format 41), so pupils.hpp undoes the damping
+  on the CPU (min taken as 1.0, kAdaptationMin) and the pupils follow the vanilla exposure. Tom: at 0 the
+  exposure sits at 1.00x day and night (min 1.0 where tested; the old note "Ul'dah 3.0 at noon"
+  would mean a higher min there, unchecked); Black Floor Offset -0.02 then too dark, 0 fine; bloom
+  weaker in absolute terms (it follows the exposure). Risk: dark dungeons get darker at 0.
 - Mapping: scale = clamp((exposure / 2)^strength, 0.6, 1.6) (strength 0..1, default 0.5). Measured
   exposure (Advanced shows it live): bright daylight 1.0 (Limsa day, Garlemald at any time), Gate of
   Nald 1.39 day / 2.69 night, Tuliyollal 1.86 / 3.3, Ultima Thule 2.0, taverns and houses 3.0 (the
@@ -218,9 +245,17 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 ### After a game patch
 0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the
    dump and how often each is bound in the traces (named shaders one per line, the generated light
-   wrappers as a count). `python parse_trace.py <reshade.log> <folder>` writes each traced frame as
-   one line per draw/dispatch (shaders, render targets, SRVs, UAVs, viewport) to grep a pass's
-   inputs and outputs. Both were used for the Dawntrail benchmark port (`../ffxivbenchmark`).
+   wrappers as a count). `python parse_trace.py <reshade.log> <folder>` writes each trace (one
+   frame each) as trace_<name>.txt, one line per draw/dispatch (shaders, render targets, SRVs,
+   UAVs, viewport) to grep a pass's inputs and outputs; it lists the traces (log time, draws,
+   known areas) and asks for a name for each. Both were used for the Dawntrail benchmark port
+   (`../ffxivbenchmark`).
+   `python index_shaders.py <dump folder>` writes shaders_index.csv into the dump: per shader its
+   type, files (cso/asm/hlsl), cbuffers and their variables, textures, samplers, UAVs, outputs,
+   instruction count, and the role / area / mod column from SHADERS.md (known shaders by area;
+   add a row there for every shader the mod starts to hook or read). It also lists the hooked
+   shaders missing from that dump. For a new chat: Tom runs it after each dump, Claude reads the
+   one CSV instead of thousands of files.
 1. DevKit: dump all shaders. Disassemble every `.cso` to `.asm` (fxc `/dumpbin`), then decompile the
    ones that work with 3Dmigoto (`cmd_Decompiler.exe -D *.cso`). The full `.asm` set is the
    reference: check every hand ported game shader against it instruction by instruction (3Dmigoto
@@ -505,7 +540,7 @@ Open, not changed:
   Effects, Lighting; Characters sits on Effects until it has more than the pupils; mapped from the setting's section in `menu::Configure`), a search
   over label, section, tooltip and key, flat section headings, and an info page (`DrawInfo` in
   addon.cpp: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
-  values the shaders actually use, versions of the addon, ReShade, Dalamud and DLSS, "Copy all" for
+  values the shaders actually use, versions of the addon (release version or "dev build"), ReShade, Dalamud and DLSS, "Copy all" for
   bug reports). Layout after Rat's Endfield mod (github.com/ItsTheSewerRat/renodx, endfield-unified,
   MIT). The controls stay RenoDX's own: the menu only wraps each setting's `is_visible` and swaps
   the overlay callback (`menu::Use` after `settings::Use`), drawing `settings::OnRegisterOverlay`
@@ -520,6 +555,22 @@ Open, not changed:
   key | 0x100 Ctrl | 0x200 Shift | 0x400 Alt, stored as PresetHotkey0..3 in the renodx section;
   `SwitchPreset` takes RenoDX's own path (Off callback or LoadSettings, then OnPresetChanged).
   Quiet while the menu's text fields have the keyboard (`menu::text_input_tick`, 200 ms).
+- **Update check and release version (Dec 17, 2026, `update_check.hpp`)**: opt-in, Tom's design.
+  Until answered, the Info button carries a yellow dot with "!" (`menu::info_badge`) and the top of the
+  Info page asks "Check for updates?" with Yes/No; the answer is stored as `UpdateCheckAsked` /
+  `UpdateCheck` in the `renodx` config section (global, not per preset, untouched by Reset All),
+  then the question becomes a checkbox. With Yes, `Start` (from OnPresentAlways, a no-op after
+  the first call) runs one background thread per game start: WinHTTP GET of
+  api.github.com/repos/ELITExTB/renodx/releases?per_page=100 (all releases, not releases/latest:
+  the fork also has Evercold releases), the newest `ffxiv-vX.Y.Z` tag_name that is not a
+  pre-release wins (test releases as pre-release never reach players). A newer version
+  than our own puts a green dot on the Info button and "vX.Y.Z available" plus a button to the
+  release page; failures show only a grey "Couldn't reach GitHub" with a Retry button on the Info page. The thread
+  holds a module reference (GetModuleHandleEx + FreeLibraryAndExitThread; its work sits in its own
+  scope because that call skips destructors). Own version: the release workflow writes
+  `release_version.h` (`#define RENODX_FFXIV_VERSION "X.Y.Z"`, git-ignored) before the build;
+  without it (local builds) the Info page shows "dev build <file version>" and never the green dot.
+  To try the green dot locally, create that file with an older version and build.
 - **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
   together with regenerating the light shaders)**: only do both together. No texture changes: the
   bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view
@@ -842,6 +893,27 @@ Open, not changed:
     the gi_prepass geometry) so two surfaces at the same depth (wall / floor in a corner) don't
     share history; the 3x3 clamp already limits it (Balthasar).
 - Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
+- **Maintenance round (after the open fixes, when there is time; Tom, Dec 13)**: split addon.cpp
+  (settings, shader table, hooks, presets) into modules, and make every module save and restore
+  its compute state the same way (ComputeBackup everywhere instead of ao_full's SaveUavs and the
+  like). No visible change; easier to keep working on. From Melchior's rating after 1.12.0
+  (maintainability 7.5 / 10).
+  Split done (Dec 13, 4 commits, each built and tested by Tom): addon.cpp 2665 -> 621 lines, keeps
+  the composition (shader table, hooks across modules, device / swap chain / present, DllMain).
+  New modules: scene_finish.hpp (sharpening, film grain, ReShade Before UI), d3d11_state_backup.hpp,
+  shader_injection.hpp (the shader data instance), user_settings.hpp (setting list, values, AO
+  per mode values, ApplyDerivedSettings, preset Off), presets.hpp (preset switching, Remember Last
+  Preset, hotkeys), info_page.hpp, debug_views.hpp (AO / GI debug views), light_prepass.hpp
+  (G-buffer capture, point light hooks); motion_blur.hpp took the motion blur inputs. Modules get
+  the shader data through Use() and register their own destroy / present handlers.
+  ComputeBackup everywhere (Dec 13): ao_full's SaveUavs / RestoreUavs (UAVs only, through
+  ReShade) are gone; ao_full (main, temporal), sky occlusion, bloom and motion blur use
+  ComputeBackup, which now also puts back the game's CS shader, constant buffers (incl. b13, where
+  the mod pushes its shader data) and SRVs t0-t7. The composite's constants at CS b0/b1 are a
+  separate call (BindCompositeConstants) for GI and SSR only; the passes behind game compute
+  passes need the game's constants, which stay bound.
+  Tested by Tom (Dec 13: all AO modes / resolutions, sky occlusion, bloom, motion blur, GI, SSR):
+  no issues, clean ReShade log. Maintenance round done.
 
 ## Hue Shift and PsychoV (Dec 2026)
 
@@ -866,4 +938,373 @@ the tone mapper, renodx::color::correct::Hue(mapped, reference, CUSTOM_HUE_SHIFT
 every tone mapper; the clip based pre tone map shift and the PsychoV restore are gone. Measured on
 the HDR input: stripes 273 deg -> U2 287 (clip 295), pillar core 294 -> 312 (clip 327), hair
 55 -> 68 (clip 108), face 51 -> 64 (clip 106).
+
+
+Hue Shift v4 brightness (Dec 15, 2026, after 1.13.0): Tom measured Solution Nine's right neon
+tube at peak 10000 (JXL HDR screenshots, 200 brightest pixels): None Y 906 nits (blue channel
+8973), PsychoV Hue Shift 0 Y 1649, Hue Shift 100 Y 7062, plain white. Cause: the rule "strongest
+channel stays the tone mapper's" (from the RenoDRT 240 nit case) turns a purple light white at its
+blue channel's level. Now: OKLab lightness of the tone mapper times (1 + k s_mapped) / (1 + k
+s_shifted), s = chroma / lightness (a Helmholtz-Kohlrausch stand in, k = Hue Shift Brightness,
+default 1), capped at the tone mapper's strongest channel and the peak. Tom also wanted pink
+instead of white cores: the clip reference is taken from the light scaled to at most Hue Shift
+White (default 16) times over the clip, so only its strongest channels clip (purple -> pink).
+Both are test sliders; numpy estimate on the tube (PsychoV HS0 as mapped): white 16 -> about
+(2700, 990, 4070) nits BT.2020, Y 1620; white 100 / k 1 -> Y about 3100. To check at peak 1000 /
+1500 and with RenoDRT (the 240 nit case).
+Tom tested (Dec 15): looks good. Both sliders stay in Advanced; Hue Shift White default 80 (close
+to vanilla, users can lower it for pinker cores), Hue Shift Brightness 100.
+Hue Shift Mode (Dec 15, Tom's idea: the post tone map shift makes the tone mappers look alike in
+highlights): 1 = Before Tone Map, hue only. OKLab ab of the input blended towards the clip's ab at
+the input's lightness (a white clip pulls no hue), then rescaled to the input's chroma; lightness
+unchanged; no post shift then. Earlier pre tone map attempts (1.8/1.9 clip shift incl. saturation:
+PsychoV paled it again to near white; v3 Uncharted 2 hue: too blue) differed: saturation was moved
+too, or the reference had no hue at white cores (Hue Shift White now gives one). A/B test pending.
+Result (Dec 16, Tom's screenshots, tube top 300 px): PsychoV Before 729 nits rose-white with a
+yellow streak at the tube edge (the near-white clip's slight yellow flips the blended hue);
+RenoDRT 569 / Prism 586 flat saturated magenta (hue only keeps full chroma, and neither tone
+mapper pales to white by itself). Fixing needs saturation again = the 1.8/1.9 double paling.
+Removed; After Tone Map stays (Hue Shift White covers the pinker look).
+
+## Prism tone mapper (Dec 2026)
+
+- Jon (author of several RenoDX mods, Dragon's Dogma 2 among them) shared `prism.hlsl` on the
+  RenoDX Discord for FFXIV and offered to tune new primaries from screenshots of problems.
+- Kept byte for byte in `include/prism.hlsl`, so a new version from Jon just replaces the file.
+- License: MIT, confirmed by Jon in the mod's Discord (Dec 13, 2026); he will add the header to the
+  file himself. Credits (README, menu) say "Prism tone mapper by Jon (MIT)". He also posted a second
+  primary set tuned for a BT.709 tone mapped game (inset / inset to XYZ / outset matrices, can be
+  passed to CreateResolved without touching his file) and his tool
+  https://oopydoopy.github.io/Prism-Primary-Tool/ ; Tom tests the default primaries first.
+  Its includes use `../../../shaders/...`, which resolves from `src/games/ffxiv/include/` (not from
+  the mod folder itself, despite the comment in the file).
+- FFXIV primaries (Dec 13): Prism's default primaries (BT.2020 inset, made for games that tone map
+  in BT.709) kept Solution Nine's neon purple. Tom tuned in Jon's tool on a scene EXR: neutral
+  primaries in BT.2020 (inset = BT.709 -> BT.2020, outset its inverse, inset to XYZ = BT.2020 ->
+  XYZ). `PRISM_FFXIV_*` in common.hlsli, passed to CreateResolved (Jon's file untouched). Note: the
+  tool's "Download RenoDX HLSL" does not include edited primaries, only "Copy HLSL" shows them.
+- Tone Mapper option 4 (`TONE_MAP_TYPE_PRISM`), `ApplyPrism` in common.hlsli: default primaries
+  (Prism Default, BT.2020 D65), anchor 0.18 -> 0.18, peak = PeakRatio(), Reinhard C-infinity
+  shoulder. Exposure multiplies the input; Highlights, Shadows, Contrast, Saturation, Highlight
+  Saturation, Blowout, Flare (-> deep_shadow) and RenoDRT's White Clip slider map onto the config
+  (all 1 = neutral, like Prism's own defaults). Gamut compression Display P3 in HDR, BT.709 when
+  Windows HDR is off. Hue Shift runs after it like for the other tone mappers.
+- Untested in game so far; compile-checked with slangc only.
+
+## Scene EXR capture (Dec 2026)
+- `scene_capture.hpp`, button "Save Scene EXR" (Display Output, Advanced). Sets
+  `custom_scene_capture`; Tonemap_0x85E777EF then writes `DecodeGame(encoded)` (the tone mappers'
+  input: after the game's exposure, tint LUT and motion blur, before RENODX exposure, Hue Shift and
+  the LUT bridge) instead of its output for one draw. OnToneMapDrawn copies the bound RTV
+  (RGBA16F, cropped to the viewport for DLSS/FSR render sizes) to a staging texture, maps it and
+  writes an uncompressed half float B/G/R OpenEXR with BT.709/D65 chromaticities (own writer, no
+  library) to the game folder: FINAL_FANTASY_XIV_<date>_scene.exr. The next frame shows the raw
+  image once. Purpose: tuning Prism primaries in Jon's web tool on real FFXIV scenes.
+
+## SSR reprojection check (Dec 13, 2026)
+- Tom: in motion (TAA off too) reflections lit up: the tree's reflection showed the bright wall
+  behind it. ssr_trace takes a hit's color from last frame's scene color at the hit reprojected
+  with m_ViewToViewPrevMatrix / m_ProjectionMatrixPrev, without checking what was there.
+- ssr.hpp copies this frame's view positions (mip 0, same format, CopyPreviousPositions behind the
+  trace) as previous_positions; valid next frame only if copied (OnPresent). ssr_trace (t6) compares
+  last frame's view position at the reprojected pixel with the hit in last frame's view space
+  (GiReprojectionError, ssr_common.hlsli: distance difference / (0.05 + 0.02 d)); > 1 = no hit.
+- Debug View is now Off / Reflection / Reprojection (2): the check for every surface pixel
+  itself (green same surface, red another, yellow off screen, blue no last frame); the 5 tap
+  stretch is skipped in that mode. Purpose: see whether whole areas turn red while the camera
+  moves (previous matrices out of step with the scene copy) or only object edges (disocclusion).
+- Not yet: the GI reads last frame's color the same way (gi_prepass), noise hides it there.
+
+## SSR stage 2 (Dec 13, 2026): concept by Melchior, reviewed by Claude
+- Concept (Melchior): half res GGX VNDF rays (2x2 pixel rotating per frame) -> full res spatial
+  resolve (3x3 half res, BRDF / pdf, bilateral plane / normal / roughness, compressed average) ->
+  temporal (ping-pong history, surface + virtual image reprojection, previous_positions check,
+  variance clamp in compressed space, sample count) -> remove pyramid, blur level, stretch.
+- Review changes: his SsrHalfOffset bit formula gave (0,0) (1,1) (1,1) (0,1), (1,0) never: a lookup
+  table (SSR_HALF_OFFSETS). traced_surface keeps normal + roughness, the resolve loads the
+  neighbor's exact view position at its traced pixel instead of a reconstructed depth. Near mirrors
+  (< 0.08) use the same 3x3 with a distance weight exp2(-d^2) to the traced pixel instead of a
+  separate 2x2 window. The Reprojection debug view moved into the resolve (full res). Virtual image
+  point for the temporal: position * (1 + hit distance / |position|) (his correction of the
+  handover's "position + dir * distance", which is the hit itself) - confirmed.
+- Step 1 done (untested): ssr_trace half res (SsrLoadSurface, SsrSampleVndf, outputs color / ray /
+  surface), ssr_resolve.cs_5_0.hlsl (t0 view positions, t1-t3 traced, t4 previous positions, t5-t7
+  G-buffers 0/1/4; u0 resolved), ssr_sample.hlsli one Load at t21; pyramid, blur level,
+  ssr_downsample and the 5 tap stretch removed already (composite.hpp still binds t22 null and the
+  s10 sampler: step 3). Debug View: Off / Reflection / Reprojection / Raw Trace.
+- Step 1 tested: no flicker, stair lines gone, but colored dots on rough floors that Raw Trace did
+  not show (Tom's check): the resolve's weight D / pdf (cap 8) is 4 N.V / G1 for an unchanged
+  direction, well below 1 at grazing angles, while a tail sample whose parallax corrected direction
+  lands near this pixel's lobe center hit the cap: one hit outweighed its 8 neighbors many times.
+  Now the pdf ratio pdf_here(l) / pdf_neighbor(l) (SsrVndfPdf; 1 for an unchanged direction), cap
+  SSR_MAX_PDF_RATIO 2.
+- Step 2 done (untested): the resolve also writes resolved_surface (u1: oct normal, roughness, -1
+  none, mean hit distance). ssr_temporal.cs_5_0.hlsl (t0 view positions, t1 resolved, t2
+  resolved_surface, t3/t4 history color / count, t5 previous positions; u0/u1 the other pair):
+  surface reprojection (GiReprojectionError per tap) and virtual image (plane check per tap),
+  blended by roughness (virtual weight 1 - 2r), bilinear by hand with per tap rejection instead of
+  a sampler (no CS sampler, ComputeBackup unchanged), clamp to mean +- 1.25..2.5 sigma of 3x3 taps
+  2 px apart in compressed space, count up to 4 (mirror) .. 16 (roughness 0.3+). The history is
+  bound only with previous_valid (same passes write both). Debug 4 Resolved, 5 History (instead of
+  "Temporal Weight": red none, green surface, blue virtual; writes count 0, so leaving it starts the
+  history over).
+- Step 2 tested: better, but grain stayed even standing still (Raw Trace / Resolved / History
+  screenshots Dec 13 12:38). Cause: the clamp's taps 2 px apart see the same rays (the resolve
+  spreads each over ~6x6 px), so mean +- k sigma sat on this frame's noise and the history followed
+  it. Now taps 4 px apart, window 3..5 sigma while the reprojection moved < 1.5 px (1.25..2.5 in
+  motion), rough surfaces up to 24 frames.
+- Tested again (Dec 13 12:49, Raw / Resolved / History / Reflection): better, rough surfaces no
+  longer look like mirrors, but still restless; stage 1 (blurred pyramid) was calmer. The
+  Reflection view showed 4-6 px blocks on the half res grid: glossy neighbors had no distance
+  weight, so a 2x2 block read the same rays with the same weights every frame and the grid stayed
+  visible even averaged. Now glossy weights also exp2(-d^2 / 8) to the traced pixel, and a final
+  ssr_blur.cs_5_0.hlsl (t0 view positions, t1 temporal output, t2 resolved_surface; u0 blurred,
+  read by the composite): 5x5 bilateral, tap spacing 1 px at roughness 0.05 to 3 px at 0.4, mirrors
+  untouched, the history stays unblurred (SSSR's order: resolve, temporal, blur).
+- Still restless (Dec 13 13:00), colored pixels flying in Resolved. Melchior's review (checked by
+  Claude, all taken except where noted):
+  1. SsrCompress / SsrExpand by the brightest channel (SsrPeak) instead of the luma: blue 64 stayed
+     11.4 compressed, saturated neon passed resolve, clamp and blur nearly undamped. Correct.
+  2. Trace noise on the half res texel (id.xy; traced_pixel's step 2 folded R2 into 2 columns) and
+     IGN's frame shift on the position (as gi_main). Correct.
+  3. Blur: two 3x3 passes (ssr_blur.hlsli, ssr_blur_a / _b), compressed, second spaced 1..3 by
+     roughness: gapless (the single 5x5 at spacing 3 read a grid and copied bright pixels into dots),
+     18 taps instead of 25. Pass A writes into resolved (free after the temporal). Mirrors and
+     pixels without reflection pass through linear and are skipped as taps. Correct.
+  4. Rough hits read the scene color over 4 diagonal neighbors (1 px from roughness 0.15, 2 px from
+     0.28) in the sqrt encoding, cap 64 -> 16 by roughness. Changed: the hit pixel itself counts
+     too (weight 0.2 each); his 4 diagonals alone could miss a 1 to 2 px neon tube the ray hit.
+  5. Temporal neighborhood skips taps without reflection (their 0 pulled mean down, sigma up). Taken
+     now; his static clamp of the current value (now within previous +- 0.35) only if still needed.
+- Tested Dec 13 13:20: no flying pixels, much calmer. Some noise left on rougher surfaces, so:
+  scene_color gets 5 mips (CheckFormatSupport MIP_AUTOGEN, GENERATE_MIPS + render target bind,
+  CopySubresourceRegion into mip 0, GenerateMips while SSR is on; single level otherwise). Rough
+  hits read the mip of their cone share (half angle ~2 alpha, diameter 4 alpha * distance in
+  pixels at the hit depth, 1/16 of it: about 9 x 24 rays gather per pixel), trilinear with a
+  hand made bilinear (SsrRadiance); replaces the 4 diagonal taps. Mirror rays (pdf -1) read mip 0
+  as before. Temporal: with motion < 0.5 px and count >= 7 (rough only, mirrors stop at 4) the
+  current frame is limited to the history +- 0.35 compressed (Melchior's prio 5).
+- Tested Dec 13 13:33: clearly better, accepted by Tom. Stage 2 done.
+- Step 3 done: composite.hpp binds only t21 (ssr::CompositeView, one view; t22 and the s10
+  sampler of the old pyramid are gone), SSR_MIPS removed, README SSR section updated.
+- GI reprojection check (Dec 13): last frame's view positions moved out of ssr.hpp into
+  previous_positions.hpp (copied in addon.cpp's OnBackgroundCompositeDraw behind the SSR and GI
+  passes, once per frame, while either is on; valid if copied last frame). The check is
+  GiReprojectionError in gi_common.hlsli now (was SsrReprojectionError; older notes above use the
+  new name). gi_prepass binds them at t3 and takes no light where last frame saw another surface.
+  SSR keeps its own history validity (history_written / history_valid), since the positions can
+  now be valid while SSR was off (GI on).
+- Melchior's second review (Dec 13, checked by Claude):
+  1. Stale mips: with GI on and SSR off the copy skips GenerateMips; switching SSR on, the first
+     trace read mips of another place or uninitialized memory (NaN could stick in the history).
+     scene_color::EnsureMips (mips_valid, reset at each copy) runs at the copy while SSR is on and
+     in ssr's OnBackgroundCompositeDraw before the trace. Mips only from 16 px (5 levels) and with
+     RENDER_TARGET support too. Taken.
+  2. SSR_CONE_SHARE 1/32 instead of 1/16 (sharper, less sqrt mip darkening on roughness 0.08-0.2):
+     not taken for now. The lod only prefilters a fraction of the lobe's own blur (at roughness 0.1
+     the reflection is ~70 px blurry, mip 2 = 4 px), and 216 rays x (1/16)^2 just about cover the
+     cone, 1/32 leaves gaps (more noise). Worth an A/B if neon on medium glossy floors looks dull.
+  3. SsrRadiance scales by the mip's actual size (1080p: mip 4 is 67 high, not 67.5). Taken.
+  4. GenerateMips state, typeless + GENERATE_MIPS, CopySubresourceRegion into mip 0, copy order,
+     history validity, Prio 5b side effects, GI "no light" on rejection: all confirmed fine.
+  5. Three outdated comments (resolve luma, ssr_sample source, trace previous positions). Fixed.
+
+## Release 1.12.0 (Dec 13, 2026)
+- SSR stage 2, water reflections, Prism, Save Scene EXR, GI reprojection check, Hue Shift fixes.
+- Prism is experimental and only offered in Advanced mode: the Tone Mapper setting's is_visible
+  resizes its labels to 4 (no Prism) in Simple mode unless Prism is selected (so the label for the
+  selected value exists and it can be switched away). Needs Hue Shift 100 until Jon's primaries for
+  FFXIV are in.
+- Known issue in the notes: Tjoma's motion blur at the right side / thin line bottom left (goes away
+  with Motion Blur off); not reproduced by Tom yet. Suspect: viewport / DLSS render region clamp
+  in the motion blur sampling.
+
+## Prism primaries test (Dec 13, 2026)
+- Setting Prism Primaries (Prism only): BT.2020 (neutral, default), High Integration (Jon's
+  suggestion; his file is identical to prism.hlsl's PRISM_HIGH_INTEGRATION_*), Prism Default.
+  Tom: none is right; BT.2020 comes closest but is still a bit too purple. Waiting for Jon.
+- Dec 14: fourth option Custom (stays even once FFXIV primaries are found, so users can tune their
+  own). Menu: button that opens https://oopydoopy.github.io/Prism-Primary-Tool/ and a multiline
+  field for the text of its Copy HLSL button. user_settings::ReadPrismCustomText takes the 9
+  numbers in the braces after `PRISM_INSET =`, `PRISM_INSET_TO_XYZ =`, `PRISM_OUTSET =` (grading
+  comment lines ignored, the mod's sliders do that); on error the last valid matrices stay. Global:
+  saved as three ini keys PrismCustomInset/InsetToXyz/Outset with 9 numbers separated by spaces
+  (the ini can't keep line breaks, commas split values), LoadPrismCustom at start rebuilds the
+  field text from them. Shader data: 27 floats (PRISM_CUSTOM_MATRIX_FIELDS, contiguous, copied by
+  memcpy) + custom_prism_custom_valid; without a valid paste Custom runs the BT.2020 matrices.
+
+Prism Custom moved to prism_custom.hpp (Dec 16, 2026) with two slots (Prism Primaries 3 = Custom 1,
+4 = Custom 2, for A/B). Custom 1 keeps the ini keys PrismCustomInset/InsetToXyz/Outset, Custom 2
+uses PrismCustom2*. Each slot keeps its own text, values and status; Apply() (every frame from
+ApplyDerivedSettings) copies the active slot into the one set of 27 shader floats and sets
+custom_prism_custom_valid; the shader takes it for primaries >= 3.
+
+Motion blur split v2 (Dec 16, 2026, Red on Discord: Object only smears the own character): the
+blur vector was camera * Camera + (velocity - camera) * Object. A followed character has screen
+velocity ~0, so its object part was -camera: smeared by the camera's motion. Now each pixel keeps
+its own velocity and only the strength is chosen: Camera where velocity == camera reprojection
+(static world), Object where they differ (faded over 0.25..1 px per frame of difference). The
+followed character stays sharp, limbs / weapons / NPCs blur by their real screen motion.
+
+## Melchior's review 6 (Dec 17, 2026, 3754adca..994c762b; checked by Claude)
+
+All points checked against the code; fixed:
+1. Update check read loop: a failing `WinHttpQueryDataAvailable` left a partial body that could
+   end as kDone; now it counts as failed. Chunks are clamped to the 8 MB cap.
+2. Pre-releases were counted (GitHub lists them unauthenticated): skipped now via the release's
+   own `"prerelease"` key (it follows `tag_name`, before the release text). per_page 50 -> 100.
+3. `ParseVersion` took "-0" (from_chars on int); every part must start with a digit now.
+4. `asked` / `enabled` atomic (no reliance on present and overlay sharing a thread); `Start` does
+   a plain load before the CAS; Retry button after a failed check.
+5. Info button: room for the circle is reserved in the button width, so it can't cover the label
+   in narrow windows.
+6. Motion blur: the 0.25..1 px camera/object split is measured per 1/60 s (frame time scaled), so
+   slow NPCs at 240 fps still count as objects; without the camera texture the blur takes the
+   stronger slider instead of 100 %.
+7. index_shaders.py: StructuredBuffer / tbuffer blocks no longer count as cbuffer (struct, array,
+   variables); multi-dim arrays and `} name;` struct members are read. Found while checking: the
+   variable regex also needed `\s*` before `// Offset:` (long declarations have no space there).
+8. parse_trace.py: UTF-8 output, Ctrl+Z at the prompt takes the number, "-" alone is no name,
+   NFC normalization.
+Not changed: add-on reload while the request is in flight (the module reference delays the unload;
+the window is under a second normally, and ReShade has no in-game add-on reload), Git Bash
+isatty (Tom uses PowerShell).
+
+## Melchior's review 5 (Dec 16, 2026, 1884dc06..bc57b4ca; checked by Claude)
+Fixed (all checked against the code):
+1. Auto Exposure: the history was undone with the *current* setting; a switch 100 -> 0 % in a dark
+   scene took vanilla's 3.0 as damped, 3^100 = inf, exposure spiked to max. Now
+   custom_eye_adaptation_previous (set behind each adaptation draw, addon.cpp
+   OnEyeAdaptationDrawn; 1 at start) undoes it, and the result is clamped to [min, max] (also
+   covers a changed min). float32 sim (rate 0.03, exposure 3, 100 -> 0 -> 50 -> 100 %): no spike,
+   no drift, 0 -> 100 snaps back (was a slow ramp). Melchior's steady state sim: drift < 0.03 %.
+2. Pupils: each ring copy keeps the setting it was made with; the undone value is bounded
+   [1, 10] and finite (min 1.0 assumed; a zone with a higher min gives wide pupils at low Auto
+   Exposure, not inf). Ring reset when the feature is off; a copy is read once only.
+3. PrismPrimaries had no on_change_value: one frame with the previous slot's matrices.
+4. Hue Shift: brightness factor only for OKLab L > 1e-5 (L <= 0 flipped sign or divided by 0);
+   cap = the tone mapper's strongest channel without PeakRatio (wide gamut BT.709 channels may
+   lie above the peak: discontinuity at clip_amount > 0); strongest > 0 guard.
+5. Prism Custom: IsInvertible (finite determinant) in ReadText and Load; text terminated after
+   Load; ActiveSlot by lround and bounds; braces per CXX_STYLE; shared.h comments.
+Not taken: a direct <deps/imgui/imgui.h> include in user_settings / prism_custom. settings.hpp
+defines ImTextureID before including imgui.h, a direct include first would break that. Removed
+unused includes from user_settings.hpp (array, cmath, string, reshade, gi, ssr).
+
+## Melchior's review 4 (Dec 14, 2026, before 1.13.0, 2b20799f..842beaae; checked by Claude)
+Glare, bloom per type and the cbuffer packing came out clean. Fixed (all checked against the code):
+1. Custom Prism parser took nan/inf/1e999 as valid (strtof): now std::from_chars + isfinite, and
+   bounded by an end pointer (no reliance on the terminator), locale independent; the ini numbers
+   are written with std::to_chars.
+2. ParsePrismMatrix could take a "<name> =" from a comment or OLD_<name> and jump to the next
+   matrix's brace, or give up at a first bad place: now left word boundary, no "//" before it on
+   its line, only spaces between '=' and '{', and a bad place is skipped (continue).
+3. get_config_value gets size - 1 (terminator stays). Empty field / errors say whether the last
+   valid primaries stay. Each pasted matrix must be invertible (|det| >= 1e-6). static_assert that
+   the 27 floats are contiguous (memcpy).
+4. bloom::OnBrightPassDrawn checks state.device; streak textures are freed when Glare is left;
+   direct includes in bloom.hpp; two stale "linear light" comments.
+Not changed: custom_pass_* reset only at the end (glare_combine doesn't read them); trailing
+characters after the 9 ini numbers (only hand edits).
+
+## Melchior's review 3 (Dec 13, 2026, after the addon.cpp split; checked by Claude)
+1. Real bug, fixed: the tone mapper's is_visible shrank its labels to 4 in Simple mode, also in
+   the menu's header pass, and they stayed shrunk; Setting::ReadFromConfig limits values to
+   labels.size() - 1, so loading a preset with Prism (hotkey, preset buttons, Remember Last Preset
+   after a switch) gave RenoDRT, saved on the next change. Now menu::before_page_draw /
+   after_page_draw (user_settings::HidePrismInSimpleMode / RestorePrismLabel) shrink them only
+   around the page's settings draw (use_presets is false there, nothing loads).
+2. Fixed: a failed SetupReShadePasses destroyed all passes (sharpening / grain gone, scratch
+   recreated every frame); now DestroyReShadePasses only, effects off for that frame.
+3. Fixed: scene_finish's passes remember their device; DestroyPasses ignores other devices.
+4. Fixed: Reset All calls ApplyDerivedSettings (ResetSettings skips the change callbacks).
+5. Fixed: direct includes (Windows.h, cstdint, embed/shaders.h) in the new headers.
+6. Taken: menu::Configure checks the header pass before the setting's own is_visible.
+7. Not taken: LoadSetting is deprecated but works; left as is.
+
+## Bloom Convolution (Dec 17, 2026): Melchior's way A v2, reviewed by Claude
+- FxBloomMode 3 "Convolution" (bloom.hpp, bloom_fft*.hlsl): Glare's pyramid (upsample_glare
+  weights) plus stars convolved by FFT, added in the last upsample (bloom_upsample_convolution)
+  with energy 18 * Glare, the same as Glare's streaks (3 axes * 1 / (1 - a) * (1 - a) * 6).
+- Grid 1024 x 512 (shared.h), the bright pass resampled into the 768 x 384 middle (4 taps,
+  StarSource weighting shared with bloom_streak). Forward DIF (rows / 1024, columns / 512), inverse
+  DIT, no bit reversal: verified against numpy (1D and 2D, error ~1e-13). R, G in RGBA32F, B in
+  RG32F, ping-pong; kernel spectrum RGBA32F (real, divided per channel by its frequency 0 value in
+  the column pass: each channel's kernel sums to 1, neutral white); stars RGBA16F. 36 MB, only in
+  this mode. Kernel rebuilt when the bright pass size or Glare Length changes (3 passes).
+- Kernel (bloom_fft_kernel), in bright pass texels (CUSTOM_PASS_0/1 = texels per grid texel, so
+  round at any aspect and like Glare at any resolution): Glare's 3 axes (15/75/135 deg), its decay
+  (-1 / log GlareAttenuation), antialiased gaussian lines ~0.6 grid texels wide, + 0.02 per texel;
+  corona ring r 14, w 4.5, 10 % of the energy; channel scale 0.92 / 1 / 1.09 (red further).
+  Each part divided by its analytic integral (checked numerically: 0.90 / 0.10 within 1 %, down to
+  0.86 at 200 % in 1080p where the window cuts; the frequency-0 division evens that out).
+- Changes to Melchior's v2 (checked numerically before building):
+  1. His corona (weight 0.03) took 51-75 % of the kernel's energy and the rays 18-44 %, moving
+     2.4x with Glare Length: per part normalization with fixed shares instead.
+  2. His total normalization gave the stars about 1/18 of Glare's energy at the same slider.
+  3. Wrap-around reach is the whole zero border (256 across, 128 up/down), not one side's
+     padding: window 200-248 / 96-124 grid texels instead of 88-124 / 44-62.
+  4. Rays as gaussian lines along Glare's axes instead of pow(|cos 3 theta|, 48) wedges point
+     sampled per texel (dotted near the source), and Glare's decay instead of 12 / 26 / 52 with
+     1 / (r + 1.5). No core term (the pyramid has one), no atan2.
+  5. ao_full::Dispatch already takes a group size (1 for one group per row / column): no extra
+     helper. No separate normalize pass (the column pass divides by the frequency 0 value).
+  6. The last pass reuses bloom_upsample.hlsli (tent + stars, alpha from the tent like Glare);
+     its sample is clamped to the window's texel centers (the border may hold wrapped light).
+- Tested in game (Dec 17): Gridania at night and Solution Nine, Auto Exposure 100 and 0. Mean
+  brightness around a Gridania lantern identical to Glare (15.2 / 15.2 nits): the energy holds.
+  Convolution reads softer; the corona hardly shows on large lights (kCoronaShare, kRayWidening
+  are the knobs if wanted).
+- Melchior's review 7 (checked by Claude), fixed:
+  1. The kernel was divided by N too: its frequency 0 value scales with 1 / (bright pass texels
+     per grid texel)^2 and fell under the 1e-6 guard above 4K (5120 x 2160: 8.1e-7). Only the
+     image is divided by N now (the kernel's value is 0.14-2.3).
+  2. Vanilla / preset Off returned before freeing anything: the 36 MB stayed. DestroyTextures there.
+  3. The spatial kernel went through the RGBA16F stars texture, mostly as FP16 subnormals: it now
+     uses spectrum_rg[1] (RGBA32F, free during the build).
+  4. t20 / t21 cleared after the kernel build (debug layer warning for the UAV bind next).
+  5. parse_trace.py: Ctrl+Z with the number's name taken looped forever; now the first free
+     "<number>_<n>". update_check: "prerelease" only within the release and only as a key.
+
+## Bloom Glare (Dec 13, 2026): Melchior's way B, reviewed by Claude
+- FxBloomMode 2 "Glare" (bloom.hpp, bloom_*.hlsl): same pyramid, but level 0 decodes the bright
+  pass to linear (bloom_downsample_linear: Gather per channel and square per texel, the taps sit
+  on texel corners; cap 256), upsample with explicit level weights (bloom_upsample_glare,
+  CUSTOM_PASS_0 = level; narrow {.42,.25,.14,.09,.06,.04} / wide {.22,.20,.18,.16,.13,.11} by
+  radius, as scatter = coarser / (this + coarser)), streaks on down mip 0 (430x180 at 3440x1440;
+  the concept said mip 1, which is 215x90): bloom_streak, 3 axes 15/75/135 deg x 3 stages (tap
+  distance 1/4/16, attenuation^distance, both directions per dispatch, threshold 1.5 linear in the
+  first stage, the last stage adds (+ + -) / 2 to the sum of the axes), bloom_glare_combine: tent
+  of up 0 + streaks * (1 - attenuation) / 3 * 1.5 * Bloom Glare, sqrt for the merge.
+- Per pass parameters: shader data custom_pass_0..3, set before each dispatch (Dispatch pushes the
+  whole shader data), reset to 0 after the bloom passes. No extra constant buffer.
+- Known by design: linear light makes thin bright lights much brighter than Pyramid (sqrt of a
+  linear blur, ~sqrt(N) for a light spread over N texels). Strength to be tuned in game.
+- Way A (FFT convolution) later as a fourth mode; its kernel reach is limited by the padding
+  (~120 of 768 texels), so the wide veil should come from this linear pyramid.
+- First test (Tom, Dec 13 21:20, Solution Nine and Gridania): far too bright, the glow washed over
+  the whole screen (neon walls), Bloom Glare showed no rays (only a faint round halo; streaks on
+  430x180 were wide and weak, scale (1 - a) / 3 * 1.5). Changed: the glow stays in the sqrt
+  encoding (no linear decode of the pyramid, downsample_linear removed), level weights narrowed
+  (three coarsest 12 / 20 / 28 % at radius 0 / 100 / 200 instead of 19-40 %), streaks at the
+  bright pass resolution (860x360) from the bright pass decoded in stage 0, attenuation 0.93-0.965,
+  combine sqrt(glow^2 + streaks * (1 - a) * 4 * Bloom Glare).
+- Second test (21:35): Glare 0 vs 100 identical (mean difference 0.006), Glare = Pyramid at the
+  defaults, radius weak. The bright pass values are small (sqrt(scene) * scene.a * masks): the
+  hard streak threshold 1.5 (linear) removed everything. Now a soft one: light^2 / (light + 0.5).
+  Weights: coarsest three 7 / 21 / 35 % (radius 0 / 100 / 200), about Pyramid's 6 / 17 / 34 %.
+- Third test (21:44): rays now, but far too strong, visible even at Bloom Glare 1 % in Gridania
+  (big stars at the lamps); Solution Nine's bright pass is much darker. Linear streaks scaled with
+  the square of the bright pass. Now streaks in the sqrt encoding: source c * light / (light + 0.5)
+  (light = c^2), added to the glow in sqrt space, scale (1 - a) * 6 * Bloom Glare.
+- Fourth test (Dec 14 08:03, Gridania inn, forest, Solution Nine): "much better", rays a bit too
+  long. Attenuation 0.93-0.965 -> 0.90-0.945 (1 / e after 10-18 instead of 14-28 texels; the
+  (1 - a) scale keeps their energy, shorter rays get a bit brighter near the source).
+- Dec 14 08:17: "much better". Glare Length slider (custom_bloom_glare_length from the last
+  padding float; attenuation 0.86 / 0.9225 / 0.96 at 0 / 100 / 200 %, 100 % = the tested value
+  at radius 100), Radius no longer sets the ray length. Bloom settings per type like the AO modes
+  (user_settings.hpp BloomModeValues, BloomModeSetting): Vanilla keeps the old keys, Pyramid's end
+  in "Pyramid", Glare's in "Glare"; Glare's own sliders FxBloomGlareStrength / FxBloomGlareLength
+  (FxBloomGlare was renamed: "FxBloom" + "Glare" would have collided). ApplyDerivedSettings copies
+  the active type's values into the shader data.
 
