@@ -7,7 +7,7 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ### Added
 - **Update check (opt-in)**: the first time you open the menu, the Info page asks whether the mod
-  may check for updates (a yellow (!) on the Info button until you answer). With Yes it asks
+  may check for updates (a yellow dot on the Info button until you answer). With Yes it asks
   GitHub once per game start whether a newer release exists; a green dot on the Info button and a
   link on the Info page show it. Nothing else is sent, and you can switch it off on the Info page.
 - The Info page shows the release version (for example v1.15.0) instead of a build date.

@@ -1,6 +1,6 @@
 /*
- * Update check, opt-in: on the first menu open the Info page asks once (Yes/No, a yellow "(!)" on
- * the Info button until answered). With Yes the add-on asks GitHub once per game start, on a
+ * Update check, opt-in: on the first menu open the Info page asks once (Yes/No, a yellow dot on the
+ * Info button until answered). With Yes the add-on asks GitHub once per game start, on a
  * background thread, for the releases of the fork and compares the newest ffxiv-v* tag with its own
  * version; a newer one puts a green dot on the Info button and a link to the release on the Info
  * page. Nothing but the request itself is sent, and a failed request stays quiet.

@@ -542,7 +542,7 @@ Open, not changed:
   `SwitchPreset` takes RenoDX's own path (Off callback or LoadSettings, then OnPresetChanged).
   Quiet while the menu's text fields have the keyboard (`menu::text_input_tick`, 200 ms).
 - **Update check and release version (Dec 17, 2026, `update_check.hpp`)**: opt-in, Tom's design.
-  Until answered, the Info button carries a yellow "(!)" (`menu::info_badge`) and the top of the
+  Until answered, the Info button carries a yellow dot with "!" (`menu::info_badge`) and the top of the
   Info page asks "Check for updates?" with Yes/No; the answer is stored as `UpdateCheckAsked` /
   `UpdateCheck` in the `renodx` config section (global, not per preset, untouched by Reset All),
   then the question becomes a checkbox. With Yes, `Start` (from OnPresentAlways, a no-op after

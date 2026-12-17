@@ -51,7 +51,7 @@ static char search[128] = {};
 
 // Extra content at the top of the info page (runtime info, drawn by the addon).
 static void (*draw_info)(reshade::api::effect_runtime* runtime) = nullptr;
-// Marker on the info page button: 0 none, 1 yellow "(!)" (a question waits there), 2 green dot (news).
+// Marker on the info page button: 0 none, 1 yellow dot with "!" (a question waits there), 2 green dot (news).
 static int (*info_badge)() = nullptr;
 // Around the drawing of the page's settings only (no presets can load there): for options a slider
 // hides in some modes without its value range shrinking for presets and resets (user_settings.hpp,
@@ -212,17 +212,23 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
       ImGui::PopStyleColor(3);
       const int badge = (index == 0 && info_badge != nullptr) ? info_badge() : 0;
       if (badge != 0) {
-        // Right of the centered label.
+        // Filled circle right of the centered label (kept inside the button), with a dark rim for
+        // the light buttons. The "!" is drawn as shapes: the font has no bold weight.
         const ImVec2 min = ImGui::GetItemRectMin();
         const ImVec2 max = ImGui::GetItemRectMax();
-        const float x = (min.x + max.x + ImGui::CalcTextSize(kPages[index].name).x) * 0.5f + spacing * 2.f;
-        const float font_size = ImGui::GetFontSize();
+        const float radius = ImGui::GetFrameHeight() * 0.32f;
+        const float label_end = (min.x + max.x + ImGui::CalcTextSize(kPages[index].name).x) * 0.5f;
+        const ImVec2 center(std::min(label_end + spacing * 2.f + radius, max.x - radius - 2.f), (min.y + max.y) * 0.5f);
         auto* draw_list = ImGui::GetWindowDrawList();
+        const ImU32 fill = (badge == 1 ? IM_COL32(255, 200, 0, 255) : IM_COL32(60, 210, 90, 255));
+        draw_list->AddCircleFilled(center, radius, fill);
+        draw_list->AddCircle(center, radius, IM_COL32(0, 0, 0, 200), 0, 1.5f);
         if (badge == 1) {
-          draw_list->AddText(ImVec2(x, (min.y + max.y - font_size) * 0.5f), IM_COL32(255, 210, 0, 255), "(!)");
-        } else {
-          draw_list->AddCircleFilled(ImVec2(x + font_size * 0.3f, (min.y + max.y) * 0.5f), font_size * 0.25f,
-                                     IM_COL32(80, 220, 100, 255));
+          const ImU32 mark = IM_COL32(30, 30, 30, 255);
+          const float half_width = radius * 0.15f;
+          draw_list->AddRectFilled(ImVec2(center.x - half_width, center.y - radius * 0.62f),
+                                   ImVec2(center.x + half_width, center.y + radius * 0.18f), mark, half_width);
+          draw_list->AddCircleFilled(ImVec2(center.x, center.y + radius * 0.48f), half_width * 1.2f, mark);
         }
       }
     }
