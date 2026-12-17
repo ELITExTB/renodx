@@ -990,8 +990,15 @@ Removed; After Tone Map stays (Hue Shift White covers the pinker look).
   clamped to 1-100. Tested with the tool's exact format (14 values, Deep Shadow 0.24 round trip).
 - Prism no longer hidden in Simple mode (HidePrismInSimpleMode / menu::before/after_page_draw
   removed).
-- Untested in game: the look changed with 1.0 (Reinhard shoulder default, input conditioning to
-  BT.709, guard, output clip instead of compression).
+- Tested in game by Tom (Dec 17): looks good.
+- Melchior's review 8 (Prism part, checked by Claude), fixed: migration clamps to the new
+  sliders' ranges and skips non-finite values (Flare > 50 gave Deep Shadow > 1, a negative one
+  NaN, which the load clamp doesn't catch); Tone Mapper and the grading button apply at once
+  (on_change_value / on_change, before: one frame with the previous tone mapper's values); the
+  import clamps every value to its setting's range (FindSetting), allows spaces around '=' and
+  '+', rejects "1.2abc" / "powered", reads pow / anchored in any case, is parsed once per edit
+  (Slot::grading) and only offered for a valid paste; White Clip (RenoDRT) and Prism Primaries
+  through ToneMapTypeSetting / PrismSetting; tooltip example 1000 / 203 = 4.9.
 
 ## Prism tone mapper (Dec 2026)
 

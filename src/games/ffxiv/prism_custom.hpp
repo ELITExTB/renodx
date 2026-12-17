@@ -49,6 +49,7 @@ struct Slot {
   bool valid = false;                 // values hold a valid paste
   bool ok = false;                    // the text field matches them (green status)
   std::string status = "Paste the text of Copy HLSL here.";
+  std::vector<std::pair<std::string, float>> grading;  // the tool's grading in the text (ReadGrading)
 };
 inline std::array<Slot, 2> slots;
 
@@ -97,6 +98,12 @@ inline void AppendPrismNumber(std::string* text, float value) {
   text->append(number.data(), result.ptr);
 }
 
+// Part of a name or number: a name found in the text must not continue one (PRISM_INSET also
+// starts PRISM_INSET_TO_XYZ, saturation ends highlight_saturation), a value must end there.
+inline bool IsNameChar(char c) {
+  return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+}
+
 // The braces right after "<name> =", not in a "//" comment; the name must stand alone
 // (PRISM_INSET also starts PRISM_INSET_TO_XYZ). A place that doesn't fit is skipped, a later one
 // may still.
@@ -107,7 +114,7 @@ inline bool ParsePrismMatrix(std::string_view text, std::string_view name, float
     return pos;
   };
   for (size_t pos = text.find(name); pos != std::string_view::npos; pos = text.find(name, pos + 1)) {
-    if (pos > 0 && (std::isalnum(static_cast<unsigned char>(text[pos - 1])) != 0 || text[pos - 1] == '_')) continue;
+    if (pos > 0 && IsNameChar(text[pos - 1])) continue;
     const size_t line_start = text.rfind('\n', pos);
     const size_t from = (line_start == std::string_view::npos ? 0u : line_start);
     if (text.substr(from, pos - from).find("//") != std::string_view::npos) continue;
@@ -130,11 +137,80 @@ inline bool IsInvertible(const float* m) {
   return std::isfinite(determinant) && std::abs(determinant) >= 1e-6f;
 }
 
+// The tool's grading names in Copy HLSL's comment lines and Prism's setting keys (sliders in the
+// tool's units; Deep Shadow is the tool's slider, the text has its fifth power). Peak is not taken:
+// it comes from the display settings. "contrast function" is read as a word (pow / anchored).
+inline constexpr std::array<std::pair<const char*, const char*>, 13> kGrading = {{
+    {"saturation", "PrismSaturation"},
+    {"highlight_saturation", "PrismHighlightSaturation"},
+    {"blowout", "PrismBlowout"},
+    {"anchor_in", "PrismAnchorIn"},
+    {"anchor_out", "PrismAnchorOut"},
+    {"contrast", "PrismContrast"},
+    {"deep_shadow", "PrismDeepShadow"},
+    {"highlight_definition", "PrismHighlightDefinition"},
+    {"shadow_softness", "PrismShadowSoftness"},
+    {"highlight_intensity", "PrismHighlightIntensity"},
+    {"shadow_brightness", "PrismShadowBrightness"},
+    {"compression", "PrismCompression"},
+    {"white clip", "PrismWhiteClip"},
+}};
+
+// "name=value" in a "//" line of the text, the name standing alone; spaces around '=' and a '+'
+// are fine. Returns the position of the value, npos if not found.
+inline size_t FindGradingValue(std::string_view text, std::string_view name) {
+  auto skip_blank = [&text](size_t pos) {
+    while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) ++pos;
+    return pos;
+  };
+  for (size_t pos = text.find(name); pos != std::string_view::npos; pos = text.find(name, pos + 1)) {
+    if (pos > 0 && IsNameChar(text[pos - 1])) continue;
+    const size_t equals = skip_blank(pos + name.size());
+    if (equals >= text.size() || text[equals] != '=') continue;
+    const size_t line_start = text.rfind('\n', pos);
+    const size_t from = (line_start == std::string_view::npos ? 0u : line_start);
+    if (text.substr(from, pos - from).find("//") == std::string_view::npos) continue;
+    const size_t value = skip_blank(equals + 1u);
+    return (value < text.size() && text[value] == '+') ? value + 1u : value;
+  }
+  return std::string_view::npos;
+}
+
+// The tool's grading in a pasted text as Prism's setting values (empty if it has none); a value
+// must end where the number or word does ("1.2abc" and "powered" are not taken). Clamped to the
+// sliders' ranges when applied (Draw).
+inline std::vector<std::pair<std::string, float>> ReadGrading(std::string_view text) {
+  const char* const text_end = text.data() + text.size();
+  std::vector<std::pair<std::string, float>> values;
+  for (const auto& [name, key] : kGrading) {
+    const size_t pos = FindGradingValue(text, name);
+    if (pos == std::string_view::npos) continue;
+    float value = 0.f;
+    const auto [next, error] = std::from_chars(text.data() + pos, text_end, value);
+    if (error != std::errc{} || !std::isfinite(value) || (next < text_end && (IsNameChar(*next) || *next == '.'))) continue;
+    if (std::string_view(key) == "PrismDeepShadow") {
+      value = std::pow(std::max(value, 0.f), 0.2f);
+    }
+    values.emplace_back(key, value);
+  }
+  if (const size_t pos = FindGradingValue(text, "contrast function"); pos != std::string_view::npos) {
+    std::string word;
+    for (size_t at = pos; at < text.size() && IsNameChar(text[at]); ++at) {
+      word += static_cast<char>(std::tolower(static_cast<unsigned char>(text[at])));
+    }
+    if (word == "pow" || word == "anchored") {
+      values.emplace_back("PrismContrastFunction", (word == "pow" ? 1.f : 0.f));
+    }
+  }
+  return values;
+}
+
 // After an edit of a slot's text field: on success its matrices are saved and go live, otherwise
 // the last valid ones stay. Each matrix must be invertible (a paste of zeros would turn Prism off).
 inline void ReadText(size_t index) {
   Slot& slot = slots[index];
   const std::string_view text(slot.text.data());
+  slot.grading = ReadGrading(text);
   slot.ok = false;
   const std::string keep = (slot.valid ? ", the last valid primaries stay." : ".");
   if (text.find_first_not_of(" \t\r\n") == std::string_view::npos) {
@@ -168,66 +244,6 @@ inline void ReadText(size_t index) {
     reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kKeys[index][i], numbers.c_str());
   }
   Apply();
-}
-
-// The tool's grading names in Copy HLSL's comment lines and Prism's setting keys (sliders in the
-// tool's units; Deep Shadow is the tool's slider, the text has its fifth power). Peak is not taken:
-// it comes from the display settings. "contrast function" is read as a word (pow / anchored).
-inline constexpr std::array<std::pair<const char*, const char*>, 13> kGrading = {{
-    {"saturation", "PrismSaturation"},
-    {"highlight_saturation", "PrismHighlightSaturation"},
-    {"blowout", "PrismBlowout"},
-    {"anchor_in", "PrismAnchorIn"},
-    {"anchor_out", "PrismAnchorOut"},
-    {"contrast", "PrismContrast"},
-    {"deep_shadow", "PrismDeepShadow"},
-    {"highlight_definition", "PrismHighlightDefinition"},
-    {"shadow_softness", "PrismShadowSoftness"},
-    {"highlight_intensity", "PrismHighlightIntensity"},
-    {"shadow_brightness", "PrismShadowBrightness"},
-    {"compression", "PrismCompression"},
-    {"white clip", "PrismWhiteClip"},
-}};
-
-// "name=value" in a "//" line of the text, the name standing alone (saturation is also the end of
-// highlight_saturation). Returns the position of the value, npos if not found.
-inline size_t FindGradingValue(std::string_view text, std::string_view name) {
-  for (size_t pos = text.find(name); pos != std::string_view::npos; pos = text.find(name, pos + 1)) {
-    if (pos > 0 && (std::isalnum(static_cast<unsigned char>(text[pos - 1])) != 0 || text[pos - 1] == '_')) continue;
-    const size_t value = pos + name.size();
-    if (value >= text.size() || text[value] != '=') continue;
-    const size_t line_start = text.rfind('\n', pos);
-    const size_t from = (line_start == std::string_view::npos ? 0u : line_start);
-    if (text.substr(from, pos - from).find("//") == std::string_view::npos) continue;
-    return value + 1u;
-  }
-  return std::string_view::npos;
-}
-
-// The tool's grading in a pasted text as Prism's setting values (empty if it has none).
-inline std::vector<std::pair<std::string, float>> ReadGrading(std::string_view text) {
-  std::vector<std::pair<std::string, float>> values;
-  for (const auto& [name, key] : kGrading) {
-    const size_t pos = FindGradingValue(text, name);
-    if (pos == std::string_view::npos) continue;
-    float value = 0.f;
-    const auto [next, error] = std::from_chars(text.data() + pos, text.data() + text.size(), value);
-    if (error != std::errc{} || !std::isfinite(value)) continue;
-    if (std::string_view(key) == "PrismDeepShadow") {
-      value = std::pow(std::max(value, 0.f), 0.2f);
-    } else if (std::string_view(key) == "PrismWhiteClip") {
-      value = std::clamp(value, 1.f, 100.f);  // the slider's range
-    }
-    values.emplace_back(key, value);
-  }
-  if (const size_t pos = FindGradingValue(text, "contrast function"); pos != std::string_view::npos) {
-    if (text.substr(pos, 3) == "pow") {
-      values.emplace_back("PrismContrastFunction", 1.f);
-    } else if (text.substr(pos, 8) == "anchored") {
-      values.emplace_back("PrismContrastFunction", 0.f);
-    }
-  }
-  return values;
 }
 
 // At start: each slot's saved numbers, shown in its text field in the tool's format.
@@ -272,8 +288,8 @@ inline void Load() {
   Apply();
 }
 
-// Menu: the active slot's tool link, text field, status and, while the text has the tool's grading,
-// the button that applies it. Returns true when it did (the menu then saves the preset).
+// Menu: the active slot's tool link, text field, status and, while the text is a valid paste with
+// the tool's grading, the button that applies it (clamped to the sliders' ranges). Returns true when it did (the menu then saves the preset).
 inline bool Draw() {
   Slot* slot = ActiveSlot();
   if (slot == nullptr) return false;
@@ -295,8 +311,7 @@ inline bool Draw() {
   if (!slot->valid) {
     ImGui::TextDisabled("Until then Prism runs with the BT.2020 primaries.");
   }
-  const auto grading = ReadGrading(slot->text.data());
-  if (grading.empty()) return false;
+  if (!slot->ok || slot->grading.empty()) return false;  // grading only with the primaries it was made for
   const bool apply = ImGui::Button("Apply the tool's grading");
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("Sets Prism's grading sliders of this preset to the values in the pasted text\n"
@@ -304,6 +319,12 @@ inline bool Draw() {
                       "from your display settings. Only a fresh paste has these lines.");
   }
   if (!apply) return false;
+  auto grading = slot->grading;
+  for (auto& [key, value] : grading) {
+    if (const auto* setting = renodx::utils::settings::FindSetting(key); setting != nullptr) {
+      value = std::clamp(value, setting->min, setting->GetMax());
+    }
+  }
   renodx::utils::settings::UpdateSettings(grading);
   slot->status = "Custom primaries active, the tool's grading applied (" + std::to_string(grading.size()) + " values).";
   return true;

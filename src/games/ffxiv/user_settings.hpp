@@ -1,7 +1,8 @@
 /*
  * The mod's settings: the menu's setting list (keys, defaults, tooltips, visibility), the values
- * that aren't shader data (bindings of the features in addon.cpp and the modules), the AO values
- * each AO mode keeps for itself and the settings derived from others (ApplyDerivedSettings, every
+ * that aren't shader data (bindings of the features in addon.cpp and the modules), the values each
+ * AO mode, bloom type and tone mapper keeps for itself and the settings derived from others
+ * (ApplyDerivedSettings, every
  * frame and on changes). OnPresetOff holds the values of the preset "Off" (the game as without the
  * mod, where possible). Setting keys must not change: they are the users' saved values.
  */
@@ -71,28 +72,31 @@ inline ToneMapValues& ToneMapValuesFor(float type) {
 inline void MigrateToneMapKeys() {
   for (int preset = 1; preset <= 3; ++preset) {
     const std::string section = renodx::utils::settings::global_name + "-preset" + std::to_string(preset);
-    auto copy = [&section](const std::string& from, const std::string& to, float (*convert)(float)) {
+    // Written clamped to the new slider's range; a hand edited value that isn't finite is skipped
+    // (min / max of a NaN don't catch it when the preset loads).
+    auto copy = [&section](const std::string& from, const std::string& to, float (*convert)(float), float max,
+                           float min = 0.f) {
       float value = 0.f;
       float existing = 0.f;
-      if (reshade::get_config_value(nullptr, section.c_str(), from.c_str(), value)
+      if (reshade::get_config_value(nullptr, section.c_str(), from.c_str(), value) && std::isfinite(value)
           && !reshade::get_config_value(nullptr, section.c_str(), to.c_str(), existing)) {
-        reshade::set_config_value(nullptr, section.c_str(), to.c_str(), convert(value));
+        reshade::set_config_value(nullptr, section.c_str(), to.c_str(), std::clamp(convert(std::max(value, 0.f)), min, max));
       }
     };
     auto same = [](float value) { return value; };
     auto from_50 = [](float value) { return value * 0.02f; };  // 0-100 with 50 = 1
     for (const char* name : {"Highlights", "Shadows", "Contrast", "Saturation"}) {
-      copy(std::string("ColorGrade") + name, std::string("ColorGrade") + name + "RenoDRT", same);
+      copy(std::string("ColorGrade") + name, std::string("ColorGrade") + name + "RenoDRT", same, 100.f);
     }
-    copy("ColorGradeHighlights", "PrismHighlightIntensity", from_50);
-    copy("ColorGradeShadows", "PrismShadowBrightness", from_50);
-    copy("ColorGradeContrast", "PrismContrast", from_50);
-    copy("ColorGradeSaturation", "PrismSaturation", from_50);
-    copy("ColorGradeHighlightSaturation", "PrismHighlightSaturation", from_50);
-    copy("ColorGradeBlowout", "PrismBlowout", [](float value) { return value * 0.01f; });
+    copy("ColorGradeHighlights", "PrismHighlightIntensity", from_50, 2.f);
+    copy("ColorGradeShadows", "PrismShadowBrightness", from_50, 2.f);
+    copy("ColorGradeContrast", "PrismContrast", from_50, 2.5f);
+    copy("ColorGradeSaturation", "PrismSaturation", from_50, 2.f);
+    copy("ColorGradeHighlightSaturation", "PrismHighlightSaturation", from_50, 2.f);
+    copy("ColorGradeBlowout", "PrismBlowout", [](float value) { return value * 0.01f; }, 1.f);
     // Deep Shadow's slider is the tool's: the value is its fifth power.
-    copy("ColorGradeFlare", "PrismDeepShadow", [](float value) { return std::pow(value * 0.02f, 0.2f); });
-    copy("ToneMapWhiteClip", "PrismWhiteClip", same);
+    copy("ColorGradeFlare", "PrismDeepShadow", [](float value) { return std::pow(value * 0.02f, 0.2f); }, 1.f);
+    copy("ToneMapWhiteClip", "PrismWhiteClip", same, 100.f, 1.f);
   }
 }
 
@@ -543,8 +547,9 @@ inline renodx::utils::settings::Settings settings = {
                    "grading controls; primaries and grading can come from his Prism Primary Tool.\n"
                    "Each tone mapper keeps its own grading settings.",
         .labels = {"Vanilla", "None", "PsychoV", "RenoDRT", "Prism"},
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
-    new renodx::utils::settings::Setting{
+    PrismSetting({
         .key = "PrismPrimaries",
         .binding = &shader_injection.custom_prism_primaries,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
@@ -558,12 +563,11 @@ inline renodx::utils::settings::Settings settings = {
                    "Custom 1 / 2: your own, made in Jon's Prism Primary Tool (Copy HLSL, then paste below);\n"
                    "two slots to compare in game.",
         .labels = {"BT.2020", "High Integration", "Prism Default", "Custom 1", "Custom 2"},
-        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
-        .is_visible = &IsPrism,
-    },
+    }),
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::CUSTOM,
         .section = "Tone Mapping",
+        .on_change = []() { ApplyDerivedSettings(); },
         .on_draw = []() { return prism_custom::Draw(); },  // true: the tool's grading was applied (saved)
         .is_visible = []() { return IsPrism() && prism_custom::ActiveSlot() != nullptr; },
     },
@@ -597,7 +601,7 @@ inline renodx::utils::settings::Settings settings = {
         .label = "White Clip",
         .section = "Tone Mapping",
         .tooltip = "Scene brightness (relative to game white) that reaches peak brightness. Never below\n"
-                   "Peak Brightness / Game Brightness (1050 / 203 = 5.2), lower values act like that.",
+                   "Peak Brightness / Game Brightness (1000 / 203 = 4.9), lower values act like that.",
         .min = 1.f,
         .max = 100.f,
         .is_visible = &IsAdvancedMode,
@@ -751,7 +755,7 @@ inline renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
         .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
     },
-    new renodx::utils::settings::Setting{
+    ToneMapTypeSetting(TONE_MAP_TYPE_RENODRT, {
         .key = "ToneMapWhiteClip",
         .binding = &renodrt_values.white_clip,
         .default_value = 100.f,
@@ -759,12 +763,11 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Tone Mapping",
         .tooltip = "Scene brightness (relative to game white) that reaches peak brightness.\n"
                    "Lower: highlights reach the peak sooner and look brighter. RenoDRT never goes below\n"
-                   "Peak Brightness / Game Brightness (1050 / 203 = 5.2), lower values act like that.",
+                   "Peak Brightness / Game Brightness (1000 / 203 = 4.9), lower values act like that.",
         .min = 1.f,
         .max = 100.f,
-        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
-        .is_visible = []() { return IsRenoDrt() && IsAdvancedMode(); },
-    },
+        .is_visible = &IsAdvancedMode,
+    }),
     new renodx::utils::settings::Setting{
         .key = "ToneMapClampColorSpace",
         .binding = &shader_injection.tone_map_clamp_color_space,
