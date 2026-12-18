@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.15.0
 
 ### Changed
 - **Prism 1.0** (Jon's tone mapper, now MIT licensed) replaces the preview version, and Prism is
@@ -44,6 +44,11 @@ Before a release, `## Unreleased` is renamed to the version.
   smeared like the background would. Now every pixel blurs along its real screen motion; Object
   Motion Blur sets how much for things moving on their own, Camera Motion Blur for the rest. Your
   character stays sharp while running, swinging arms, weapons and passing NPCs still blur.
+- **Performance page sometimes never started measuring** (stuck on "Measuring...", recordings
+  with 0 frames) until a ReShade screenshot: the driver reported a frame as done before its
+  timestamps were, so every frame was thrown away. A frame is now read once all its timings are in,
+  overdue ones are flushed (without waiting) or given up. The page also counts only the game
+  window's frames, not those of Dalamud windows outside it, and shows why it is still waiting.
 
 ## 1.14.0
 

@@ -91,6 +91,25 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   shown in the bottom line; reopening the page starts fresh (no numbers from before the pause).
   Left: a persistent overlay device presenting before the game, or two swapchains on the game's
   device (not seen).
+- Dec 18 (Tom, release 1.15.0): in the game the page sometimes never started (0 frames recorded)
+  until a ReShade screenshot (it syncs the GPU). Cause (his diagnostic line: 46 started, 46
+  unusable per 0.5 s): the driver reports the disjoint query done before the frame's timestamps;
+  Resolve took the frame as done, read the timestamps with DONOTFLUSH (S_FALSE) and threw it away,
+  every frame. Fix: a frame stays pending until frame_end, disjoint, frame_begin and every interval
+  timestamp return S_OK. The simulation models it (disjoint done at once): 21 started / 21 unusable
+  before, measures after.
+  First guess (kept as insurance): queries never sent holding up the in-order readback. A frame
+  older than FRAME_LATENCY presents gets one context Flush (Frame::flushed; all GetData calls use
+  DONOTFLUSH and stop at the first S_FALSE, review 10 #1/#2: flags 0 on every query flushed up to
+  3 times per present), one older than DROP_AFTER_PRESENTS (60) is given up (counted).
+  Review 10 also: presents of other windows go to an atomic counter (#4, they may come from other
+  threads; read directly while no present of the page's window came, else it always showed 0, #3);
+  Reset() keeps the last recording's results and shows "Recording stopped" after a device change
+  during a recording (#5).
+  Also: only presents of the page's window count (page_hwnd from the effect runtime, compared with
+  swapchain->get_hwnd(); Dalamud windows outside the game have their own swapchains on the game's
+  device and stepped the frame ring); a changed device of that window resets. "Measuring..." shows
+  skipped / given up / other window presents per 0.5 s for reports.
 - Adding a row: an `Id` before `ID_COUNT` (mod passes before `FIRST_GAME_PASS`), its `ROWS` entry,
   then a `Scope`, `TimeDraws` or `TimeSpans` where the work happens.
 
