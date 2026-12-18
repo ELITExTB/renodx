@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <initializer_list>
 #include <span>
 #include <vector>
@@ -34,6 +35,7 @@
 #include "../../utils/state.hpp"
 #include "./compute_backup.hpp"
 #include "./cortao/occluder_lut.h"
+#include "./performance.hpp"
 #include "./shared.h"
 
 namespace ao_full {
@@ -411,6 +413,8 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   auto normal_desc = device->get_resource_desc(state.normal_resource);
   if (!EnsureTextures(device, normal_desc.texture.width, normal_desc.texture.height)) return;
   const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
+  // Timed in two rows: CORTAO's main pass on its own (performance.hpp), the rest as the AO.
+  std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::AMBIENT_OCCLUSION);
 
   if (UseCortao()) {
     // CORTAO: packed depth + normal with all mips in one pass, then the main pass (AO + edges).
@@ -421,11 +425,15 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     Dispatch(cmd_list, state.cortao_prepass);
     PushUavs(cmd_list, 0, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
 
+    scope.reset();
+    scope.emplace(cmd_list, performance::AO_CORTAO_MAIN);
     PushSrvs(cmd_list, 26, {state.cortao_packed.srv, state.cortao_lut_srv, state.sky_horizons, state.sky_data});
     PushUavs(cmd_list, 0, {state.ao_a.uav, state.edges.uav});
     Dispatch(cmd_list, state.cortao_main[QualityIndex()], 0u, 0u, 16u);
     PushUavs(cmd_list, 0, {{0u}, {0u}});
     PushSrvs(cmd_list, 26, {{0u}, {0u}, {0u}, {0u}});
+    scope.reset();
+    scope.emplace(cmd_list, performance::AMBIENT_OCCLUSION);
   } else {
     // GT-VBAO / Vanilla: depth pyramid, mip 0 from the game's full res depth + materials, then the mips.
     PushSrvs(cmd_list, 20, {state.depth_srv, state.normal_srv});
@@ -457,6 +465,7 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   PushUavs(cmd_list, 0, {{0u}});
 
   PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}, {0u}});
+  scope.reset();
   state.spatial_ready = true;
 }
 

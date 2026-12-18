@@ -29,6 +29,16 @@ then rebuilt from `src/games/ffxiv` and the Evercold delta applied again:
   `info_page.hpp`, log prefixes).
 The changes of the 7.x mod that are not Evercold specific land in both by the merge.
 
+## Profiling (Dec 18, 2026)
+
+The Performance page splits the sky occlusion (Sky: Build / Clear + Scatter / Downsample / Horizon
+Search, scopes in `sky_occlusion.hpp`) and CORTAO's main pass (AO: CORTAO Main, `ao_full.hpp`)
+into their own rows (Melchior's sky occlusion concept, step 0). Only here, not in the FFXIV mod yet:
+`performance.hpp`, `addon.cpp` (`OnAoMainPassDrawn` has no scopes of its own), `ao_full.hpp` and
+`sky_occlusion.hpp` differ from it by these lines. Baseline runs (3440x1440 native, FSR 4 as AA,
+CORTAO Full, everything on): mod passes 3.86 ms of a 12.35 ms GPU frame; sky occlusion ~0.8 ms
+(0.63 ms own row + 0.18 ms in CORTAO's main pass); point light contact shadows 0.08 ms.
+
 ## Sources
 
 Dec 2026 (benchmark release day): DevKit traces of the benchmark scenes, character select and

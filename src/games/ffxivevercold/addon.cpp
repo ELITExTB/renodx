@@ -86,12 +86,9 @@ bool OnAoMainPass(reshade::api::command_list* cmd_list) {
 
 // Behind the game's AO main pass: the sky occlusion (CORTAO's main pass reads its horizons), then
 // the full res AO's main and denoise passes (both need the game's AO constants that are still bound).
+// Both time their passes themselves (performance.hpp: sky occlusion and CORTAO's main pass split).
 void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
-  {
-    const performance::Scope scope(cmd_list, performance::SKY_OCCLUSION, sky_occlusion::Enabled());
-    sky_occlusion::OnAoMainPassDrawn(cmd_list);
-  }
-  const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION, ao_full::Enabled());
+  sky_occlusion::OnAoMainPassDrawn(cmd_list);
   ao_full::OnMainPassDrawn(cmd_list);
 }
 

@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <cstring>
 #include <initializer_list>
 #include <shared_mutex>
@@ -45,6 +46,7 @@
 #include "../../utils/data.hpp"
 #include "./ao_full.hpp"
 #include "./compute_backup.hpp"
+#include "./performance.hpp"
 #include "./shared.h"
 
 namespace sky_occlusion {
@@ -382,6 +384,7 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 
   // Matrices (main camera at b0, cascade cameras at t21); cascades not captured this frame get
   // zero rows (stale cameras of earlier frames would scatter misplaced casters).
+  std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::SKY_BUILD);
   for (uint32_t cascade = 0; cascade < kMaxCascades; ++cascade) {
     if ((state.captured_cascades & (1u << cascade)) == 0u) {
       cmd_list->copy_buffer_region(state.zero_rows, 0u, state.cascade_cameras,
@@ -399,6 +402,8 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   }
 
   // Height maps: the cascades scattered into mip 0, then the max mips.
+  scope.reset();
+  scope.emplace(cmd_list, performance::SKY_SCATTER);
   const uint32_t clear_values[4] = {0u, 0u, 0u, 0u};
   cmd_list->clear_unordered_access_view_uint(state.near_map.mip_uav[0], clear_values);
   cmd_list->clear_unordered_access_view_uint(state.far_map.mip_uav[0], clear_values);
@@ -407,6 +412,8 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   const auto atlas_desc = device->get_resource_desc(state.atlas);
   ao_full::Dispatch(cmd_list, state.scatter, atlas_desc.texture.width, atlas_desc.texture.height);
   ao_full::PushUavs(cmd_list, 0, {{0u}, {0u}});
+  scope.reset();
+  scope.emplace(cmd_list, performance::SKY_DOWNSAMPLE);
   for (auto* map : {&state.near_map, &state.far_map}) {
     for (uint32_t mip = 1; mip < ao_full::kPyramidMips; ++mip) {
       // UAV first: D3D11 drops an SRV bind of a subresource still bound as UAV.
@@ -418,6 +425,8 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0, {{0u}});
 
   // Sky pass.
+  scope.reset();
+  scope.emplace(cmd_list, performance::SKY_SEARCH);
   ao_full::PushSrvs(cmd_list, 20, {ao_full::state.depth_srv, ao_full::state.normal_srv});
   ao_full::PushSrvs(cmd_list, 27, {state.sky_data_srv, state.near_map.srv, state.far_map.srv});
   ao_full::PushUavs(cmd_list, 0, {state.result.uav});
@@ -425,6 +434,7 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0, {{0u}});
   ao_full::PushSrvs(cmd_list, 27, {{0u}, {0u}, {0u}});
   ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});
+  scope.reset();
 
   if (cortao) {
     ao_full::state.sky_horizons = state.result.srv;
