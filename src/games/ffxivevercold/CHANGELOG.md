@@ -7,6 +7,9 @@
   the shadow cascades uses the whole GPU (block maxima in group shared memory instead of one thread
   per block), skips far map writes nobody reads and tiles outside the maps; the height map mips are
   built in one pass per map; CORTAO's sky test and the horizon search do less math per pixel.
+  Measured: about 0.23 ms less per frame in the benchmark, 0.5 ms in character creation.
+- Sky Occlusion's scatter reads the shadow cascades four texels at a time (gathers), a quarter of
+  the threads.
 
 ### Added
 - Up to date with the FFXIV mod (ffxiv-modernize, Dec 17, 2026), with everything new there:

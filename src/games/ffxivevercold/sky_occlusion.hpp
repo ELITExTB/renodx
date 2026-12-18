@@ -14,7 +14,7 @@
  *   - sky_occlusion_build: cascade clip -> camera relative sky space matrices, placement of the
  *     two height maps (2048x2048 each, near: +-128 m, far: the whole range),
  *   - sky_occlusion_scatter: every cascade texel is the first surface the sun hits; reprojected
- *     into the height maps they keep the highest per texel (InterlockedMax); blocks of the fine
+ *     into the height maps they keep the highest per texel (InterlockedMax), read as 2x2 gathers; blocks of the fine
  *     near cascades write only their highest point (reduced in group shared memory), casters deep
  *     inside the near map skip the far map (never read there), tiles outside the far map load nothing,
  *   - sky_occlusion_downsample: max filtered mips 1-5 in one pass per map (far samples, gaps of the
@@ -83,6 +83,7 @@ struct State {
 
   reshade::api::resource sky_data_readback = {0u};  // cascade extents, logged on request
   reshade::api::resource zero_rows = {0u};          // kCameraProjectionBytes of zeros
+  reshade::api::sampler gather_sampler = {0u};      // the scatter's gathers (s15)
 
 
   // Created while the sky occlusion is enabled (OnPresent), about 43 MB together.
@@ -164,6 +165,7 @@ inline void OnInitDevice(reshade::api::device* device) {
       reshade::api::resource_desc(kCameraProjectionBytes, reshade::api::memory_heap::gpu_only,
                                   reshade::api::resource_usage::copy_source),
       &zero_data, reshade::api::resource_usage::copy_source, &state.zero_rows);
+  device->create_sampler(reshade::api::sampler_desc{}, &state.gather_sampler);
 }
 
 inline void DestroyHeightMaps(reshade::api::device* device) {
@@ -191,6 +193,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
       device->destroy_pipeline(pipeline);
     }
   }
+  if (state.gather_sampler.handle != 0u) device->destroy_sampler(state.gather_sampler);
   state = {};
 }
 
@@ -198,7 +201,7 @@ inline bool ResourcesReady() {
   return state.build.handle != 0u && state.scatter.handle != 0u && state.downsample.handle != 0u
          && state.sky.handle != 0u && state.horizons.handle != 0u && state.cascade_cameras_srv.handle != 0u
          && state.sky_data_srv.handle != 0u && state.sky_data_uav.handle != 0u && state.zero_rows.handle != 0u
-         && state.near_map.resource.handle != 0u && state.far_map.resource.handle != 0u
+         && state.gather_sampler.handle != 0u && state.near_map.resource.handle != 0u && state.far_map.resource.handle != 0u
          && ao_full::state.constants_layout.handle != 0u;
 }
 
@@ -416,8 +419,13 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   }
   ao_full::PushUavs(cmd_list, 0, {state.near_map.mip_uav[0], state.far_map.mip_uav[0]});
   ao_full::PushSrvs(cmd_list, 20, {state.atlas_srv, state.sky_data_srv});
+  // s15: a slot the game's compute shaders don't use (bloom binds its own sampler there too).
+  cmd_list->push_descriptors(reshade::api::shader_stage::compute, reshade::api::pipeline_layout{0u}, 0,
+                             reshade::api::descriptor_table_update{{}, 15u, 0, 1, reshade::api::descriptor_type::sampler,
+                                                                   &state.gather_sampler});
   const auto atlas_desc = device->get_resource_desc(state.atlas);
-  ao_full::Dispatch(cmd_list, state.scatter, atlas_desc.texture.width, atlas_desc.texture.height);
+  // One group per 16x16 texels (a 2x2 gather per thread).
+  ao_full::Dispatch(cmd_list, state.scatter, atlas_desc.texture.width, atlas_desc.texture.height, 16u);
   ao_full::PushUavs(cmd_list, 0, {{0u}, {0u}});
   scope.reset();
   scope.emplace(cmd_list, performance::SKY_DOWNSAMPLE);

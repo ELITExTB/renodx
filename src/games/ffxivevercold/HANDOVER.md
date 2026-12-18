@@ -39,7 +39,7 @@ into their own rows (Melchior's sky occlusion concept, step 0). Only here, not i
 CORTAO Full, everything on): mod passes 3.86 ms of a 12.35 ms GPU frame; sky occlusion ~0.8 ms
 (0.63 ms own row + 0.18 ms in CORTAO's main pass); point light contact shadows 0.08 ms.
 
-Steps 1, 2 and 5A of the concept (branch `ffxivevercold-skyopt`, unmeasured, no fxc here):
+Steps 1, 2 and 5A of the concept (merged into `ffxivevercold` after the runs below):
 - `ao_cortao_main.hlsli` SkyOcclusion: returns at once when every ray hit (the result equals the
   occlusion then), the top left pixel of a 2x2 block takes its own half res texel without loading
   the others (its depth is the center depth), only the open rays are visited (firstbitlow), the
@@ -58,6 +58,18 @@ Steps 1, 2 and 5A of the concept (branch `ffxivevercold-skyopt`, unmeasured, no 
   exponent (no log2 per step), the far uv only when the near map misses; the horizons pass turns its
   first direction by 45 degrees instead of 8 sincos.
 Exact apart from float rounding (matrix order, the azimuth polynomial, the rotated directions).
+Measured (Dec 18, GI and SSR on High, same settings both runs): character creation (still scene)
+GPU frame 13.14 -> 12.64 ms, Clear + Scatter 0.93 -> 0.48, Downsample 0.028 -> 0.016, CORTAO
+main 1.15 -> 1.08; benchmark average Scatter + Downsample + Search 0.665 -> 0.461 ms, CORTAO main
+-0.03 ms, score 13509 -> 13735. No visible difference (AO debug view, buildings of the character
+creation background). Horizon Search unchanged (0.14-0.19 ms).
+
+Scatter as 2x2 gathers (branch `ffxivevercold-skyopt`, unmeasured): every thread gathers a quad
+(sampler at s15, the slot bloom uses too; samplers are not in ComputeBackup), groups cover 16x16
+texels, blocks of 2 are the thread's quad, blocks of 4 and 8 reduce over 2x2 / 4x4 threads (two
+group sync rounds instead of three), blocks of 1 write all four texels. Same winners as the serial
+loop (ties included, checked against a Python model of both). Assumes square cascades a multiple of
+16 texels wide (the game's are powers of two).
 
 ## Sources
 
