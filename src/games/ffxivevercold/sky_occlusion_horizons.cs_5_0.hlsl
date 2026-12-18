@@ -20,10 +20,13 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   }
 
   const float offset = SkyAzimuthOffset(vThreadID.xy);
+  // Direction k at (k + offset) * 45 degrees: the first from one sincos, each next one turned by 45.
+  float2 direction;
+  sincos(offset * (AO_PI * 0.25f), direction.y, direction.x);
   uint2 packed = uint2(0u, 0u);
   for (uint k = 0u; k < SKY_HORIZON_DIRECTIONS; ++k) {
-    const float angle = (k + offset) * (AO_PI * 0.25f);
-    const uint encoded = uint(saturate(SkyHorizonSine(search, float2(cos(angle), sin(angle)), offset, steps)) * 255.f + 0.5f);
+    const uint encoded = uint(saturate(SkyHorizonSine(search, direction, offset, steps)) * 255.f + 0.5f);
+    direction = float2(direction.x - direction.y, direction.x + direction.y) * 0.70710678f;
     const uint shifted = encoded << ((k & 3u) * 8u);
     if (k < 4u) {
       packed.x |= shifted;

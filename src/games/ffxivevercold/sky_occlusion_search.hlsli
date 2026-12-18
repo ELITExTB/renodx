@@ -34,6 +34,12 @@ struct SkySearch {
   float pixel_height;  // above the bottom of the range
   float growth;        // log2 of the step factor
   float ao_radius_sq;
+  // The sky data the steps need, loaded once per pixel.
+  float4 near_map;
+  float4 far_map;
+  float range;
+  float near_mip_bias;  // log2 of 8 texels in meters: a step reads mip floor(log2(distance) - bias)
+  float far_mip_bias;
 };
 
 // False for the sky and pixels outside the far map (no sky occlusion).
@@ -54,7 +60,12 @@ bool BeginSkySearch(uint2 half_pixel, uint steps, out SkySearch search) {
   search.far_uv = SkyMapUv(search.pixel.xy, g_SkyData[SKY_DATA_FAR_MAP]);
   if (!InsideSkyMap(search.far_uv) || search.pixel.z >= 1.f) return false;
 
-  search.pixel_height = (1.f - saturate(search.pixel.z)) * g_SkyData[SKY_DATA_PARAMS].x;
+  search.near_map = g_SkyData[SKY_DATA_NEAR_MAP];
+  search.far_map = g_SkyData[SKY_DATA_FAR_MAP];
+  search.range = g_SkyData[SKY_DATA_PARAMS].x;
+  search.near_mip_bias = log2(8.f * 2.f * search.near_map.z / SKY_HEIGHT_MAP_SIZE);
+  search.far_mip_bias = log2(8.f * 2.f * search.far_map.z / SKY_HEIGHT_MAP_SIZE);
+  search.pixel_height = (1.f - saturate(search.pixel.z)) * search.range;
   search.growth = log2(CUSTOM_SKY_OCCLUSION_RANGE / SKY_MIN_DISTANCE) / steps;
 
   float ao_radius = AoEffectRadius(cConstant0[0], z);
@@ -66,34 +77,31 @@ bool BeginSkySearch(uint2 half_pixel, uint steps, out SkySearch search) {
   return true;
 }
 
-uint LoadSkyMap(Texture2D<uint> map, float2 uv, float meters_per_texel, float distance) {
-  const uint mip = (uint)clamp(floor(log2(distance / (8.f * meters_per_texel))), 0.f, float(SKY_HEIGHT_MAP_MIPS - 1u));
+// log2_distance - mip_bias: log2 of the distance in units of 8 texels (SkySearch).
+uint LoadSkyMap(Texture2D<uint> map, float2 uv, float log2_texels) {
+  const uint mip = (uint)clamp(floor(log2_texels), 0.f, float(SKY_HEIGHT_MAP_MIPS - 1u));
   return map.Load(int3(int2(uv * (SKY_HEIGHT_MAP_SIZE / float(1u << mip))), mip));
 }
 
 // Sine of the highest occluder's elevation in a sky space direction (0: none). noise jitters the
 // steps.
 float SkyHorizonSine(SkySearch search, float2 direction, float noise, uint steps) {
-  const float4 near_map = g_SkyData[SKY_DATA_NEAR_MAP];
-  const float4 far_map = g_SkyData[SKY_DATA_FAR_MAP];
-  const float near_texel = 2.f * near_map.z / SKY_HEIGHT_MAP_SIZE;
-  const float far_texel = 2.f * far_map.z / SKY_HEIGHT_MAP_SIZE;
-  const float range = g_SkyData[SKY_DATA_PARAMS].x;
-
   float max_sin = 0.f;
   for (uint s = 0u; s < steps; ++s) {
-    float distance = SKY_MIN_DISTANCE * exp2((s + frac(noise + s * 0.618034f)) * search.growth);
-    float2 sample_xy = search.pixel.xy + direction * distance;
-    float2 near_uv = SkyMapUv(sample_xy, near_map);
-    float2 far_uv = SkyMapUv(sample_xy, far_map);
+    // log2 of the distance (log2(SKY_MIN_DISTANCE) is a constant): the mip without another log2.
+    const float log2_distance = log2(SKY_MIN_DISTANCE) + (s + frac(noise + s * 0.618034f)) * search.growth;
+    const float distance = exp2(log2_distance);
+    const float2 sample_xy = search.pixel.xy + direction * distance;
+    const float2 near_uv = SkyMapUv(sample_xy, search.near_map);
     uint encoded = 0u;
     if (InsideSkyMap(near_uv)) {
-      encoded = LoadSkyMap(g_NearMapT, near_uv, near_texel, distance);
-    } else if (InsideSkyMap(far_uv)) {
-      encoded = LoadSkyMap(g_FarMapT, far_uv, far_texel, distance);
+      encoded = LoadSkyMap(g_NearMapT, near_uv, log2_distance - search.near_mip_bias);
+    } else {
+      const float2 far_uv = SkyMapUv(sample_xy, search.far_map);
+      if (InsideSkyMap(far_uv)) encoded = LoadSkyMap(g_FarMapT, far_uv, log2_distance - search.far_mip_bias);
     }
     if (encoded == 0u) continue;  // no caster (or outside both maps)
-    float height = DecodeSkyHeight(encoded) * range - search.pixel_height;
+    float height = DecodeSkyHeight(encoded) * search.range - search.pixel_height;
     if (distance * distance + height * height < search.ao_radius_sq) continue;
     height -= SKY_HEIGHT_BIAS;
     if (height > 0.f) max_sin = max(max_sin, height * rsqrt(height * height + distance * distance));

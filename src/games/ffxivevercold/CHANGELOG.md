@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+- **Sky Occlusion is cheaper, same look** (Melchior's concept, steps 1, 2 and 5A): the scatter of
+  the shadow cascades uses the whole GPU (block maxima in group shared memory instead of one thread
+  per block), skips far map writes nobody reads and tiles outside the maps; the height map mips are
+  built in one pass per map; CORTAO's sky test and the horizon search do less math per pixel.
+
 ### Added
 - Up to date with the FFXIV mod (ffxiv-modernize, Dec 17, 2026), with everything new there:
   **Performance page** (GPU time of every mod pass, CSV recording for benchmark runs), Bloom Types

@@ -39,6 +39,26 @@ into their own rows (Melchior's sky occlusion concept, step 0). Only here, not i
 CORTAO Full, everything on): mod passes 3.86 ms of a 12.35 ms GPU frame; sky occlusion ~0.8 ms
 (0.63 ms own row + 0.18 ms in CORTAO's main pass); point light contact shadows 0.08 ms.
 
+Steps 1, 2 and 5A of the concept (branch `ffxivevercold-skyopt`, unmeasured, no fxc here):
+- `ao_cortao_main.hlsli` SkyOcclusion: returns at once when every ray hit (the result equals the
+  occlusion then), the top left pixel of a 2x2 block takes its own half res texel without loading
+  the others (its depth is the center depth), only the open rays are visited (firstbitlow), the
+  ray directions are a table, one matrix for tangent -> world, `AzimuthEighths` (polynomial, max
+  error 0.0025 of a 45 degree bin) instead of atan2.
+- `sky_occlusion_scatter`: every thread loads one texel and computes only its height, the blocks'
+  maxima in group shared memory (ties: earlier in row order, like the serial loop), one write per
+  block; far map writes only within 34 far texels of the near map's edge or outside it (the
+  search reads the far map only outside the near map, the coarsest mip is 32 texels), none when
+  the far map is the near map's size (range <= 120 m: no clear, no mips either); tiles whose
+  corners at depth 0 and 1 lie outside the far map load nothing. No early return before the group
+  syncs (fxc).
+- `sky_occlusion_downsample`: mips 1-5 in one pass (16x16 threads per 32x32 texels of mip 0),
+  one dispatch per map instead of 5.
+- `sky_occlusion_search.hlsli`: sky data loaded once per pixel (SkySearch), the mip from the step's
+  exponent (no log2 per step), the far uv only when the near map misses; the horizons pass turns its
+  first direction by 45 degrees instead of 8 sincos.
+Exact apart from float rounding (matrix order, the azimuth polynomial, the rotated directions).
+
 ## Sources
 
 Dec 2026 (benchmark release day): DevKit traces of the benchmark scenes, character select and
