@@ -147,6 +147,8 @@ struct Window {
   uint32_t skipped_frames = 0u;   // not measured: the GPU was more than FRAME_LATENCY frames behind
   uint32_t dropped_frames = 0u;   // given up: not done DROP_AFTER_PRESENTS presents after they ended
   uint32_t other_presents = 0u;   // presents of other windows, ignored
+  uint32_t started_frames = 0u;   // frames whose queries were issued
+  uint32_t rejected_frames = 0u;  // read back but unusable (GetData failed, timestamps backwards or a jump)
 };
 
 struct State {
@@ -236,17 +238,24 @@ inline bool Resolve(Frame* frame, bool flush) {
                                                (flush ? 0u : D3D11_ASYNC_GETDATA_DONOTFLUSH));
   if (ready == S_FALSE) return false;
   frame->pending = false;
-  if (FAILED(ready) || disjoint.Frequency == 0u) return true;
+  if (FAILED(ready) || disjoint.Frequency == 0u) {
+    ++state.window.rejected_frames;
+    return true;
+  }
 
   uint64_t frame_begin = 0u;
   uint64_t frame_end = 0u;
   if (state.context->GetData(frame->frame_begin.Get(), &frame_begin, sizeof(frame_begin), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
       || state.context->GetData(frame->frame_end.Get(), &frame_end, sizeof(frame_end), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
       || frame_end <= frame_begin) {
+    ++state.window.rejected_frames;
     return true;
   }
   const double frame_ms = Ms(frame_end - frame_begin, disjoint.Frequency);
-  if (frame_ms > 1000.) return true;  // a clock jump, not a frame
+  if (frame_ms > 1000.) {  // a clock jump, not a frame
+    ++state.window.rejected_frames;
+    return true;
+  }
   std::array<double, ID_COUNT> gpu_ms = {};
   std::array<uint32_t, ID_COUNT> scopes = {};
   for (const auto& interval : frame->intervals) {
@@ -357,6 +366,8 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
       state.shown.skipped_frames = state.window.skipped_frames;
       state.shown.dropped_frames = state.window.dropped_frames;
       state.shown.other_presents = state.window.other_presents;
+      state.shown.started_frames = state.window.started_frames;
+      state.shown.rejected_frames = state.window.rejected_frames;
     }
     state.window = {};
     state.window_start = now;
@@ -398,6 +409,7 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
   context->Begin(next.disjoint.Get());
   context->End(next.frame_begin.Get());
   next.recording = true;
+  ++state.window.started_frames;
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
@@ -566,8 +578,13 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   if (state.device == nullptr || shown.frames == 0u) {
     ImGui::TextWrapped("Measuring... (starts when this page is open)");
     // For a report if it stays here: per 0.5 s.
-    ImGui::TextDisabled("Waiting: %u frames skipped (GPU behind), %u given up, %u presents of other windows.",
-                        shown.skipped_frames, shown.dropped_frames, shown.other_presents);
+    if (state.device == nullptr) {
+      ImGui::TextDisabled("No present of this window seen yet (%u of other windows).", shown.other_presents);
+    } else {
+      ImGui::TextDisabled("Per 0.5 s: %u started, %u skipped (GPU behind), %u given up, %u unusable, %u presents of other windows.",
+                          shown.started_frames, shown.skipped_frames, shown.dropped_frames, shown.rejected_frames,
+                          shown.other_presents);
+    }
   } else {
     const double frames = static_cast<double>(shown.frames);
     const double frame_ms = shown.frame_sum_ms / frames;
