@@ -3,14 +3,6 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
-
-### Fixed
-- **Performance page sometimes never started measuring** (stuck on "Measuring...", recordings
-  with 0 frames) until a ReShade screenshot: a frame whose timing queries hadn't been sent to the
-  GPU yet held up all later ones. Overdue frames are now flushed (without waiting) or given up.
-  The page also counts only the game window's frames now, not those of Dalamud windows outside it.
-
 ## 1.15.0
 
 ### Changed
@@ -52,6 +44,10 @@ Before a release, `## Unreleased` is renamed to the version.
   smeared like the background would. Now every pixel blurs along its real screen motion; Object
   Motion Blur sets how much for things moving on their own, Camera Motion Blur for the rest. Your
   character stays sharp while running, swinging arms, weapons and passing NPCs still blur.
+- **Performance page sometimes never started measuring** (stuck on "Measuring...", recordings
+  with 0 frames) until a ReShade screenshot: a frame whose timing queries hadn't been sent to the
+  GPU yet held up all later ones. Overdue frames are now flushed (without waiting) or given up.
+  The page also counts only the game window's frames now, not those of Dalamud windows outside it.
 
 ## 1.14.0
 
