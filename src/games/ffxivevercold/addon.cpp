@@ -124,11 +124,8 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
   // buffer replaces (restored by the backup). SSR itself only runs compute passes (own backup).
-  {
-    // The composite draws twice a frame; SSR runs at the first.
-    const performance::Scope scope(cmd_list, performance::SCREEN_SPACE_REFLECTIONS, ssr::Enabled() && !ssr::Ran());
-    ssr::OnBackgroundCompositeDraw(cmd_list);
-  }
+  // The composite draws twice a frame; SSR runs at the first (timed per pass in ssr.hpp).
+  ssr::OnBackgroundCompositeDraw(cmd_list);
   if (gi::Enabled() && !gi::state.ran_this_frame) {
     const performance::Scope scope(cmd_list, performance::GLOBAL_ILLUMINATION);
     const D3D11StateBackup state_backup(context);

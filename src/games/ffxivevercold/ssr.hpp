@@ -35,12 +35,14 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include <include/reshade.hpp>
 
 #include "./ao_full.hpp"
 #include "./composite.hpp"
 #include "./compute_backup.hpp"
+#include "./performance.hpp"
 #include "./previous_positions.hpp"
 #include "./scene_color.hpp"
 #include "./shared.h"
@@ -202,6 +204,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     // Compute passes with the composite's constants at b0/b1 (the game's own bindings restored after).
     const ComputeBackup compute_backup(cmd_list);
     BindCompositeConstants(cmd_list);
+    std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::SSR_HIZ);
     // Hi-Z: level 1 from the view positions, then each level from the one below (UAV first: D3D11
     // drops an SRV bind of a subresource still bound as UAV).
     ao_full::PushUavs(cmd_list, 0u, {state.hiz.mip_uav[0]});
@@ -219,12 +222,16 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     const auto as_view = [](ID3D11ShaderResourceView* view) {
       return reshade::api::resource_view{reinterpret_cast<uint64_t>(view)};
     };
+    scope.reset();
+    scope.emplace(cmd_list, performance::SSR_TRACE);
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), as_view(gbuffer_srv), as_view(gbuffer1_srv),
                                      as_view(radiance_srv), as_view(gbuffer4_srv), state.hiz.srv, as_view(previous_srv)});
     ao_full::PushUavs(cmd_list, 0u, {state.traced_color.uav, state.traced_ray.uav, state.traced_surface.uav});
     ao_full::Dispatch(cmd_list, state.trace, (state.width + 1u) / 2u, (state.height + 1u) / 2u);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
 
+    scope.reset();
+    scope.emplace(cmd_list, performance::SSR_RESOLVE);
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), state.traced_color.srv, state.traced_ray.srv,
                                      state.traced_surface.srv, as_view(previous_srv), as_view(gbuffer_srv),
                                      as_view(gbuffer1_srv), as_view(gbuffer4_srv)});
@@ -232,6 +239,8 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     ao_full::Dispatch(cmd_list, state.resolve, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
 
+    scope.reset();
+    scope.emplace(cmd_list, performance::SSR_TEMPORAL);
     // Last frame's history only if it was written last frame, with last frame's positions.
     const uint32_t latest = state.history_index ^ 1u;
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), state.resolved.srv, state.resolved_surface.srv,
@@ -244,6 +253,8 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     state.history_index = latest;
     state.history_written = true;
 
+    scope.reset();
+    scope.emplace(cmd_list, performance::SSR_BLUR);
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), state.history[latest].srv, state.resolved_surface.srv,
                                      {0u}, {0u}, {0u}});
     ao_full::PushUavs(cmd_list, 0u, {state.resolved.uav});

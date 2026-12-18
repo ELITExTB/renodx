@@ -10,6 +10,8 @@
   Measured: about 0.23 ms less per frame in the benchmark, 0.5 ms in character creation.
 - Sky Occlusion's scatter reads the shadow cascades four texels at a time (gathers), a quarter of
   the threads.
+- Performance page: Screen Space Reflections split into its passes (Hi-Z, Trace, Resolve,
+  Temporal, Blur).
 
 ### Added
 - Up to date with the FFXIV mod (ffxiv-modernize, Dec 17, 2026), with everything new there:
