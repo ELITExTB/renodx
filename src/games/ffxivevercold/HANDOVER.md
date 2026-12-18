@@ -73,6 +73,15 @@ group sync rounds instead of three), blocks of 1 write all four texels. Same win
 loop (ties included, checked against a Python model of both). Assumes square cascades a multiple of
 16 texels wide (the game's are powers of two).
 
+SSR profiling (Dec 18, two paused scenes with rough reflective ground, 3440x1440, SSR High): SSR
+2.11 / 2.59 ms; Hi-Z 0.07, Trace 0.73-0.83, Resolve 0.38-0.49, Temporal 0.35-0.44, Blur 0.59-0.77.
+The full res passes (resolve, temporal, blur) are about 65 %.
+Blur in group shared memory (branch `ffxivevercold-ssropt`, unmeasured): each 8x8 group loads its
+tile plus the taps' border (1 pixel in pass A, 3 in pass B) once, with the color already
+compressed (pass A) and the normal decoded; the taps read group shared memory instead of 27
+texture loads per pixel. Outside the screen counts as no reflection (roughness -1), which the
+taps skip like the bounds check did. Same math, same result.
+
 ## Sources
 
 Dec 2026 (benchmark release day): DevKit traces of the benchmark scenes, character select and

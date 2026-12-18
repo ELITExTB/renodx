@@ -12,6 +12,8 @@
   the threads.
 - Performance page: Screen Space Reflections split into its passes (Hi-Z, Trace, Resolve,
   Temporal, Blur).
+- Screen Space Reflections' blur loads each pixel's data once per 8x8 tile (group shared memory)
+  instead of once per tap: same result, less memory traffic.
 
 ### Added
 - Up to date with the FFXIV mod (ffxiv-modernize, Dec 17, 2026), with everything new there:
