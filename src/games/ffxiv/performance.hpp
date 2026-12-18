@@ -17,12 +17,16 @@
  * the lights.
  *
  * Measured only while the page is open or a recording runs. A frame's queries are read back without
- * waiting (GetData with DONOTFLUSH) once the GPU is done, in order. Frames the GPU marks disjoint
- * (its clock changed) are still used and counted: dropping them left the page empty for good on
- * GPUs that change clocks every frame.
+ * waiting (GetData with DONOTFLUSH) once the GPU is done, in order. A frame overdue by then is asked
+ * again with a flush (still not waiting): its queries could sit unsent for good, and in order they
+ * held up every later frame, the page never started (Tom, Dec 18: a ReShade screenshot, which
+ * flushes, set it going). One overdue for a second is dropped. Frames the GPU marks disjoint (its
+ * clock changed) are still used and counted: dropping them left the page empty for good on GPUs
+ * that change clocks every frame.
  * Recording writes one CSV line per measured frame next to the add-on (for benchmark runs).
- * The present callback and the page run on the game's render thread (one swapchain); presents of
- * other devices are ignored.
+ * The present callback and the page run on the game's render thread. Only presents of the window
+ * the page is drawn in count (Dalamud's windows outside the game have their own swapchains on the
+ * game's device and stepped the frames too).
  */
 
 #pragma once
@@ -103,6 +107,7 @@ inline constexpr std::array<Row, ID_COUNT> ROWS = {{
 inline constexpr uint32_t FRAME_LATENCY = 4u;       // frames in flight before a frame should be read back
 inline constexpr uint32_t MAX_TIMESTAMPS = 1024u;   // per frame; scopes beyond it aren't timed
 inline constexpr double DISPLAY_INTERVAL_S = 0.5;  // the page's numbers are averages over this long
+inline constexpr uint64_t DROP_AFTER_PRESENTS = 60u;  // a frame not done by then is given up
 
 inline HMODULE addon_module = nullptr;  // recordings go next to the add-on
 
@@ -122,6 +127,7 @@ struct Frame {
   std::vector<Interval> intervals;
   uint32_t used_timestamps = 0u;
   uint64_t sequence = 0u;      // read back in this order
+  uint64_t ended_present = 0u;  // State::presents when it ended
   uint64_t recording_id = 0u;  // the recording it belongs to (0: none)
   std::chrono::steady_clock::time_point start;
   std::array<double, ID_COUNT> cpu_ms = {};
@@ -139,6 +145,8 @@ struct Window {
   uint32_t frames = 0u;
   uint32_t disjoint_frames = 0u;  // used anyway, the GPU's clock changed during them
   uint32_t skipped_frames = 0u;   // not measured: the GPU was more than FRAME_LATENCY frames behind
+  uint32_t dropped_frames = 0u;   // given up: not done DROP_AFTER_PRESENTS presents after they ended
+  uint32_t other_presents = 0u;   // presents of other windows, ignored
 };
 
 struct State {
@@ -147,6 +155,7 @@ struct State {
   std::array<Frame, FRAME_LATENCY + 1u> frames;
   uint32_t current = 0u;
   uint64_t next_sequence = 1u;
+  uint64_t presents = 0u;  // presents of the page's window
   bool measuring = false;
   int pending_draw = -1;  // TimeDraws: interval of the draw between on_draw and on_drawn
   int span = -1;          // TimeSpans: the open span's interval
@@ -167,6 +176,7 @@ struct State {
 inline State state;
 
 inline std::atomic<uint64_t> last_page_view_ms = 0u;  // GetTickCount64 of the last draw of the page
+inline std::atomic<void*> page_hwnd = nullptr;          // the window the page is drawn in
 
 inline Frame* RecordingFrame(ID3D11DeviceContext* context) {
   if (!state.measuring || context != state.context) return nullptr;
@@ -218,10 +228,12 @@ inline double Ms(uint64_t ticks, uint64_t frequency) {
   return static_cast<double>(ticks) * 1000. / static_cast<double>(frequency);
 }
 
-// Reads an ended frame back if the GPU is done with it; false while it isn't.
-inline bool Resolve(Frame* frame) {
+// Reads an ended frame back if the GPU is done with it; false while it isn't. flush: an overdue
+// frame, its queries may not have been sent yet (GetData flushes then, it still doesn't wait).
+inline bool Resolve(Frame* frame, bool flush) {
   D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
-  const HRESULT ready = state.context->GetData(frame->disjoint.Get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+  const HRESULT ready = state.context->GetData(frame->disjoint.Get(), &disjoint, sizeof(disjoint),
+                                               (flush ? 0u : D3D11_ASYNC_GETDATA_DONOTFLUSH));
   if (ready == S_FALSE) return false;
   frame->pending = false;
   if (FAILED(ready) || disjoint.Frequency == 0u) return true;
@@ -284,19 +296,27 @@ inline void Reset() {
   state = {};
 }
 
-inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,
+inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain* swapchain, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
+  void* const hwnd = page_hwnd.load();
+  if (hwnd == nullptr) return;  // the page was never drawn
+  if (swapchain == nullptr || swapchain->get_hwnd() != hwnd) {
+    ++state.window.other_presents;  // another window (Dalamud's, overlays)
+    return;
+  }
   auto* device = queue->get_device();
   auto* cmd_list = queue->get_immediate_command_list();
   if (device->get_api() != reshade::api::device_api::d3d11 || cmd_list == nullptr) return;
   auto* native_device = reinterpret_cast<ID3D11Device*>(device->get_native());
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  if (state.device == nullptr) {
+  if (native_device != state.device || context != state.context) {
+    if (state.device != nullptr) {
+      Reset();  // the window's device changed (recreated): the old queries belong to the old one
+    }
     state.device = native_device;
     state.context = context;
-  } else if (native_device != state.device || context != state.context) {
-    return;  // another device's swapchain (overlays): the game's frames go on
   }
+  ++state.presents;
 
   // End the frame that was measured; a draw whose on_drawn never came stays open and is dropped.
   CloseSpan(context);
@@ -306,12 +326,14 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
     context->End(frame.frame_end.Get());
     context->End(frame.disjoint.Get());
     frame.cpu_ms = state.cpu_frame_ms;
+    frame.ended_present = state.presents;
     frame.recording = false;
     frame.pending = true;
   }
   state.cpu_frame_ms = {};
 
-  // Read back the frames the GPU finished, oldest first; stop at the first that isn't done.
+  // Read back the frames the GPU finished, oldest first; stop at the first that isn't done, unless
+  // it is overdue for good.
   while (true) {
     Frame* oldest = nullptr;
     for (auto& candidate : state.frames) {
@@ -319,7 +341,12 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
         oldest = &candidate;
       }
     }
-    if (oldest == nullptr || !Resolve(oldest)) break;
+    if (oldest == nullptr) break;
+    const uint64_t age = state.presents - oldest->ended_present;
+    if (Resolve(oldest, age > FRAME_LATENCY)) continue;
+    if (age <= DROP_AFTER_PRESENTS) break;
+    oldest->pending = false;
+    ++state.window.dropped_frames;
   }
 
   const auto now = std::chrono::steady_clock::now();
@@ -328,6 +355,8 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
       state.shown = state.window;
     } else {
       state.shown.skipped_frames = state.window.skipped_frames;
+      state.shown.dropped_frames = state.window.dropped_frames;
+      state.shown.other_presents = state.window.other_presents;
     }
     state.window = {};
     state.window_start = now;
@@ -479,9 +508,12 @@ void TimeSpans(CustomShader* shader, Id id) {
 }
 
 // The page: one row per pass, averaged over DISPLAY_INTERVAL_S.
-inline void Draw(reshade::api::effect_runtime*) {
+inline void Draw(reshade::api::effect_runtime* runtime) {
   using internal::state;
   internal::last_page_view_ms = GetTickCount64();
+  if (runtime != nullptr) {
+    internal::page_hwnd = runtime->get_hwnd();
+  }
   const auto& shown = state.shown;
 
   auto draw_table = [](const char* table_id, const internal::Window& window, uint32_t first, uint32_t last) {
@@ -533,9 +565,9 @@ inline void Draw(reshade::api::effect_runtime*) {
 
   if (state.device == nullptr || shown.frames == 0u) {
     ImGui::TextWrapped("Measuring... (starts when this page is open)");
-    if (shown.skipped_frames != 0u) {
-      ImGui::TextDisabled("Waiting for the GPU (%u frames skipped).", shown.skipped_frames);
-    }
+    // For a report if it stays here: per 0.5 s.
+    ImGui::TextDisabled("Waiting: %u frames skipped (GPU behind), %u given up, %u presents of other windows.",
+                        shown.skipped_frames, shown.dropped_frames, shown.other_presents);
   } else {
     const double frames = static_cast<double>(shown.frames);
     const double frame_ms = shown.frame_sum_ms / frames;
@@ -555,7 +587,7 @@ inline void Draw(reshade::api::effect_runtime*) {
     draw_table("game_passes", shown, FIRST_GAME_PASS, ID_COUNT);
     ImGui::TextDisabled("%u frames per %.1f s%s%s", shown.frames, DISPLAY_INTERVAL_S,
                         (shown.disjoint_frames != 0u ? ", some while the GPU changed its clock (less exact)" : ""),
-                        (shown.skipped_frames != 0u ? ", some skipped (the GPU was far behind)" : ""));
+                        ((shown.skipped_frames != 0u || shown.dropped_frames != 0u) ? ", some skipped (the GPU was far behind)" : ""));
   }
 
   ImGui::SeparatorText("Recording");

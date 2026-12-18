@@ -91,6 +91,17 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   shown in the bottom line; reopening the page starts fresh (no numbers from before the pause).
   Left: a persistent overlay device presenting before the game, or two swapchains on the game's
   device (not seen).
+- Dec 18 (Tom, release 1.15.0): in the game the page sometimes never started (0 frames recorded)
+  until a ReShade screenshot (it flushes the GPU). Cause: the strict oldest-first readback (review 8
+  #8) stopped at a frame whose queries were never sent (DONOTFLUSH waits for good then), every slot
+  stayed pending and each new frame was skipped. Fix: a frame older than FRAME_LATENCY presents is
+  asked with GetData flags 0 (flushes, doesn't wait), one older than DROP_AFTER_PRESENTS (60) is
+  given up (counted). Reproduced in the simulation (queries that complete only after a flush): the
+  1.15.0 code stays on "Measuring..." (37 frames skipped), the fix measures with 5 flushes.
+  Also: only presents of the page's window count (page_hwnd from the effect runtime, compared with
+  swapchain->get_hwnd(); Dalamud windows outside the game have their own swapchains on the game's
+  device and stepped the frame ring); a changed device of that window resets. "Measuring..." shows
+  skipped / given up / other window presents per 0.5 s for reports.
 - Adding a row: an `Id` before `ID_COUNT` (mod passes before `FIRST_GAME_PASS`), its `ROWS` entry,
   then a `Scope`, `TimeDraws` or `TimeSpans` where the work happens.
 
