@@ -98,9 +98,14 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   every frame. Fix: a frame stays pending until frame_end, disjoint, frame_begin and every interval
   timestamp return S_OK. The simulation models it (disjoint done at once): 21 started / 21 unusable
   before, measures after.
-  First guess (kept, harmless): queries never sent under DONOTFLUSH holding up the in-order
-  readback. A frame older than FRAME_LATENCY presents is asked with GetData flags 0 (flushes,
-  doesn't wait), one older than DROP_AFTER_PRESENTS (60) is given up (counted).
+  First guess (kept as insurance): queries never sent holding up the in-order readback. A frame
+  older than FRAME_LATENCY presents gets one context Flush (Frame::flushed; all GetData calls use
+  DONOTFLUSH and stop at the first S_FALSE, review 10 #1/#2: flags 0 on every query flushed up to
+  3 times per present), one older than DROP_AFTER_PRESENTS (60) is given up (counted).
+  Review 10 also: presents of other windows go to an atomic counter (#4, they may come from other
+  threads; read directly while no present of the page's window came, else it always showed 0, #3);
+  Reset() keeps the last recording's results and shows "Recording stopped" after a device change
+  during a recording (#5).
   Also: only presents of the page's window count (page_hwnd from the effect runtime, compared with
   swapchain->get_hwnd(); Dalamud windows outside the game have their own swapchains on the game's
   device and stepped the frame ring); a changed device of that window resets. "Measuring..." shows
