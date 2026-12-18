@@ -12,6 +12,9 @@
   tool's grading), each tone mapper keeps its own grading values (incl. LUT Strength, Black Floor
   Offset and Hue Shift; your current values carry over once), and the Performance page fixes from
   reviews 8 and 9 (keeps measuring, point lights as spans, no extra work on the light draws).
+- Performance page fixes from the FFXIV mod's 1.15.0: it no longer gets stuck on "Measuring..."
+  (recordings with 0 frames) when the driver reports a frame done before its timings; only the
+  game window's frames count (not Dalamud windows); the page shows why it is still waiting.
 
 ## 1.0.0
 
