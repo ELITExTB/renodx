@@ -92,12 +92,15 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   Left: a persistent overlay device presenting before the game, or two swapchains on the game's
   device (not seen).
 - Dec 18 (Tom, release 1.15.0): in the game the page sometimes never started (0 frames recorded)
-  until a ReShade screenshot (it flushes the GPU). Cause: the strict oldest-first readback (review 8
-  #8) stopped at a frame whose queries were never sent (DONOTFLUSH waits for good then), every slot
-  stayed pending and each new frame was skipped. Fix: a frame older than FRAME_LATENCY presents is
-  asked with GetData flags 0 (flushes, doesn't wait), one older than DROP_AFTER_PRESENTS (60) is
-  given up (counted). Reproduced in the simulation (queries that complete only after a flush): the
-  1.15.0 code stays on "Measuring..." (37 frames skipped), the fix measures with 5 flushes.
+  until a ReShade screenshot (it syncs the GPU). Cause (his diagnostic line: 46 started, 46
+  unusable per 0.5 s): the driver reports the disjoint query done before the frame's timestamps;
+  Resolve took the frame as done, read the timestamps with DONOTFLUSH (S_FALSE) and threw it away,
+  every frame. Fix: a frame stays pending until frame_end, disjoint, frame_begin and every interval
+  timestamp return S_OK. The simulation models it (disjoint done at once): 21 started / 21 unusable
+  before, measures after.
+  First guess (kept, harmless): queries never sent under DONOTFLUSH holding up the in-order
+  readback. A frame older than FRAME_LATENCY presents is asked with GetData flags 0 (flushes,
+  doesn't wait), one older than DROP_AFTER_PRESENTS (60) is given up (counted).
   Also: only presents of the page's window count (page_hwnd from the effect runtime, compared with
   swapchain->get_hwnd(); Dalamud windows outside the game have their own swapchains on the game's
   device and stepped the frame ring); a changed device of that window resets. "Measuring..." shows

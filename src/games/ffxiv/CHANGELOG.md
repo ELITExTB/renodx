@@ -45,9 +45,10 @@ Before a release, `## Unreleased` is renamed to the version.
   Motion Blur sets how much for things moving on their own, Camera Motion Blur for the rest. Your
   character stays sharp while running, swinging arms, weapons and passing NPCs still blur.
 - **Performance page sometimes never started measuring** (stuck on "Measuring...", recordings
-  with 0 frames) until a ReShade screenshot: a frame whose timing queries hadn't been sent to the
-  GPU yet held up all later ones. Overdue frames are now flushed (without waiting) or given up.
-  The page also counts only the game window's frames now, not those of Dalamud windows outside it.
+  with 0 frames) until a ReShade screenshot: the driver reported a frame as done before its
+  timestamps were, so every frame was thrown away. A frame is now read once all its timings are in,
+  overdue ones are flushed (without waiting) or given up. The page also counts only the game
+  window's frames, not those of Dalamud windows outside it, and shows why it is still waiting.
 
 ## 1.14.0
 

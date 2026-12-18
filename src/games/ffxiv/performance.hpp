@@ -17,7 +17,7 @@
  * the lights.
  *
  * Measured only while the page is open or a recording runs. A frame's queries are read back without
- * waiting (GetData with DONOTFLUSH) once the GPU is done, in order. A frame overdue by then is asked
+ * waiting (GetData with DONOTFLUSH) once the GPU is done with all of its queries, in order. A frame overdue by then is asked
  * again with a flush (still not waiting): its queries could sit unsent for good, and in order they
  * held up every later frame, the page never started (Tom, Dec 18: a ReShade screenshot, which
  * flushes, set it going). One overdue for a second is dropped. Frames the GPU marks disjoint (its
@@ -230,47 +230,54 @@ inline double Ms(uint64_t ticks, uint64_t frequency) {
   return static_cast<double>(ticks) * 1000. / static_cast<double>(frequency);
 }
 
-// Reads an ended frame back if the GPU is done with it; false while it isn't. flush: an overdue
-// frame, its queries may not have been sent yet (GetData flushes then, it still doesn't wait).
+// Reads an ended frame back once the GPU is done with all of its queries; false while it isn't.
+// The disjoint query alone doesn't say so: drivers can report it before the timestamps (Tom, Dec 18:
+// every frame was thrown away like that, the page never started; a ReShade screenshot syncs the GPU
+// and let one through). flush: an overdue frame, its queries may not have been sent yet (GetData
+// flushes then, it still doesn't wait).
 inline bool Resolve(Frame* frame, bool flush) {
+  const UINT flags = (flush ? 0u : D3D11_ASYNC_GETDATA_DONOTFLUSH);
+  auto get = [flags](ID3D11Query* query, void* data, UINT size) {
+    return state.context->GetData(query, data, size, flags);
+  };
   D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
-  const HRESULT ready = state.context->GetData(frame->disjoint.Get(), &disjoint, sizeof(disjoint),
-                                               (flush ? 0u : D3D11_ASYNC_GETDATA_DONOTFLUSH));
-  if (ready == S_FALSE) return false;
-  frame->pending = false;
-  if (FAILED(ready) || disjoint.Frequency == 0u) {
-    ++state.window.rejected_frames;
-    return true;
-  }
-
   uint64_t frame_begin = 0u;
   uint64_t frame_end = 0u;
-  if (state.context->GetData(frame->frame_begin.Get(), &frame_begin, sizeof(frame_begin), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-      || state.context->GetData(frame->frame_end.Get(), &frame_end, sizeof(frame_end), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-      || frame_end <= frame_begin) {
+  for (const HRESULT result : {get(frame->frame_end.Get(), &frame_end, sizeof(frame_end)),
+                               get(frame->disjoint.Get(), &disjoint, sizeof(disjoint)),
+                               get(frame->frame_begin.Get(), &frame_begin, sizeof(frame_begin))}) {
+    if (result == S_FALSE) return false;
+    if (FAILED(result)) {
+      frame->pending = false;
+      ++state.window.rejected_frames;
+      return true;
+    }
+  }
+  if (disjoint.Frequency == 0u || frame_end <= frame_begin) {
+    frame->pending = false;
     ++state.window.rejected_frames;
     return true;
   }
   const double frame_ms = Ms(frame_end - frame_begin, disjoint.Frequency);
-  if (frame_ms > 1000.) {  // a clock jump, not a frame
-    ++state.window.rejected_frames;
-    return true;
-  }
   std::array<double, ID_COUNT> gpu_ms = {};
   std::array<uint32_t, ID_COUNT> scopes = {};
   for (const auto& interval : frame->intervals) {
+    if (!interval.ended) continue;
     uint64_t begin = 0u;
     uint64_t end = 0u;
-    if (!interval.ended
-        || state.context->GetData(frame->timestamps[interval.first_query].Get(), &begin, sizeof(begin), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-        || state.context->GetData(frame->timestamps[interval.first_query + 1u].Get(), &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-        || end < begin) {
-      continue;
-    }
+    const HRESULT begin_result = get(frame->timestamps[interval.first_query].Get(), &begin, sizeof(begin));
+    const HRESULT end_result = get(frame->timestamps[interval.first_query + 1u].Get(), &end, sizeof(end));
+    if (begin_result == S_FALSE || end_result == S_FALSE) return false;
+    if (begin_result != S_OK || end_result != S_OK || end < begin) continue;
     const double interval_ms = Ms(end - begin, disjoint.Frequency);
     if (interval_ms > frame_ms) continue;  // a jump of the counter inside the pass (disjoint frames)
     gpu_ms[interval.id] += interval_ms;
     ++scopes[interval.id];
+  }
+  frame->pending = false;
+  if (frame_ms > 1000.) {  // a clock jump, not a frame
+    ++state.window.rejected_frames;
+    return true;
   }
 
   auto add = [&](Window* window) {
