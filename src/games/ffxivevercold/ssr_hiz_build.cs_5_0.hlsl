@@ -33,10 +33,11 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint grou
       [unroll] for (uint x = 0u; x < 3u; ++x) {
         const uint2 p = first + uint2(x, y);
         if (!all(p <= last)) continue;
+        // Both loads up front (the material behind the surface test made them wait on each other).
         const float3 position = view_position.Load(int3(p, 0)).xyz;
+        const float4 material = gbuffer1.Load(int3(p, 0));
         bounds = SsrHizMerge(bounds, SsrHizTexel(position));
-        if (CUSTOM_SSR_DEBUG >= 1.5f
-            || (GiIsSurface(position) && SsrRoughness(gbuffer1.Load(int3(p, 0))) < CUSTOM_SSR_MAX_ROUGHNESS)) {
+        if (CUSTOM_SSR_DEBUG >= 1.5f || (GiIsSurface(position) && SsrRoughness(material) < CUSTOM_SSR_MAX_ROUGHNESS)) {
           const uint2 tile = (p >> 3u) - group_tile;
           if (all(tile < 2u)) {
             gs_marked[tile.y * 2u + tile.x] = 1u;

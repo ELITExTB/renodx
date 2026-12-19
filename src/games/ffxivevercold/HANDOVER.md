@@ -119,8 +119,9 @@ ray), and the temporal and blur taps skip unmarked tiles before reading resolved
 -1 there, skipped the same). Same result.
 Measured: section 1 SSR 0.562 -> 0.459 ms (Resolve 0.138 -> 0.066, Trace 0.147 -> 0.122), but
 Hi-Z 0.042 -> 0.077 (section 2: 0.054 -> 0.108, eating most of the gain there): one tile store per
-surface pixel. Now gathered per group (2x2 tiles in group shared memory, one store each);
-unmeasured.
+surface pixel. Now gathered per group (2x2 tiles in group shared memory, one store each):
+measured unchanged (0.078 / 0.110), so not the stores. The G-buffer 1 load sat behind the surface
+test (waiting on the first load); now both load up front; unmeasured.
 
 ## Sources
 
