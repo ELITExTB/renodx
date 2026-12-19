@@ -11,6 +11,7 @@
 // Reflection pass through.
 // Each 8x8 group loads its tile and the taps' border (1 pixel in pass A, 3 in pass B) once into
 // group shared memory, already prepared (compressed color, decoded normal); the taps read it there.
+// Groups without a blurred pixel skip that load.
 // Before including: SSR_BLUR_FINAL 0 (pass A) or 1 (pass B).
 #include "./ssr_common.hlsli"
 
@@ -33,6 +34,7 @@ RWTexture2D<float4> output : register(u0);
 groupshared float4 gs_color[BLUR_TEXELS];    // the averaged value (pass A: compressed)
 groupshared float4 gs_surface[BLUR_TEXELS];  // xyz normal, w roughness (below SSR_MIRROR_ROUGHNESS: no tap)
 groupshared float3 gs_position[BLUR_TEXELS];
+groupshared uint gs_any_blurred;  // a pixel of the 8x8 tile is blurred (else nothing is loaded)
 
 float4 SsrBlurInput(float4 texel) {
   return SSR_BLUR_FINAL ? texel : float4(SsrCompress(texel.rgb), texel.a);
@@ -44,9 +46,20 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint3 gro
   uint2 size;
   output.GetDimensions(size.x, size.y);
 
-  // The tile with its border (outside the screen: no tap). No early return before the group sync.
+  // Tiles without a blurred pixel (sky, no or mirror reflections) load nothing. No early return
+  // before the group syncs.
+  if (group_index == 0u) gs_any_blurred = 0u;
+  GroupMemoryBarrierWithGroupSync();
+  const bool inside = all(id.xy < size);
+  const float4 center_source = inside ? source.Load(int3(id.xy, 0)) : 0.f;
+  const bool blurred = inside && CUSTOM_SSR_DEBUG < 1.5f && resolved_surface.Load(int3(id.xy, 0)).z >= SSR_MIRROR_ROUGHNESS;
+  if (blurred) gs_any_blurred = 1u;
+  GroupMemoryBarrierWithGroupSync();
+
+  // The tile with its border (outside the screen: no tap).
   const int2 tile_origin = int2(group_id.xy * 8u) - BLUR_BORDER;
-  for (uint i = group_index; i < BLUR_TEXELS; i += 64u) {
+  const uint texels = gs_any_blurred != 0u ? BLUR_TEXELS : 0u;
+  for (uint i = group_index; i < texels; i += 64u) {
     const int2 texel = tile_origin + int2(i % BLUR_TILE, i / BLUR_TILE);
     float4 surface = float4(0.f, 0.f, 0.f, -1.f);
     float4 color = 0.f;
@@ -66,12 +79,11 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint3 gro
   }
   GroupMemoryBarrierWithGroupSync();
 
-  if (any(id.xy >= size)) return;
-  output[id.xy] = source.Load(int3(id.xy, 0));
-  if (CUSTOM_SSR_DEBUG >= 1.5f) return;
+  if (!inside) return;
+  output[id.xy] = center_source;
+  if (!blurred) return;  // near mirror, no reflection (-1), or a debug view other than Reflection
   const int center = (int(group_thread.y) + BLUR_BORDER) * BLUR_TILE + int(group_thread.x) + BLUR_BORDER;
   const float roughness = gs_surface[center].w;
-  if (roughness < SSR_MIRROR_ROUGHNESS) return;  // near mirror, or no reflection (-1)
   const float3 position = gs_position[center];
   const float3 normal = gs_surface[center].xyz;
   const float plane_tolerance = 0.02f + 0.01f * SsrDepth(position);

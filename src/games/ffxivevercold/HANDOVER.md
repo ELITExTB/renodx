@@ -81,6 +81,10 @@ tile plus the taps' border (1 pixel in pass A, 3 in pass B) once, with the color
 compressed (pass A) and the normal decoded; the taps read group shared memory instead of 27
 texture loads per pixel. Outside the screen counts as no reflection (roughness -1), which the
 taps skip like the bounds check did. Same math, same result.
+Measured (full benchmark run): Blur 0.463 -> 0.502 ms, slower: every group loaded its whole tile
+(196 texels x 3 textures in pass B), also where no pixel is blurred (sky, no or mirror
+reflections), which the old shader left after two loads. Now such groups skip the tile (a group
+wide flag first); unmeasured.
 
 ## Sources
 
