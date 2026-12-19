@@ -372,9 +372,13 @@ inline bool PipelinesReady() {
 
 inline void PushViews(reshade::api::command_list* cmd_list, reshade::api::descriptor_type type,
                       uint32_t slot, std::initializer_list<reshade::api::resource_view> views) {
-  std::array<reshade::api::resource_view, 8> list = {};
+  // Up to 16 views per call (D3D11 has 128 SRV and 8 UAV slots per stage; the SSR passes bind 9).
+  std::array<reshade::api::resource_view, 16> list = {};
   uint32_t count = 0;
-  for (auto view : views) list[count++] = view;
+  for (auto view : views) {
+    if (count == list.size()) break;
+    list[count++] = view;
+  }
   cmd_list->push_descriptors(
       reshade::api::shader_stage::compute, reshade::api::pipeline_layout{0u}, 0,
       reshade::api::descriptor_table_update{{}, slot, 0, count, type, list.data()});
