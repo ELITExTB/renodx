@@ -14,6 +14,8 @@
   Temporal, Blur).
 - Screen Space Reflections: the resolve and temporal passes write each pixel once, and the
   temporal pass skips the mirror history fetch on rough surfaces, where it wasn't used.
+- Screen Space Reflections: 8x8 tiles without a reflection are skipped by the temporal and blur
+  passes (marked by the resolve, read by the composite).
 
 ### Added
 - Up to date with the FFXIV mod (ffxiv-modernize, Dec 17, 2026), with everything new there:

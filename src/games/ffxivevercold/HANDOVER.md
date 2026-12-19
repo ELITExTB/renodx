@@ -91,6 +91,14 @@ Resolve and temporal (unmeasured): each full res output is written once (both cl
 float4 targets first, then wrote them again), and the temporal pass fetches the virtual image's
 history only where it counts (roughness below 0.5, or no history of the surface itself; above,
 the blend took the surface alone anyway). Same result.
+Measured: noise (Resolve -5 / -1 %, Temporal +3 / +1 %). But temporal and blur cost about the same
+in light and heavy sections (Temporal 0.28-0.34, Blur 0.41-0.58 ms) while the trace grows 4.5x:
+their cost was the pixels without a reflection, copied through three full res targets.
+Tile classification (unmeasured): ssr_resolve marks 8x8 tiles with a reflection surface (all in a
+debug view) in an r8_uint texture per history pair (cleared first); temporal, blur A and blur B
+skip unmarked tiles entirely, the composite reads the mark at t22 (ssr_sample.hlsli), and the
+temporal pass treats a history texel of a tile unmarked last frame as 0 with count 0, its value
+before. Same result.
 
 ## Sources
 

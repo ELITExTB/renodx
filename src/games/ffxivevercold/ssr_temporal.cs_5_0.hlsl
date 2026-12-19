@@ -17,6 +17,8 @@
 // compressed colors (SsrCompress). With a still camera and a settled history the current frame may
 // only differ from it by a bounded step (single bright hits don't flash in). No history
 // (disocclusion, first frame): the current frame alone, the count starts over.
+// Only tiles marked by ssr_resolve are written; a history texel in a tile last frame didn't mark
+// counts as no reflection (0, count 0), which it was before the tiles skipped it.
 // Output: premultiplied color (rgb * confidence, confidence), read by the composite at t21, and the
 // frame count per pixel; both are next frame's history (ssr.hpp swaps two pairs).
 // Debug views: 2 Reprojection, 3 Raw Trace, 4 Resolved pass ssr_resolve's result through, 5 History
@@ -29,6 +31,8 @@ Texture2D<float4> resolved_surface : register(t2);  // normal (octahedral), roug
 Texture2D<float4> history : register(t3);           // last frame's output, unbound without
 Texture2D<float> history_count : register(t4);
 Texture2D<float4> previous_position : register(t5);  // last frame's view positions, unbound without
+Texture2D<uint> tiles : register(t6);                // this frame's tile marks (ssr_resolve)
+Texture2D<uint> previous_tiles : register(t7);       // last frame's, for the history
 RWTexture2D<float4> output : register(u0);
 RWTexture2D<float> output_count : register(u1);
 
@@ -57,9 +61,10 @@ bool SsrFetchHistory(float2 pixel_center, int2 size, float3 expected, float3 pre
                           ? GiIsSurface(previous) && abs(dot(previous - expected, previous_normal)) < plane_tolerance
                           : GiReprojectionError(previous, expected) < 1.f;
     if (!same) continue;
-    const float4 texel = history.Load(int3(tap, 0));
+    const bool marked = previous_tiles.Load(int3(tap >> 3, 0)) != 0u;
+    const float4 texel = marked ? history.Load(int3(tap, 0)) : 0.f;
     value += weight * float4(SsrCompress(texel.rgb), texel.a);
-    count += weight * history_count.Load(int3(tap, 0));
+    count += weight * (marked ? history_count.Load(int3(tap, 0)) : 0.f);
     weight_sum += weight;
   }
   if (weight_sum < 0.05f) return false;
@@ -73,6 +78,7 @@ void main(uint3 id : SV_DispatchThreadID) {
   uint2 size;
   output.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
+  if (tiles.Load(int3(id.xy >> 3u, 0)) == 0u) return;
 
   // Each output is written once: here where the current frame passes through as is, else at the end.
   const float4 current = resolved.Load(int3(id.xy, 0));

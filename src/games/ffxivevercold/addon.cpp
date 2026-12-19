@@ -140,7 +140,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   if (replace_composite) {
     shader_types::Bind(cmd_list, composite::SHADER_TYPE_SLOT);
   }
-  composite::OnDraw(cmd_list, replace_composite, ssr::CompositeView(cmd_list));
+  composite::OnDraw(cmd_list, replace_composite, ssr::CompositeViews(cmd_list));
   return true;
 }
 

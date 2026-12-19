@@ -9,12 +9,14 @@
 // result. Pass A (ssr_blur_a): history -> resolved (free after the temporal pass); pass B
 // (ssr_blur_b): resolved -> blurred, read by the composite at t21. Debug views other than
 // Reflection pass through.
+// Only tiles marked by ssr_resolve are blurred (the others have no reflection; ssr.hpp).
 // Before including: SSR_BLUR_FINAL 0 (pass A) or 1 (pass B).
 #include "./ssr_common.hlsli"
 
 Texture2D<float4> view_position : register(t0);     // the game's g_SamplerViewPosition
 Texture2D<float4> source : register(t1);            // pass A: ssr_temporal's output, B: pass A's
 Texture2D<float4> resolved_surface : register(t2);  // normal (octahedral), roughness (-1 none), hit distance
+Texture2D<uint> tiles : register(t3);               // ssr_resolve's tile marks, 8x8 pixels per texel
 RWTexture2D<float4> output : register(u0);
 
 float4 SsrBlurInput(float4 texel) {
@@ -26,6 +28,7 @@ void main(uint3 id : SV_DispatchThreadID) {
   uint2 size;
   output.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
+  if (tiles.Load(int3(id.xy >> 3u, 0)) == 0u) return;
 
   const float4 center = source.Load(int3(id.xy, 0));
   output[id.xy] = center;
