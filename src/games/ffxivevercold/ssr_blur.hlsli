@@ -19,9 +19,16 @@ Texture2D<float4> source : register(t1);            // pass A: ssr_temporal's ou
 Texture2D<float4> resolved_surface : register(t2);  // normal (octahedral), roughness (-1 none), hit distance
 RWTexture2D<float4> output : register(u0);
 
-static const int BLUR_BORDER = SSR_BLUR_FINAL ? 3 : 1;  // the widest tap spacing
-static const int BLUR_TILE = 8 + 2 * BLUR_BORDER;
-static const uint BLUR_TEXELS = BLUR_TILE * BLUR_TILE;
+// Macros: fxc needs literal array sizes for group shared memory.
+#if SSR_BLUR_FINAL
+#define BLUR_BORDER 3  // the widest tap spacing
+#define BLUR_TILE 14
+#define BLUR_TEXELS 196
+#else
+#define BLUR_BORDER 1
+#define BLUR_TILE 10
+#define BLUR_TEXELS 100
+#endif
 
 groupshared float4 gs_color[BLUR_TEXELS];    // the averaged value (pass A: compressed)
 groupshared float4 gs_surface[BLUR_TEXELS];  // xyz normal, w roughness (below SSR_MIRROR_ROUGHNESS: no tap)
