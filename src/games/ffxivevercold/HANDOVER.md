@@ -117,6 +117,10 @@ view), cleared before it. The trace skips texels whose traced pixel lies in an u
 writes), the resolve skips unmarked tiles and rays from them (before: no surface there, so no
 ray), and the temporal and blur taps skip unmarked tiles before reading resolved_surface (before:
 -1 there, skipped the same). Same result.
+Measured: section 1 SSR 0.562 -> 0.459 ms (Resolve 0.138 -> 0.066, Trace 0.147 -> 0.122), but
+Hi-Z 0.042 -> 0.077 (section 2: 0.054 -> 0.108, eating most of the gain there): one tile store per
+surface pixel. Now gathered per group (2x2 tiles in group shared memory, one store each);
+unmeasured.
 
 ## Sources
 
