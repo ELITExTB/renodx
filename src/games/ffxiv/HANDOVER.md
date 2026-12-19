@@ -985,6 +985,10 @@ as before, verified by Melchior's review for SSR.
   cascade atlas must be a multiple of 16 texels wide (the scatter's groups), far map UAV unbound
   when unused, `t8` unbound after the resolve, comment fixes. In-game Clear + Scatter is higher
   than in the benchmark mostly through BetterShadows (4096 atlas): 0.18 -> 0.59 ms (Tom, Dec 19).
+- Not possible with fxc (cs_5_0): returning early from the scatter for culled tiles and blocks of
+  1 and 2 before the reduction's group syncs (Melchior's finding 3). fxc rejects any group sync
+  after such a return (X4026), also when the path is decided by one thread and shared through
+  group shared memory with syncs around it. Tried on branch `ffxiv-scatteropt` (Dec 19), dropped.
 
 ## Hue Shift and PsychoV (Dec 2026)
 
