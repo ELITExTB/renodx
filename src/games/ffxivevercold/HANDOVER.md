@@ -87,6 +87,10 @@ reflections), which the old shader left after two loads. Now such groups skip th
 wide flag first). Measured per benchmark section: section 1 Blur 0.411 -> 0.363, section 2
 (124-210 s) 0.496 -> 0.518; about even over the run, slower where it matters. Reverted to the
 original blur: the texture cache already serves its neighbor loads (commits 82914964, 814ebc1b).
+Resolve and temporal (unmeasured): each full res output is written once (both cleared their two
+float4 targets first, then wrote them again), and the temporal pass fetches the virtual image's
+history only where it counts (roughness below 0.5, or no history of the surface itself; above,
+the blend took the surface alone anyway). Same result.
 
 ## Sources
 

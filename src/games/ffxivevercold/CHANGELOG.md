@@ -12,6 +12,8 @@
   the threads.
 - Performance page: Screen Space Reflections split into its passes (Hi-Z, Trace, Resolve,
   Temporal, Blur).
+- Screen Space Reflections: the resolve and temporal passes write each pixel once, and the
+  temporal pass skips the mirror history fetch on rough surfaces, where it wasn't used.
 
 ### Added
 - Up to date with the FFXIV mod (ffxiv-modernize, Dec 17, 2026), with everything new there:

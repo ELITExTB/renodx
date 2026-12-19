@@ -38,17 +38,21 @@ void main(uint3 id : SV_DispatchThreadID) {
   uint2 size;
   resolved.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
-  resolved[id.xy] = 0.f;
-  resolved_surface[id.xy] = float4(0.f, 0.f, -1.f, 0.f);
+  // Each output is written once (no clear first: these are full res float4 targets).
   uint2 half_size;
   traced_color.GetDimensions(half_size.x, half_size.y);
 
+  // Debug views Reprojection and Raw Trace: no reflection surface for the temporal pass.
+  if (CUSTOM_SSR_DEBUG >= 1.5f && CUSTOM_SSR_DEBUG < 3.5f) resolved_surface[id.xy] = float4(0.f, 0.f, -1.f, 0.f);
   // Debug View "Reprojection": whether last frame saw the same surface at this pixel. Green: yes,
   // red: another one (disocclusion; whole areas would mean wrong previous matrices), yellow: off
   // screen last frame, blue: no last frame.
   if (CUSTOM_SSR_DEBUG >= 1.5f && CUSTOM_SSR_DEBUG < 2.5f) {
     const float3 position = view_position.Load(int3(id.xy, 0)).xyz;
-    if (!GiIsSurface(position)) return;
+    if (!GiIsSurface(position)) {
+      resolved[id.xy] = 0.f;
+      return;
+    }
     uint2 previous_size;
     previous_position.GetDimensions(previous_size.x, previous_size.y);
     float3 check = float3(0.f, 0.f, 0.3f);
@@ -71,7 +75,11 @@ void main(uint3 id : SV_DispatchThreadID) {
   }
 
   SsrSurface surface;
-  if (!SsrLoadSurface(view_position, gbuffer, gbuffer1, gbuffer4, int2(id.xy), surface)) return;
+  if (!SsrLoadSurface(view_position, gbuffer, gbuffer1, gbuffer4, int2(id.xy), surface)) {
+    resolved[id.xy] = 0.f;
+    resolved_surface[id.xy] = float4(0.f, 0.f, -1.f, 0.f);
+    return;
+  }
   const float3 view = normalize(-surface.position);
   const float alpha = max(surface.roughness * surface.roughness, 0.0025f);
   const float n_dot_v = dot(surface.normal, view);
@@ -145,8 +153,6 @@ void main(uint3 id : SV_DispatchThreadID) {
   }
   const bool hits = weight_sum > 1e-5f && color_weight > 1e-5f;
   resolved_surface[id.xy] = float4(SsrOctEncode(surface.normal), surface.roughness, hits ? distance_sum / color_weight : 0.f);
-  if (!hits) return;
-  const float confidence = saturate(confidence_sum / weight_sum);
-  const float3 color = SsrExpand(color_sum / color_weight);
-  resolved[id.xy] = float4(color * confidence, confidence);
+  const float confidence = hits ? saturate(confidence_sum / weight_sum) : 0.f;
+  resolved[id.xy] = hits ? float4(SsrExpand(color_sum / color_weight) * confidence, confidence) : 0.f;
 }

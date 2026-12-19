@@ -74,13 +74,16 @@ void main(uint3 id : SV_DispatchThreadID) {
   output.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
 
+  // Each output is written once: here where the current frame passes through as is, else at the end.
   const float4 current = resolved.Load(int3(id.xy, 0));
-  output[id.xy] = current;
-  output_count[id.xy] = 0.f;
-  // Reprojection, Raw Trace, Resolved: ssr_resolve's output as is (the history starts over after).
-  if (CUSTOM_SSR_DEBUG >= 1.5f && CUSTOM_SSR_DEBUG < 4.5f) return;
   const float4 surface = resolved_surface.Load(int3(id.xy, 0));
-  if (surface.z < 0.f) return;  // no reflection here
+  // Reprojection, Raw Trace, Resolved: ssr_resolve's output as is (the history starts over after);
+  // no reflection here.
+  if ((CUSTOM_SSR_DEBUG >= 1.5f && CUSTOM_SSR_DEBUG < 4.5f) || surface.z < 0.f) {
+    output[id.xy] = current;
+    output_count[id.xy] = 0.f;
+    return;
+  }
   const float3 position = view_position.Load(int3(id.xy, 0)).xyz;
   const float3 normal = SsrOctDecode(surface.xy);
   const float roughness = surface.z;
@@ -145,7 +148,9 @@ void main(uint3 id : SV_DispatchThreadID) {
     float virtual_count = 0.f;
     bool virtual_found = false;
     float virtual_motion = 0.f;
-    if (hit_distance > 0.f) {
+    // The virtual image only counts below roughness 0.5 or without the surface's history (the blend
+    // below), so it isn't fetched otherwise.
+    if (hit_distance > 0.f && (roughness < 0.5f || !surface_found)) {
       const float3 virtual_point = position * (1.f + hit_distance / max(length(position), 1e-4f));
       const float4 virtual_clip = GiTransform(GI_PROJECTION_PREV, GiViewToPrevView(virtual_point));
       if (virtual_clip.w > 0.f) {
@@ -167,6 +172,7 @@ void main(uint3 id : SV_DispatchThreadID) {
   if (CUSTOM_SSR_DEBUG >= 4.5f) {
     // History: count 0 keeps the real history out while the colors below are written.
     output[id.xy] = float4(has_history ? float3(0.f, 1.f - virtual_amount, virtual_amount) * 0.5f : float3(0.6f, 0.f, 0.f), 1.f);
+    output_count[id.xy] = 0.f;
     return;
   }
 
