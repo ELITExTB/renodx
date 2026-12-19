@@ -988,7 +988,9 @@ as before, verified by Melchior's review for SSR.
 - Scatter early returns (Melchior's finding 3, branch `ffxiv-scatteropt`, unmeasured): the path
   is decided per group from SV_GroupID (cascade, captured, tile culling, block size); culled tiles
   and blocks of 1 and 2 return before the group syncs, blocks of 2 write from the gathered depth.
-  Same result. Risk: fxc rejects group syncs after returns it can't prove uniform.
+  Same result. fxc rejected the returns before the syncs (X4026: values from buffer loads count as
+  varying); now the first thread decides the path and it goes through group shared memory (write,
+  sync, read, sync), the form fxc's message suggests.
 
 ## Hue Shift and PsychoV (Dec 2026)
 

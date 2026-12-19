@@ -14,7 +14,9 @@
 // casters deep inside the near map are written to the near map only: a far map texel read just
 // outside it covers at most 32 far texels (its coarsest mip), the rest is never read.
 // Tiles whose casters can't land in the far map at all (the wide far cascades) load nothing.
-// Those, and blocks of 1 and 2, return before the group syncs (all decided per group).
+// Those, and blocks of 1 and 2, return before the reduction's group syncs. The path is the same for
+// the whole group, but fxc can't tell from buffer loads: it goes through group shared memory (one
+// thread writes it, a sync, all read it, a sync), which fxc accepts as uniform.
 #include "./sky_occlusion_common.hlsli"
 
 Texture2D<float> g_CascadeAtlasT : register(t20);  // cascades stacked vertically, square
@@ -28,7 +30,8 @@ static const uint TILE = 16u;
 static const float FAR_READ_MARGIN_TEXELS = 34.f;  // the coarsest mip (32 texels) and rounding
 
 groupshared float gs_height[64];
-groupshared uint gs_index[64];  // texel in the tile: y * TILE + x
+groupshared uint gs_index[64];
+groupshared uint gs_path;  // 0: nothing to write, else the block size  // texel in the tile: y * TILE + x
 
 // Cascade texel -> clip xy. The game's cascade viewports start half a texel in (FFXIV's half pixel
 // offset), so texel x is at clip x = 2 * x / size - 1.
@@ -73,12 +76,10 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_id : SV_GroupID, ui
   g_CascadeAtlasT.GetDimensions(size.x, size.y);
   // Everything that decides the path is the group's (its 16x16 texel tile; the cascades are a
   // multiple of 16 texels wide, sky_occlusion.hpp): culled tiles and blocks of 1 or 2 return before
-  // the group syncs, which only blocks of 4 and 8 need.
+  // the reduction's group syncs, which only blocks of 4 and 8 need.
   const uint2 tile_origin = group_id.xy * TILE;
   const uint cascade = min(tile_origin.y / size.x, SKY_MAX_CASCADES - 1u);
   const float4x4 cascade_to_sky = LoadSkyMatrix(g_SkyData, SKY_DATA_CASCADES + cascade * 4u);
-  // Outside the atlas, or no camera captured for this cascade (all zero).
-  if (any(tile_origin >= size) || tile_origin.y / size.x >= SKY_MAX_CASCADES || cascade_to_sky[3].w != 1.f) return;
 
   // Block size: near map texel / cascade texel (a clip unit is half the cascade's width).
   const float4 near_map = g_SkyData[SKY_DATA_NEAR_MAP];
@@ -88,18 +89,29 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_id : SV_GroupID, ui
   const uint block = (uint)clamp(exp2(floor(log2(max(near_texel / cascade_texel, 1.f)))), 1.f, float(MAX_BLOCK));
   const uint2 tile = uint2(tile_origin.x, tile_origin.y - cascade * size.x);
 
-  // The tile's casters land between its corners at depth 0 and 1 (orthographic: affine): outside
-  // the far map (which contains the near map), nothing to load.
-  float2 low = 1e30f;
-  float2 high = -1e30f;
-  [unroll]
-  for (uint corner = 0u; corner < 8u; ++corner) {
-    const uint2 texel = tile + uint2(corner & 1u, (corner >> 1u) & 1u) * TILE;
-    const float2 xy = mul(cascade_to_sky, float4(CascadeClip(texel, float(size.x)), float(corner >> 2u), 1.f)).xy;
-    low = min(low, xy);
-    high = max(high, xy);
+  // Outside the atlas, or no camera captured for this cascade (all zero): nothing. Else the tile's
+  // casters land between its corners at depth 0 and 1 (orthographic: affine): outside the far map
+  // (which contains the near map), nothing to load. Decided by the first thread for the group.
+  if (group_index == 0u) {
+    bool active = all(tile_origin < size) && tile_origin.y / size.x < SKY_MAX_CASCADES && cascade_to_sky[3].w == 1.f;
+    if (active) {
+      float2 low = 1e30f;
+      float2 high = -1e30f;
+      [unroll]
+      for (uint corner = 0u; corner < 8u; ++corner) {
+        const uint2 texel = tile + uint2(corner & 1u, (corner >> 1u) & 1u) * TILE;
+        const float2 xy = mul(cascade_to_sky, float4(CascadeClip(texel, float(size.x)), float(corner >> 2u), 1.f)).xy;
+        low = min(low, xy);
+        high = max(high, xy);
+      }
+      active = all(high >= far_map.xy - far_map.z) && all(low <= far_map.xy + far_map.z);
+    }
+    gs_path = active ? block : 0u;
   }
-  if (any(high < far_map.xy - far_map.z) || any(low > far_map.xy + far_map.z)) return;
+  GroupMemoryBarrierWithGroupSync();
+  const uint path = gs_path;
+  GroupMemoryBarrierWithGroupSync();
+  if (path == 0u) return;
 
   // Top left texel of this thread's quad.
   const uint2 quad = vThreadID.xy * 2u;
@@ -116,7 +128,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_id : SV_GroupID, ui
     if (heights[i] > heights[best_quad]) best_quad = i;
   }
 
-  if (block == 1u) {
+  if (path == 1u) {
     // Every texel itself.
     const float2 clip = CascadeClip(local, float(size.x));
     [unroll]
@@ -127,7 +139,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_id : SV_GroupID, ui
     }
     return;
   }
-  if (block == 2u) {
+  if (path == 2u) {
     // The quad is the block: its highest texel, depth already loaded.
     if (heights[best_quad] < 0.f) return;
     const uint2 texel = local + uint2(best_quad & 1u, best_quad >> 1u);
@@ -142,7 +154,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_id : SV_GroupID, ui
   [unroll]
   for (uint span = 1u; span < MAX_BLOCK / 2u; span *= 2u) {
     GroupMemoryBarrierWithGroupSync();
-    const bool leader = 2u * span < block && all((group_thread.xy & (2u * span - 1u)) == 0u);
+    const bool leader = 2u * span < path && all((group_thread.xy & (2u * span - 1u)) == 0u);
     float best = gs_height[group_index];
     uint best_index = gs_index[group_index];
     if (leader) {
@@ -168,7 +180,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_id : SV_GroupID, ui
   GroupMemoryBarrierWithGroupSync();
 
   // One write per block, from its top left thread.
-  if (any((group_thread.xy & (block / 2u - 1u)) != 0u)) return;
+  if (any((group_thread.xy & (path / 2u - 1u)) != 0u)) return;
   const float best_height = gs_height[group_index];
   if (best_height < 0.f) return;
   const uint winner = gs_index[group_index];
