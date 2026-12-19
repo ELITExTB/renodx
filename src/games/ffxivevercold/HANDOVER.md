@@ -84,7 +84,9 @@ taps skip like the bounds check did. Same math, same result.
 Measured (full benchmark run): Blur 0.463 -> 0.502 ms, slower: every group loaded its whole tile
 (196 texels x 3 textures in pass B), also where no pixel is blurred (sky, no or mirror
 reflections), which the old shader left after two loads. Now such groups skip the tile (a group
-wide flag first); unmeasured.
+wide flag first). Measured per benchmark section: section 1 Blur 0.411 -> 0.363, section 2
+(124-210 s) 0.496 -> 0.518; about even over the run, slower where it matters. Reverted to the
+original blur: the texture cache already serves its neighbor loads (commits 82914964, 814ebc1b).
 
 ## Sources
 
