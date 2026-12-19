@@ -990,6 +990,30 @@ as before, verified by Melchior's review for SSR.
   after such a return (X4026), also when the path is decided by one thread and shared through
   group shared memory with syncs around it. Tried on branch `ffxiv-scatteropt` (Dec 19), dropped.
 
+## Review by Balthasar (Astra, Dec 19, 2026), verified against the code
+
+Read-only review of `e0acc424`. Verified and fixed (package A):
+- GT-VBAO `SectorMask` (mod and `AO_0xB88AE7DF`): an empty interval beyond the horizon saturated
+  both ends to 1 and still set sector 31; now returns 0 when `t1 <= t0`.
+- GI composite: with no fitting tap the closest one was used unweighted (a thin railing before a
+  lit wall took the wall's bounce light); now faded out with its relative depth difference (full
+  up to 10 %, none from 30 %). Changes the look on thin foreground objects slightly.
+- Performance timers: `custom_shaders.at()` at attach threw for a hash missing from the table (a
+  game patch); now logged and skipped.
+- Composite copy: only replaces the draw when its probes were bound (`CompositeReady`), and the
+  probe copy honours the D3D11.1 constant range of b2.
+- Fog: a failed scene copy binds null at t20 (the point lights can leave G-buffer 1 there).
+Verified, not fixed (Tom uses no Dalamud windows outside the game): a second swapchain on the
+game's device (Dalamud multi-viewport windows) shares and destroys the scRGB final pass
+resources (`DeviceData`) and its presents reset the frame histories (scene copy, positions, AO,
+GI, SSR). Fix if a user reports it: a game swapchain owner check in the frame callbacks, the final
+pass resources per swapchain.
+Low priority / not fixed: SSR debug views land in next frame's scene copy (only while a debug
+view is on); full AO targets kept when switching to half res (~105 MB at 3440x1440); far map kept
+allocated below 120 m (21 MB). Speculative, no trigger found: depth 0 as a surface in the CORTAO
+prepass (the game clears to 1), foreign command lists in the sky capture, AO output vector vs.
+loader thread destruction, D3D11.1 offsets in the cascade capture, same-value tile mark stores.
+
 ## Hue Shift and PsychoV (Dec 2026)
 
 Feedback after 1.9.0: Solution Nine neon nearly white with PsychoV, fine with RenoDRT. Cause,

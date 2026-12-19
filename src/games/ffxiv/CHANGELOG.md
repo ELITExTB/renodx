@@ -18,6 +18,14 @@ Before a release, `## Unreleased` is renamed to the version.
 - Performance page: Sky Occlusion and Screen Space Reflections are split into their passes, and
   CORTAO's main pass has its own row.
 
+### Fixed
+- GT-VBAO: an occluder entirely beyond the horizon no longer blocks a sliver of sky.
+- Global Illumination: thin objects in front of a lit wall (railings, branches) no longer take the
+  wall's bounce light.
+- More robust against failures: the mod's composite falls back to the game's when its probes
+  can't be prepared, a failed fog copy no longer leaves an old texture bound, and a shader missing
+  after a game patch no longer stops the addon from loading.
+
 ## 1.15.0
 
 ### Changed

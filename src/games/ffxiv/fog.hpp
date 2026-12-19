@@ -91,7 +91,13 @@ inline bool OnDraw(reshade::api::command_list* cmd_list) {
     return true;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  if (!CopyScene(context)) return true;  // the shader falls back to the vanilla color (t20 unbound)
+  if (!CopyScene(context)) {
+    // The shader falls back to the vanilla color with t20 unbound: bind null (an earlier pass may
+    // have left something there, e.g. the point lights' G-buffer 1).
+    ID3D11ShaderResourceView* none = nullptr;
+    context->PSSetShaderResources(SCENE_SLOT, 1u, &none);
+    return true;
+  }
   ID3D11ShaderResourceView* view = state.scene_copy_srv.Get();
   context->PSSetShaderResources(SCENE_SLOT, 1u, &view);
   state.bound = true;

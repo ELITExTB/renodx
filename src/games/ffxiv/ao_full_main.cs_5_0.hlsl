@@ -52,6 +52,9 @@ float SliceIntegral(float h, float n, float cos_n, float sin_n) {
 uint SectorMask(float a, float b, float n) {
   float t0 = saturate((a - (n - AO_PI_HALF)) / AO_PI);
   float t1 = saturate((b - (n - AO_PI_HALF)) / AO_PI);
+  // An empty interval covers no sector (both ends beyond the same horizon saturate to one value,
+  // and the quantization below would still set that edge's sector).
+  if (t1 <= t0) return 0u;
   uint start = min((uint)(t0 * 32.f), 31u);
   uint end = (uint)ceil(t1 * 32.f);
   uint count = end > start ? end - start : 0u;

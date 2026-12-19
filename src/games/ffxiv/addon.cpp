@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <format>
 #include <shared_mutex>
 #include <span>
 #include <string>
@@ -106,6 +107,12 @@ bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index
 // its ambient probes and the screen space reflections). SSR needs the copy too.
 bool ReplaceComposite(reshade::api::command_list*) {
   return user_settings::replace_composite != 0.f || ssr::Enabled();
+}
+
+// The copy only replaces the draw when its probes (and the SSR views) are bound: else the game's own
+// composite draws (the copy would read no probes, far too dark).
+bool CompositeReady(reshade::api::command_list*) {
+  return composite::state.bound;
 }
 
 // Water reflections: the mod's trace and mix in the game's half resolution water chain
@@ -288,7 +295,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
      {
          .crc32 = 0x3ED01E99,
          .code = __0x3ED01E99,
-         .on_replace = &ReplaceComposite,
+         .on_replace = &CompositeReady,
          .on_draw = &OnBackgroundCompositeDraw,
          .on_drawn = &composite::OnDrawn,
      }},  // Background composite: GI and SSR passes before it; the mod's copy with SSR (or the A/B test)
@@ -664,8 +671,16 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     // The game draws the mod replaces, timed for the Performance page (game passes): the few
     // fullscreen ones per draw, the point lights as spans (performance.hpp).
-    auto time_draws = [](uint32_t crc32, performance::Id id) {
-      performance::TimeDraws(&custom_shaders.at(crc32), id);
+    // A hash missing from the table (e.g. renamed after a game patch) is logged and not timed.
+    auto find_shader = [](uint32_t crc32) -> renodx::mods::shader::CustomShader* {
+      const auto it = custom_shaders.find(crc32);
+      if (it != custom_shaders.end()) return &it->second;
+      reshade::log::message(reshade::log::level::warning,
+                            std::format("ffxiv: performance timer for unknown shader 0x{:08X}", crc32).c_str());
+      return nullptr;
+    };
+    auto time_draws = [&](uint32_t crc32, performance::Id id) {
+      if (auto* shader = find_shader(crc32)) performance::TimeDraws(shader, id);
     };
     time_draws(0xB88AE7DF, performance::AO_PASS);
     time_draws(0xD31DE90F, performance::BLOOM_PASSES);
@@ -687,7 +702,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       }
     }
     for (const auto& [crc32, code] : point_lights::kShaders) {
-      performance::TimeSpans(&custom_shaders.at(crc32), performance::POINT_LIGHTS);
+      if (auto* shader = find_shader(crc32)) performance::TimeSpans(shader, performance::POINT_LIGHTS);
     }
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);

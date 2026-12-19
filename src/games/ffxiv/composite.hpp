@@ -51,10 +51,12 @@ inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced,
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
 
+  // Not bound (the replacement then doesn't draw, CompositeReady in addon.cpp) until all succeeded.
+  state.bound = false;
   ComPtr<ID3D11Buffer> ambient;
   UINT first_constant = 0u;
+  UINT num_constants = 0u;  // 0: the whole buffer (D3D11.0 binding)
   if (ComPtr<ID3D11DeviceContext1> context1; SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(&context1)))) {
-    UINT num_constants = 0u;
     context1->PSGetConstantBuffers1(AMBIENT_SLOT, 1u, &ambient, &first_constant, &num_constants);
   } else {
     context->PSGetConstantBuffers(AMBIENT_SLOT, 1u, &ambient);
@@ -62,10 +64,13 @@ inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced,
   if (ambient == nullptr) return;
   D3D11_BUFFER_DESC ambient_desc;
   ambient->GetDesc(&ambient_desc);
+  // The bound range: the buffer from the offset on, at most the constants the binding covers.
+  const UINT bound_end = num_constants != 0u ? std::min((first_constant + num_constants) * 16u, ambient_desc.ByteWidth)
+                                             : ambient_desc.ByteWidth;
   const UINT probes_begin = first_constant * 16u + HEADER_BYTES;
-  if (probes_begin >= ambient_desc.ByteWidth) return;
+  if (probes_begin >= bound_end) return;
   // A smaller buffer holds fewer probes; the shader reads only the first param_num.
-  const UINT probes_end = std::min(probes_begin + PROBE_BYTES * PROBE_COUNT, ambient_desc.ByteWidth);
+  const UINT probes_end = std::min(probes_begin + PROBE_BYTES * PROBE_COUNT, bound_end);
 
   if (state.probes_srv == nullptr) {
     ComPtr<ID3D11Device> device;
