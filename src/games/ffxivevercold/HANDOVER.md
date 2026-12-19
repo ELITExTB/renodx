@@ -103,6 +103,14 @@ Measured (benchmark, same sections as v0): section 1 Temporal 0.277 -> 0.065, Bl
 (GPU frame -0.29 ms); section 2 Temporal 0.284 -> 0.173, Blur 0.486 -> 0.335 (-0.18 ms); score
 13940 -> 14209. Background composite unchanged or slightly faster. Visuals still to be checked in
 the main mod (no clean mirrors in the benchmark).
+Melchior's review (Dec 19): bit-identical on all normal and debug paths, history and tile marks
+always of the same frame, no reader of stale data in unmarked tiles, no slot collisions. Applied:
+the blur writes each pixel once, and the temporal pass binds last frame's count and tile marks
+only together with the history. Not applied: one tile store per group in the resolve (needs a
+group sync before its early returns). His further ideas, in order: tiles marked already in the
+Hi-Z build so resolve and trace skip empty tiles too (exact); rough rays with fewer trace
+iterations and range, and stopping at Hi-Z level 1 (both change the look slightly); a branchless
+DDA loop and one hardware trilinear fetch for rough hits (the latter changes the look slightly).
 
 ## Sources
 

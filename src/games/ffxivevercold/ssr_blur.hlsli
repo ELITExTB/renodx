@@ -30,12 +30,15 @@ void main(uint3 id : SV_DispatchThreadID) {
   if (any(id.xy >= size)) return;
   if (tiles.Load(int3(id.xy >> 3u, 0)) == 0u) return;
 
+  // Written once: as is where nothing is blurred, else the average at the end.
   const float4 center = source.Load(int3(id.xy, 0));
-  output[id.xy] = center;
-  if (CUSTOM_SSR_DEBUG >= 1.5f) return;
   const float4 surface = resolved_surface.Load(int3(id.xy, 0));
   const float roughness = surface.z;
-  if (roughness < SSR_MIRROR_ROUGHNESS) return;  // near mirror, or no reflection (-1)
+  // Debug views other than Reflection; near mirror, or no reflection (-1).
+  if (CUSTOM_SSR_DEBUG >= 1.5f || roughness < SSR_MIRROR_ROUGHNESS) {
+    output[id.xy] = center;
+    return;
+  }
   const float3 position = view_position.Load(int3(id.xy, 0)).xyz;
   const float3 normal = SsrOctDecode(surface.xy);
   const float plane_tolerance = 0.02f + 0.01f * SsrDepth(position);

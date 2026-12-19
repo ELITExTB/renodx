@@ -255,12 +255,14 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
     scope.reset();
     scope.emplace(cmd_list, performance::SSR_TEMPORAL);
-    // Last frame's history only if it was written last frame, with last frame's positions.
+    // Last frame's history (with its count and tile marks) only if it was written last frame, with
+    // last frame's positions.
+    const bool history = state.history_valid && previous_srv != nullptr;
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), state.resolved.srv, state.resolved_surface.srv,
-                                     (state.history_valid && previous_srv != nullptr) ? state.history[state.history_index].srv
-                                                                                       : reshade::api::resource_view{0u},
-                                     state.history_count[state.history_index].srv, as_view(previous_srv),
-                                     state.tiles[latest].srv, state.tiles[state.history_index].srv});
+                                     history ? state.history[state.history_index].srv : reshade::api::resource_view{0u},
+                                     history ? state.history_count[state.history_index].srv : reshade::api::resource_view{0u},
+                                     as_view(previous_srv), state.tiles[latest].srv,
+                                     history ? state.tiles[state.history_index].srv : reshade::api::resource_view{0u}});
     ao_full::PushUavs(cmd_list, 0u, {state.history[latest].uav, state.history_count[latest].uav});
     ao_full::Dispatch(cmd_list, state.temporal, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
