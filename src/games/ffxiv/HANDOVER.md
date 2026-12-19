@@ -981,7 +981,12 @@ as before, verified by Melchior's review for SSR.
 - To check here (no clean mirrors in the benchmark): reflections on mirrors, water edges, wet
   floors, rough floors, tile borders (no 8x8 grid), camera pans (no stale patches), the SSR debug
   views; sky occlusion under roofs and trees, with a short and a long range.
+- Melchior's port review (Dec 19): clean, the shaders byte-identical to Evercold. Applied: the
+  cascade atlas must be a multiple of 16 texels wide (the scatter's groups), far map UAV unbound
+  when unused, `t8` unbound after the resolve, comment fixes. In-game Clear + Scatter is higher
+  than in the benchmark mostly through BetterShadows (4096 atlas): 0.18 -> 0.59 ms (Tom, Dec 19).
 
+## Hue Shift and PsychoV (Dec 2026)
 
 Feedback after 1.9.0: Solution Nine neon nearly white with PsychoV, fine with RenoDRT. Cause,
 checked numerically in OKLab: since the 1.8.0 Hue Shift fix the shifted color has the vanilla

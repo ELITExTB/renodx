@@ -255,6 +255,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     ao_full::PushUavs(cmd_list, 0u, {state.resolved.uav, state.resolved_surface.uav});
     ao_full::Dispatch(cmd_list, state.resolve, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
+    ao_full::PushSrvs(cmd_list, 8u, {{0u}});  // the tile marks (the later passes bind t0 to t7)
 
     scope.reset();
     scope.emplace(cmd_list, performance::SSR_TEMPORAL);

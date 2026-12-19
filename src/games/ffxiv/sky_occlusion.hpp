@@ -270,7 +270,9 @@ inline void OnBindRenderTargets(reshade::api::command_list* cmd_list, uint32_t c
   if (desc.type != reshade::api::resource_type::texture_2d) return;
   const uint32_t width = desc.texture.width;
   const uint32_t height = desc.texture.height;
-  if (width == 0u || height <= width || height % width != 0u) return;
+  // Square cascades a multiple of 16 texels wide: the scatter's thread groups (16x16 texels) then
+  // never straddle two cascades.
+  if (width == 0u || width % 16u != 0u || height <= width || height % width != 0u) return;
   state.bound_atlas = resource;
   state.atlas_width = width;
 }
@@ -417,7 +419,8 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   if (far_map_used) {
     cmd_list->clear_unordered_access_view_uint(state.far_map.mip_uav[0], clear_values);
   }
-  ao_full::PushUavs(cmd_list, 0, {state.near_map.mip_uav[0], state.far_map.mip_uav[0]});
+  ao_full::PushUavs(cmd_list, 0, {state.near_map.mip_uav[0],
+                                  far_map_used ? state.far_map.mip_uav[0] : reshade::api::resource_view{0u}});
   ao_full::PushSrvs(cmd_list, 20, {state.atlas_srv, state.sky_data_srv});
   // s15: a slot the game's compute shaders don't use (bloom binds its own sampler there too).
   cmd_list->push_descriptors(reshade::api::shader_stage::compute, reshade::api::pipeline_layout{0u}, 0,

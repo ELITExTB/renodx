@@ -98,7 +98,7 @@ struct Row {
 inline constexpr std::array<Row, ID_COUNT> ROWS = {{
     {"Ambient Occlusion", "Full res AO passes (main, denoise, temporal), without CORTAO's main pass."},
     {"AO: CORTAO Main", "CORTAO's main pass (with its rays tested against the sky horizons when Sky Occlusion is on)."},
-    {"Sky: Build", "Sky occlusion: cascade camera copies and the sky space matrices."},
+    {"Sky: Build", "Sky occlusion: the sky space matrices of the captured cascades (zeroed when not captured)."},
     {"Sky: Clear + Scatter", "Sky occlusion: clearing the two height maps and scattering the shadow atlas into them."},
     {"Sky: Downsample", "Sky occlusion: the max mips of both height maps."},
     {"Sky: Horizon Search", "Sky occlusion: the per pixel horizon search at half resolution."},

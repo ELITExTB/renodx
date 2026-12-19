@@ -73,7 +73,7 @@ static const float2 SKY_RAY_DIRECTIONS[CORTAO_RAY_COUNT] = {
 };
 
 // atan2(y, x) in eighths of a turn, [0, 8): a polynomial for the arc tangent of the octant (max
-// error 0.0025, a hundredth of a degree in a 45 degree bin) instead of the full atan2.
+// error 0.0025 of a 45 degree bin, about a tenth of a degree) instead of the full atan2.
 float AzimuthEighths(float y, float x) {
   const float ax = abs(x);
   const float ay = abs(y);
