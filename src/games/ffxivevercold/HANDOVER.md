@@ -99,6 +99,10 @@ debug view) in an r8_uint texture per history pair (cleared first); temporal, bl
 skip unmarked tiles entirely, the composite reads the mark at t22 (ssr_sample.hlsli), and the
 temporal pass treats a history texel of a tile unmarked last frame as 0 with count 0, its value
 before. Same result.
+Measured (benchmark, same sections as v0): section 1 Temporal 0.277 -> 0.065, Blur 0.411 -> 0.170
+(GPU frame -0.29 ms); section 2 Temporal 0.284 -> 0.173, Blur 0.486 -> 0.335 (-0.18 ms); score
+13940 -> 14209. Background composite unchanged or slightly faster. Visuals still to be checked in
+the main mod (no clean mirrors in the benchmark).
 
 ## Sources
 
