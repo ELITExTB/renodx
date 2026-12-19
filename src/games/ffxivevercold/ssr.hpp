@@ -22,11 +22,13 @@
  *   - ssr_blur_a / ssr_blur_b: full res, two 3x3 bilateral passes in compressed colors, the second
  *     spaced by roughness (the history stays unblurred; pass A writes into resolved, free by then),
  * and the composite reads the result at t21, bound by composite.hpp.
- * Tiles: ssr_resolve marks each 8x8 tile with a reflection (or any tile in a debug view) in a small
- * r8_uint texture (cleared first, one per history pair). Temporal and both blur passes leave the
- * other tiles untouched (no copy of zeros through three full res targets), the composite reads the
- * mark (t22) and takes no reflection there, and the temporal pass reads last frame's marks: a
- * history texel of an unmarked tile counts as no reflection (0, count 0), what it held before.
+ * Tiles: ssr_hiz_build marks each 8x8 tile that can hold a reflection (a surface smoother than the
+ * max roughness, or any tile in a debug view) in a small r8_uint texture (cleared first, one per
+ * history pair). Trace, resolve, temporal and both blur passes leave the other tiles untouched (no
+ * work and no copy of zeros through the full res targets; taps into them are skipped), the
+ * composite reads the mark (t22) and takes no reflection there, and the temporal pass reads last
+ * frame's marks: a history texel of an unmarked tile counts as no reflection (0, count 0), what it
+ * held before.
  * The game's own screen space reflections ("Real-time Reflections", traced and blurred after the
  * composite and blended onto the scene by 0x79367196) are skipped at that blend while these ran,
  * else the world would reflect twice. Its water passes don't read that result.
@@ -215,11 +217,16 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     const ComputeBackup compute_backup(cmd_list);
     BindCompositeConstants(cmd_list);
     std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::SSR_HIZ);
-    // Hi-Z: level 1 from the view positions, then each level from the one below (UAV first: D3D11
-    // drops an SRV bind of a subresource still bound as UAV).
-    ao_full::PushUavs(cmd_list, 0u, {state.hiz.mip_uav[0]});
-    ao_full::PushSrvs(cmd_list, 0u, {{reinterpret_cast<uint64_t>(view_position_srv)}});
+    // This frame's history pair (latest) gets this frame's tile marks.
+    const uint32_t latest = state.history_index ^ 1u;
+    constexpr uint32_t kNoTiles[4] = {0u, 0u, 0u, 0u};
+    cmd_list->clear_unordered_access_view_uint(state.tiles[latest].uav, kNoTiles);
+    // Hi-Z: level 1 from the view positions (and the tile marks), then each level from the one below
+    // (UAV first: D3D11 drops an SRV bind of a subresource still bound as UAV).
+    ao_full::PushUavs(cmd_list, 0u, {state.hiz.mip_uav[0], state.tiles[latest].uav});
+    ao_full::PushSrvs(cmd_list, 0u, {{reinterpret_cast<uint64_t>(view_position_srv)}, {reinterpret_cast<uint64_t>(gbuffer1_srv)}});
     ao_full::Dispatch(cmd_list, state.hiz_build, std::max(state.width >> 1u, 1u), std::max(state.height >> 1u, 1u));
+    ao_full::PushUavs(cmd_list, 1u, {{0u}});
     for (uint32_t mip = 1u; mip < ao_full::kPyramidMips; ++mip) {
       ao_full::PushUavs(cmd_list, 0u, {state.hiz.mip_uav[mip]});
       ao_full::PushSrvs(cmd_list, 0u, {state.hiz.mip_srv[mip - 1u]});
@@ -235,23 +242,20 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     scope.reset();
     scope.emplace(cmd_list, performance::SSR_TRACE);
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), as_view(gbuffer_srv), as_view(gbuffer1_srv),
-                                     as_view(radiance_srv), as_view(gbuffer4_srv), state.hiz.srv, as_view(previous_srv)});
+                                     as_view(radiance_srv), as_view(gbuffer4_srv), state.hiz.srv, as_view(previous_srv),
+                                     state.tiles[latest].srv});
     ao_full::PushUavs(cmd_list, 0u, {state.traced_color.uav, state.traced_ray.uav, state.traced_surface.uav});
     ao_full::Dispatch(cmd_list, state.trace, (state.width + 1u) / 2u, (state.height + 1u) / 2u);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
 
     scope.reset();
     scope.emplace(cmd_list, performance::SSR_RESOLVE);
-    // This frame's history pair (latest) gets this frame's tile marks.
-    const uint32_t latest = state.history_index ^ 1u;
-    constexpr uint32_t kNoTiles[4] = {0u, 0u, 0u, 0u};
-    cmd_list->clear_unordered_access_view_uint(state.tiles[latest].uav, kNoTiles);
     ao_full::PushSrvs(cmd_list, 0u, {as_view(view_position_srv), state.traced_color.srv, state.traced_ray.srv,
                                      state.traced_surface.srv, as_view(previous_srv), as_view(gbuffer_srv),
-                                     as_view(gbuffer1_srv), as_view(gbuffer4_srv)});
-    ao_full::PushUavs(cmd_list, 0u, {state.resolved.uav, state.resolved_surface.uav, state.tiles[latest].uav});
+                                     as_view(gbuffer1_srv), as_view(gbuffer4_srv), state.tiles[latest].srv});
+    ao_full::PushUavs(cmd_list, 0u, {state.resolved.uav, state.resolved_surface.uav});
     ao_full::Dispatch(cmd_list, state.resolve, state.width, state.height);
-    ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
+    ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
 
     scope.reset();
     scope.emplace(cmd_list, performance::SSR_TEMPORAL);
@@ -281,7 +285,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     ao_full::PushUavs(cmd_list, 0u, {state.blurred.uav});
     ao_full::Dispatch(cmd_list, state.blur_b, state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}});
-    ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
+    ao_full::PushSrvs(cmd_list, 0u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
   }
   release();
   state.ran_this_frame = true;

@@ -9,14 +9,15 @@
 // result. Pass A (ssr_blur_a): history -> resolved (free after the temporal pass); pass B
 // (ssr_blur_b): resolved -> blurred, read by the composite at t21. Debug views other than
 // Reflection pass through.
-// Only tiles marked by ssr_resolve are blurred (the others have no reflection; ssr.hpp).
+// Only tiles marked by ssr_hiz_build are blurred (the others have no reflection and aren't
+// resolved: taps there are skipped; ssr.hpp).
 // Before including: SSR_BLUR_FINAL 0 (pass A) or 1 (pass B).
 #include "./ssr_common.hlsli"
 
 Texture2D<float4> view_position : register(t0);     // the game's g_SamplerViewPosition
 Texture2D<float4> source : register(t1);            // pass A: ssr_temporal's output, B: pass A's
 Texture2D<float4> resolved_surface : register(t2);  // normal (octahedral), roughness (-1 none), hit distance
-Texture2D<uint> tiles : register(t3);               // ssr_resolve's tile marks, 8x8 pixels per texel
+Texture2D<uint> tiles : register(t3);               // ssr_hiz_build's tile marks, 8x8 pixels per texel
 RWTexture2D<float4> output : register(u0);
 
 float4 SsrBlurInput(float4 texel) {
@@ -54,7 +55,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     for (int x = -1; x <= 1; ++x) {
       if (x == 0 && y == 0) continue;
       const int2 tap = int2(id.xy) + int2(x, y) * spacing;
-      if (any(tap < 0) || any(tap >= int2(size))) continue;
+      if (any(tap < 0) || any(tap >= int2(size)) || tiles.Load(int3(tap >> 3, 0)) == 0u) continue;
       const float4 tap_surface = resolved_surface.Load(int3(tap, 0));
       if (tap_surface.z < SSR_MIRROR_ROUGHNESS) continue;
       const float plane_error = abs(dot(view_position.Load(int3(tap, 0)).xyz - position, normal)) / plane_tolerance;

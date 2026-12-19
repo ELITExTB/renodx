@@ -111,6 +111,12 @@ group sync before its early returns). His further ideas, in order: tiles marked 
 Hi-Z build so resolve and trace skip empty tiles too (exact); rough rays with fewer trace
 iterations and range, and stopping at Hi-Z level 1 (both change the look slightly); a branchless
 DDA loop and one hardware trilinear fetch for rough hits (the latter changes the look slightly).
+Tiles from the Hi-Z build (his first idea, unmeasured): ssr_hiz_build marks the tiles with a
+surface smoother than the max roughness (a superset of what SsrLoadSurface accepts; all in a debug
+view), cleared before it. The trace skips texels whose traced pixel lies in an unmarked tile (no
+writes), the resolve skips unmarked tiles and rays from them (before: no surface there, so no
+ray), and the temporal and blur taps skip unmarked tiles before reading resolved_surface (before:
+-1 there, skipped the same). Same result.
 
 ## Sources
 

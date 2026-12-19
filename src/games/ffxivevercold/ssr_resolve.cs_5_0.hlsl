@@ -12,7 +12,8 @@
 //   - colors averaged compressed (c / (1 + max channel), SsrCompress) and expanded after: one bright 1 px hit next to
 //     dark ones no longer flickers in, an evenly bright area keeps its value,
 //   - misses count for the confidence (sparse hits stay transparent), not for the color.
-// Each 8x8 tile with a reflection surface (any tile in a debug view) is marked in tiles (ssr.hpp).
+// Only tiles marked by ssr_hiz_build are resolved; half res rays of unmarked tiles aren't read
+// (not traced there; their pixels had no surface and gave no ray).
 // Outputs: resolved = premultiplied color (rgb * confidence, confidence); resolved_surface = this
 // pixel's reflection normal (octahedral), roughness (-1: no reflection) and the hits' mean distance
 // from it (0: none), both read by ssr_temporal.
@@ -28,9 +29,9 @@ Texture2D<float4> previous_position : register(t4);  // last frame's view positi
 Texture2D<float4> gbuffer : register(t5);
 Texture2D<float4> gbuffer1 : register(t6);
 Texture2D<float4> gbuffer4 : register(t7);
+Texture2D<uint> tiles : register(t8);  // ssr_hiz_build's tile marks, 8x8 pixels per texel
 RWTexture2D<float4> resolved : register(u0);
 RWTexture2D<float4> resolved_surface : register(u1);
-RWTexture2D<uint> tiles : register(u2);  // 8x8 pixels per texel, cleared to 0 before
 
 static const float SSR_GLOSSY_ROUGHNESS = 0.08f;  // smoother: weighted by distance to the traced pixel
 static const float SSR_MAX_PDF_RATIO = 2.f;
@@ -40,11 +41,11 @@ void main(uint3 id : SV_DispatchThreadID) {
   uint2 size;
   resolved.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
+  if (tiles.Load(int3(id.xy >> 3u, 0)) == 0u) return;
   // Each output is written once (no clear first: these are full res float4 targets).
   uint2 half_size;
   traced_color.GetDimensions(half_size.x, half_size.y);
 
-  if (CUSTOM_SSR_DEBUG >= 1.5f) tiles[id.xy >> 3u] = 1u;
   // Debug views Reprojection and Raw Trace: no reflection surface for the temporal pass.
   if (CUSTOM_SSR_DEBUG >= 1.5f && CUSTOM_SSR_DEBUG < 3.5f) resolved_surface[id.xy] = float4(0.f, 0.f, -1.f, 0.f);
   // Debug View "Reprojection": whether last frame saw the same surface at this pixel. Green: yes,
@@ -83,7 +84,6 @@ void main(uint3 id : SV_DispatchThreadID) {
     resolved_surface[id.xy] = float4(0.f, 0.f, -1.f, 0.f);
     return;
   }
-  tiles[id.xy >> 3u] = 1u;
   const float3 view = normalize(-surface.position);
   const float alpha = max(surface.roughness * surface.roughness, 0.0025f);
   const float n_dot_v = dot(surface.normal, view);
@@ -102,11 +102,12 @@ void main(uint3 id : SV_DispatchThreadID) {
     for (int dx = -1; dx <= 1; ++dx) {
       const int2 texel = center + int2(dx, dy);
       if (any(texel < 0) || any(texel >= int2(half_size))) continue;
+      const uint2 neighbor_pixel = SsrTracedPixel(uint2(texel), size);
+      if (tiles.Load(int3(neighbor_pixel >> 3u, 0)) == 0u) continue;  // not traced (no ray there)
       const float4 ray = traced_ray.Load(int3(texel, 0));
       if (ray.z < 0.f) continue;  // no ray (no surface, too rough, below the surface)
       const float4 neighbor = traced_surface.Load(int3(texel, 0));
       if (neighbor.w <= 0.f) continue;
-      const uint2 neighbor_pixel = SsrTracedPixel(uint2(texel), size);
       const float3 neighbor_position = view_position.Load(int3(neighbor_pixel, 0)).xyz;
 
       // Bilateral: the same plane, a similar normal and roughness.

@@ -1,8 +1,13 @@
 // Screen space reflections, Hi-Z level 1 from the game's view positions (see ssr_common.hlsli).
+// Also marks the 8x8 tiles that can hold a reflection (a surface smoother than the max roughness;
+// every tile in a debug view): the later passes skip the others (ssr.hpp). A superset of the
+// pixels SsrLoadSurface accepts, so no reflection is lost.
 #include "./ssr_common.hlsli"
 
 Texture2D<float4> view_position : register(t0);
+Texture2D<float4> gbuffer1 : register(t1);  // the game's G-buffer 1 (roughness)
 RWTexture2D<float2> hiz : register(u0);
+RWTexture2D<uint> tiles : register(u1);     // 8x8 pixels per texel, cleared to 0 before
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -17,7 +22,13 @@ void main(uint3 id : SV_DispatchThreadID) {
   [unroll] for (uint y = 0u; y < 3u; ++y) {
     [unroll] for (uint x = 0u; x < 3u; ++x) {
       const uint2 p = first + uint2(x, y);
-      if (all(p <= last)) bounds = SsrHizMerge(bounds, SsrHizTexel(view_position.Load(int3(p, 0)).xyz));
+      if (!all(p <= last)) continue;
+      const float3 position = view_position.Load(int3(p, 0)).xyz;
+      bounds = SsrHizMerge(bounds, SsrHizTexel(position));
+      if (CUSTOM_SSR_DEBUG >= 1.5f
+          || (GiIsSurface(position) && SsrRoughness(gbuffer1.Load(int3(p, 0))) < CUSTOM_SSR_MAX_ROUGHNESS)) {
+        tiles[p >> 3u] = 1u;
+      }
     }
   }
   hiz[id.xy] = bounds;
