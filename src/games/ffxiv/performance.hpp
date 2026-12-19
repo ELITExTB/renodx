@@ -60,9 +60,19 @@ using Microsoft::WRL::ComPtr;
 enum Id : uint32_t {
   // Mod passes
   AMBIENT_OCCLUSION,
-  SKY_OCCLUSION,
+  AO_CORTAO_MAIN,
+  // Sky occlusion, split by pass
+  SKY_BUILD,
+  SKY_SCATTER,
+  SKY_DOWNSAMPLE,
+  SKY_SEARCH,
   GLOBAL_ILLUMINATION,
-  SCREEN_SPACE_REFLECTIONS,
+  // Screen space reflections, split by pass
+  SSR_HIZ,
+  SSR_TRACE,
+  SSR_RESOLVE,
+  SSR_TEMPORAL,
+  SSR_BLUR,
   GI_SSR_INPUTS,
   BLOOM,
   MOTION_BLUR,
@@ -86,10 +96,18 @@ struct Row {
   const char* tooltip;
 };
 inline constexpr std::array<Row, ID_COUNT> ROWS = {{
-    {"Ambient Occlusion", "Full res AO passes (main, denoise, temporal)."},
-    {"Sky Occlusion", "Height maps from the sun shadow cascades and the sky visibility pass."},
+    {"Ambient Occlusion", "Full res AO passes (main, denoise, temporal), without CORTAO's main pass."},
+    {"AO: CORTAO Main", "CORTAO's main pass (with its rays tested against the sky horizons when Sky Occlusion is on)."},
+    {"Sky: Build", "Sky occlusion: cascade camera copies and the sky space matrices."},
+    {"Sky: Clear + Scatter", "Sky occlusion: clearing the two height maps and scattering the shadow atlas into them."},
+    {"Sky: Downsample", "Sky occlusion: the max mips of both height maps."},
+    {"Sky: Horizon Search", "Sky occlusion: the per pixel horizon search at half resolution."},
     {"Global Illumination", "Bounce light passes and their composite into the light buffer."},
-    {"Screen Space Reflections", "Hi-Z, trace, resolve, temporal and blur passes."},
+    {"SSR: Hi-Z", "Screen space reflections: the Hi-Z pyramid of the view positions."},
+    {"SSR: Trace", "Screen space reflections: the half res ray march."},
+    {"SSR: Resolve", "Screen space reflections: the full res resolve of the traced rays."},
+    {"SSR: Temporal", "Screen space reflections: the temporal accumulation."},
+    {"SSR: Blur", "Screen space reflections: the two roughness blur passes."},
     {"GI / SSR Inputs", "Copy of the scene (with mips) and of the view positions for next frame."},
     {"Bloom", "The mod's bloom pyramid (Pyramid, Glare, Convolution)."},
     {"Motion Blur", "Camera velocity pass (the blur itself runs in the tone map)."},

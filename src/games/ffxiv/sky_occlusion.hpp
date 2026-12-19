@@ -14,9 +14,11 @@
  *   - sky_occlusion_build: cascade clip -> camera relative sky space matrices, placement of the
  *     two height maps (2048x2048 each, near: +-128 m, far: the whole range),
  *   - sky_occlusion_scatter: every cascade texel is the first surface the sun hits; reprojected
- *     into the height maps they keep the highest per texel (InterlockedMax); blocks of the fine
- *     near cascades write only their highest point,
- *   - sky_occlusion_downsample: max filtered mips (far samples, gaps of the coarse cascades),
+ *     into the height maps they keep the highest per texel (InterlockedMax), read as 2x2 gathers; blocks of the fine
+ *     near cascades write only their highest point (reduced in group shared memory), casters deep
+ *     inside the near map skip the far map (never read there), tiles outside the far map load nothing,
+ *   - sky_occlusion_downsample: max filtered mips 1-5 in one pass per map (far samples, gaps of the
+ *     coarse cascades); the far map is skipped while the range keeps it the near map's size,
  *   - per pixel horizon search at half resolution: for GT-VBAO and Vanilla a visibility (sky_occlusion) the
  *     full res AO temporal pass multiplies in; for CORTAO the horizons in 8 directions
  *     (sky_occlusion_horizons) its main pass tests its rays against (one bit mask for both).
@@ -34,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <cstring>
 #include <initializer_list>
 #include <shared_mutex>
@@ -45,6 +48,7 @@
 #include "../../utils/data.hpp"
 #include "./ao_full.hpp"
 #include "./compute_backup.hpp"
+#include "./performance.hpp"
 #include "./shared.h"
 
 namespace sky_occlusion {
@@ -79,6 +83,7 @@ struct State {
 
   reshade::api::resource sky_data_readback = {0u};  // cascade extents, logged on request
   reshade::api::resource zero_rows = {0u};          // kCameraProjectionBytes of zeros
+  reshade::api::sampler gather_sampler = {0u};      // the scatter's gathers (s15)
 
 
   // Created while the sky occlusion is enabled (OnPresent), about 43 MB together.
@@ -160,6 +165,7 @@ inline void OnInitDevice(reshade::api::device* device) {
       reshade::api::resource_desc(kCameraProjectionBytes, reshade::api::memory_heap::gpu_only,
                                   reshade::api::resource_usage::copy_source),
       &zero_data, reshade::api::resource_usage::copy_source, &state.zero_rows);
+  device->create_sampler(reshade::api::sampler_desc{}, &state.gather_sampler);
 }
 
 inline void DestroyHeightMaps(reshade::api::device* device) {
@@ -187,6 +193,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
       device->destroy_pipeline(pipeline);
     }
   }
+  if (state.gather_sampler.handle != 0u) device->destroy_sampler(state.gather_sampler);
   state = {};
 }
 
@@ -194,7 +201,7 @@ inline bool ResourcesReady() {
   return state.build.handle != 0u && state.scatter.handle != 0u && state.downsample.handle != 0u
          && state.sky.handle != 0u && state.horizons.handle != 0u && state.cascade_cameras_srv.handle != 0u
          && state.sky_data_srv.handle != 0u && state.sky_data_uav.handle != 0u && state.zero_rows.handle != 0u
-         && state.near_map.resource.handle != 0u && state.far_map.resource.handle != 0u
+         && state.gather_sampler.handle != 0u && state.near_map.resource.handle != 0u && state.far_map.resource.handle != 0u
          && ao_full::state.constants_layout.handle != 0u;
 }
 
@@ -382,6 +389,7 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
 
   // Matrices (main camera at b0, cascade cameras at t21); cascades not captured this frame get
   // zero rows (stale cameras of earlier frames would scatter misplaced casters).
+  std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::SKY_BUILD);
   for (uint32_t cascade = 0; cascade < kMaxCascades; ++cascade) {
     if ((state.captured_cascades & (1u << cascade)) == 0u) {
       cmd_list->copy_buffer_region(state.zero_rows, 0u, state.cascade_cameras,
@@ -398,26 +406,42 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
     state.log_requested = false;
   }
 
-  // Height maps: the cascades scattered into mip 0, then the max mips.
+  // Height maps: the cascades scattered into mip 0, then the max mips. With the range at most
+  // 120 m the far map covers the same area as the near map and is never read (SkyFarHalfExtent,
+  // sky_occlusion_search.hlsli): the scatter skips it, so no clear and no mips either.
+  const bool far_map_used = injection->custom_sky_occlusion_range + 8.f > 128.f;
+  scope.reset();
+  scope.emplace(cmd_list, performance::SKY_SCATTER);
   const uint32_t clear_values[4] = {0u, 0u, 0u, 0u};
   cmd_list->clear_unordered_access_view_uint(state.near_map.mip_uav[0], clear_values);
-  cmd_list->clear_unordered_access_view_uint(state.far_map.mip_uav[0], clear_values);
+  if (far_map_used) {
+    cmd_list->clear_unordered_access_view_uint(state.far_map.mip_uav[0], clear_values);
+  }
   ao_full::PushUavs(cmd_list, 0, {state.near_map.mip_uav[0], state.far_map.mip_uav[0]});
   ao_full::PushSrvs(cmd_list, 20, {state.atlas_srv, state.sky_data_srv});
+  // s15: a slot the game's compute shaders don't use (bloom binds its own sampler there too).
+  cmd_list->push_descriptors(reshade::api::shader_stage::compute, reshade::api::pipeline_layout{0u}, 0,
+                             reshade::api::descriptor_table_update{{}, 15u, 0, 1, reshade::api::descriptor_type::sampler,
+                                                                   &state.gather_sampler});
   const auto atlas_desc = device->get_resource_desc(state.atlas);
-  ao_full::Dispatch(cmd_list, state.scatter, atlas_desc.texture.width, atlas_desc.texture.height);
+  // One group per 16x16 texels (a 2x2 gather per thread).
+  ao_full::Dispatch(cmd_list, state.scatter, atlas_desc.texture.width, atlas_desc.texture.height, 16u);
   ao_full::PushUavs(cmd_list, 0, {{0u}, {0u}});
+  scope.reset();
+  scope.emplace(cmd_list, performance::SKY_DOWNSAMPLE);
+  // Mips 1-5 in one pass per map (one group per 32x32 texels of mip 0).
+  static_assert(ao_full::kPyramidMips == 6u && kHeightMapSize % 32u == 0u, "sky_occlusion_downsample writes mips 1-5");
   for (auto* map : {&state.near_map, &state.far_map}) {
-    for (uint32_t mip = 1; mip < ao_full::kPyramidMips; ++mip) {
-      // UAV first: D3D11 drops an SRV bind of a subresource still bound as UAV.
-      ao_full::PushUavs(cmd_list, 0, {map->mip_uav[mip]});
-      ao_full::PushSrvs(cmd_list, 20, {map->mip_srv[mip - 1u]});
-      ao_full::Dispatch(cmd_list, state.downsample, kHeightMapSize >> mip, kHeightMapSize >> mip);
-    }
+    if (map == &state.far_map && !far_map_used) continue;
+    ao_full::PushUavs(cmd_list, 0, {map->mip_uav[1], map->mip_uav[2], map->mip_uav[3], map->mip_uav[4], map->mip_uav[5]});
+    ao_full::PushSrvs(cmd_list, 20, {map->mip_srv[0]});
+    ao_full::Dispatch(cmd_list, state.downsample, kHeightMapSize, kHeightMapSize, 32u);
   }
-  ao_full::PushUavs(cmd_list, 0, {{0u}});
+  ao_full::PushUavs(cmd_list, 0, {{0u}, {0u}, {0u}, {0u}, {0u}});
 
   // Sky pass.
+  scope.reset();
+  scope.emplace(cmd_list, performance::SKY_SEARCH);
   ao_full::PushSrvs(cmd_list, 20, {ao_full::state.depth_srv, ao_full::state.normal_srv});
   ao_full::PushSrvs(cmd_list, 27, {state.sky_data_srv, state.near_map.srv, state.far_map.srv});
   ao_full::PushUavs(cmd_list, 0, {state.result.uav});
@@ -425,6 +449,7 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0, {{0u}});
   ao_full::PushSrvs(cmd_list, 27, {{0u}, {0u}, {0u}});
   ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});
+  scope.reset();
 
   if (cortao) {
     ao_full::state.sky_horizons = state.result.srv;

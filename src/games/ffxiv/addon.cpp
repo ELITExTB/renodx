@@ -84,12 +84,9 @@ bool OnAoMainPass(reshade::api::command_list* cmd_list) {
 
 // Behind the game's AO main pass: the sky occlusion (CORTAO's main pass reads its horizons), then
 // the full res AO's main and denoise passes (both need the game's AO constants that are still bound).
+// Both time their passes themselves (performance.hpp: sky occlusion and CORTAO's main pass split).
 void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
-  {
-    const performance::Scope scope(cmd_list, performance::SKY_OCCLUSION, sky_occlusion::Enabled());
-    sky_occlusion::OnAoMainPassDrawn(cmd_list);
-  }
-  const performance::Scope scope(cmd_list, performance::AMBIENT_OCCLUSION, ao_full::Enabled());
+  sky_occlusion::OnAoMainPassDrawn(cmd_list);
   ao_full::OnMainPassDrawn(cmd_list);
 }
 
@@ -125,11 +122,8 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   // SSR first: it reads the composite's pixel shader views, which the GI's draw into the light
   // buffer replaces (restored by the backup). SSR itself only runs compute passes (own backup).
-  {
-    // The composite draws twice a frame; SSR runs at the first.
-    const performance::Scope scope(cmd_list, performance::SCREEN_SPACE_REFLECTIONS, ssr::Enabled() && !ssr::Ran());
-    ssr::OnBackgroundCompositeDraw(cmd_list);
-  }
+  // The composite draws twice a frame; SSR runs at the first (timed per pass in ssr.hpp).
+  ssr::OnBackgroundCompositeDraw(cmd_list);
   if (gi::Enabled() && !gi::state.ran_this_frame) {
     const performance::Scope scope(cmd_list, performance::GLOBAL_ILLUMINATION);
     const D3D11StateBackup state_backup(context);
@@ -140,7 +134,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS);
     previous_positions::Copy(context);
   }
-  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeView(cmd_list));
+  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list));
   return true;
 }
 

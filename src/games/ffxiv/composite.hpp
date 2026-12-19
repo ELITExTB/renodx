@@ -8,7 +8,8 @@
  * fields come out as 0 (HANDOVER.md). A structured buffer has no such problem, so before the draw
  * the probe part of b2 (64 probes of 192 bytes after the 64-byte header) is copied into one and
  * bound at PS t20, unbound after it. The header (probe count, sky SH) stays in the cbuffer.
- * The screen space reflections (ssr.hpp, one full res texture) are bound at t21 the same way.
+ * The screen space reflections (ssr.hpp: the full res result and its 8x8 tile marks) are bound at
+ * t21 / t22 the same way.
  */
 
 #pragma once
@@ -25,7 +26,7 @@ namespace composite {
 
 using Microsoft::WRL::ComPtr;
 
-inline constexpr UINT PROBE_SLOT = 20u;  // t21: the screen space reflections
+inline constexpr UINT PROBE_SLOT = 20u;  // t21 / t22: the screen space reflections and their tiles
 inline constexpr UINT AMBIENT_SLOT = 2u;  // g_AmbientParamArray
 inline constexpr UINT HEADER_BYTES = 64u;  // probe count, sky SH scale, sky SH
 inline constexpr UINT PROBE_BYTES = 192u;  // AmbientProbe, 12 rows
@@ -40,9 +41,10 @@ struct State {
 inline State state;
 
 // Copies the probes out of the bound b2 (also when the game binds it with an offset, D3D11.1) and
-// binds the copy, then the SSR view (null: none). Without a copy the shader reads zeros (no
+// binds the copy, then the SSR views (null: none). Without a copy the shader reads zeros (no
 // ambient probes, far too dark).
-inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced, ID3D11ShaderResourceView* ssr_view) {
+inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced,
+                   const std::array<ID3D11ShaderResourceView*, 2>& ssr_views) {
   if (!replaced) {
     state = {};
     return;
@@ -91,7 +93,7 @@ inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced, ID3D11Sh
 
   const D3D11_BOX box = {.left = probes_begin, .top = 0u, .front = 0u, .right = probes_end, .bottom = 1u, .back = 1u};
   context->CopySubresourceRegion(state.probes.Get(), 0u, 0u, 0u, 0u, ambient.Get(), 0u, &box);
-  const std::array<ID3D11ShaderResourceView*, 2> views = {state.probes_srv.Get(), ssr_view};
+  const std::array<ID3D11ShaderResourceView*, 3> views = {state.probes_srv.Get(), ssr_views[0], ssr_views[1]};
   context->PSSetShaderResources(PROBE_SLOT, static_cast<UINT>(views.size()), views.data());
   state.bound = true;
 }
@@ -100,7 +102,7 @@ inline void OnDrawn(reshade::api::command_list* cmd_list) {
   if (!state.bound) return;
   state.bound = false;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  const std::array<ID3D11ShaderResourceView*, 2> views = {};
+  const std::array<ID3D11ShaderResourceView*, 3> views = {};
   context->PSSetShaderResources(PROBE_SLOT, static_cast<UINT>(views.size()), views.data());
 }
 

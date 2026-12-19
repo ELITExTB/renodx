@@ -955,7 +955,33 @@ Open, not changed:
   Tested by Tom (Dec 13: all AO modes / resolutions, sky occlusion, bloom, motion blur, GI, SSR):
   no issues, clean ReShade log. Maintenance round done.
 
-## Hue Shift and PsychoV (Dec 2026)
+## Optimizations from the Evercold benchmark (Dec 18-19, 2026)
+
+Profiled and measured in the Evercold benchmark mod (branch `ffxivevercold`, its HANDOVER.md has
+every run and number), then ported here unchanged apart from the comments. All exact: same result
+as before, verified by Melchior's review for SSR.
+- Performance rows split: AO: CORTAO Main, Sky: Build / Clear + Scatter / Downsample / Horizon
+  Search, SSR: Hi-Z / Trace / Resolve / Temporal / Blur (scopes in `ao_full.hpp`,
+  `sky_occlusion.hpp`, `ssr.hpp`; `addon.cpp` has none of its own for these).
+- Sky occlusion (Melchior's concept steps 1, 2, 5A, plus gathers): CORTAO's sky test only on the
+  open rays, sky directions from a table, an azimuth polynomial instead of atan2; scatter with
+  group shared reduction (one write per block), tile culling, far writes only outside the near
+  map, 2x2 gathers per thread (sampler at s15); far map skipped when unused; single pass
+  downsample; horizon search with fewer per step terms. Sky own rows 0.665 -> 0.30 ms.
+- SSR: resolve and temporal write each output once; the temporal pass fetches the virtual image
+  only where it counts; tile classification: `ssr_hiz_build` marks 8x8 tiles with a surface
+  smoother than the max roughness (r8_uint, one per history pair, cleared first); trace, resolve,
+  temporal, blur skip unmarked tiles and taps into them; the composite reads the mark at t22; the
+  temporal pass counts history from tiles unmarked last frame as 0 with count 0. SSR 1.01 -> 0.46
+  ms (light), 1.41 -> 1.14 ms (heavy). The Hi-Z build costs about 0.04-0.05 ms more for it (the
+  extra G-buffer 1 read; neither gathering the stores nor reordering the loads changed that).
+- Not kept: a group shared SSR blur (slower in heavy scenes than the texture cache).
+- `ao_full::PushViews` holds 16 views (the SSR passes bind 9; with 8 the 9th corrupted the stack
+  and crashed at the first SSR frame).
+- To check here (no clean mirrors in the benchmark): reflections on mirrors, water edges, wet
+  floors, rough floors, tile borders (no 8x8 grid), camera pans (no stale patches), the SSR debug
+  views; sky occlusion under roofs and trees, with a short and a long range.
+
 
 Feedback after 1.9.0: Solution Nine neon nearly white with PsychoV, fine with RenoDRT. Cause,
 checked numerically in OKLab: since the 1.8.0 Hue Shift fix the shifted color has the vanilla

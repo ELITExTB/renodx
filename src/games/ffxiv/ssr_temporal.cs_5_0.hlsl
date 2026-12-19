@@ -17,6 +17,9 @@
 // compressed colors (SsrCompress). With a still camera and a settled history the current frame may
 // only differ from it by a bounded step (single bright hits don't flash in). No history
 // (disocclusion, first frame): the current frame alone, the count starts over.
+// Only tiles marked by ssr_hiz_build are written (the neighborhood skips unmarked ones too: not
+// resolved there); a history texel in a tile last frame didn't mark
+// counts as no reflection (0, count 0), which it was before the tiles skipped it.
 // Output: premultiplied color (rgb * confidence, confidence), read by the composite at t21, and the
 // frame count per pixel; both are next frame's history (ssr.hpp swaps two pairs).
 // Debug views: 2 Reprojection, 3 Raw Trace, 4 Resolved pass ssr_resolve's result through, 5 History
@@ -29,6 +32,8 @@ Texture2D<float4> resolved_surface : register(t2);  // normal (octahedral), roug
 Texture2D<float4> history : register(t3);           // last frame's output, unbound without
 Texture2D<float> history_count : register(t4);
 Texture2D<float4> previous_position : register(t5);  // last frame's view positions, unbound without
+Texture2D<uint> tiles : register(t6);                // this frame's tile marks (ssr_hiz_build)
+Texture2D<uint> previous_tiles : register(t7);       // last frame's, for the history
 RWTexture2D<float4> output : register(u0);
 RWTexture2D<float> output_count : register(u1);
 
@@ -57,9 +62,10 @@ bool SsrFetchHistory(float2 pixel_center, int2 size, float3 expected, float3 pre
                           ? GiIsSurface(previous) && abs(dot(previous - expected, previous_normal)) < plane_tolerance
                           : GiReprojectionError(previous, expected) < 1.f;
     if (!same) continue;
-    const float4 texel = history.Load(int3(tap, 0));
+    const bool marked = previous_tiles.Load(int3(tap >> 3, 0)) != 0u;
+    const float4 texel = marked ? history.Load(int3(tap, 0)) : 0.f;
     value += weight * float4(SsrCompress(texel.rgb), texel.a);
-    count += weight * history_count.Load(int3(tap, 0));
+    count += weight * (marked ? history_count.Load(int3(tap, 0)) : 0.f);
     weight_sum += weight;
   }
   if (weight_sum < 0.05f) return false;
@@ -73,14 +79,18 @@ void main(uint3 id : SV_DispatchThreadID) {
   uint2 size;
   output.GetDimensions(size.x, size.y);
   if (any(id.xy >= size)) return;
+  if (tiles.Load(int3(id.xy >> 3u, 0)) == 0u) return;
 
+  // Each output is written once: here where the current frame passes through as is, else at the end.
   const float4 current = resolved.Load(int3(id.xy, 0));
-  output[id.xy] = current;
-  output_count[id.xy] = 0.f;
-  // Reprojection, Raw Trace, Resolved: ssr_resolve's output as is (the history starts over after).
-  if (CUSTOM_SSR_DEBUG >= 1.5f && CUSTOM_SSR_DEBUG < 4.5f) return;
   const float4 surface = resolved_surface.Load(int3(id.xy, 0));
-  if (surface.z < 0.f) return;  // no reflection here
+  // Reprojection, Raw Trace, Resolved: ssr_resolve's output as is (the history starts over after);
+  // no reflection here.
+  if ((CUSTOM_SSR_DEBUG >= 1.5f && CUSTOM_SSR_DEBUG < 4.5f) || surface.z < 0.f) {
+    output[id.xy] = current;
+    output_count[id.xy] = 0.f;
+    return;
+  }
   const float3 position = view_position.Load(int3(id.xy, 0)).xyz;
   const float3 normal = SsrOctDecode(surface.xy);
   const float roughness = surface.z;
@@ -101,7 +111,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     for (int x = -1; x <= 1; ++x) {
       if (x == 0 && y == 0) continue;
       const int2 tap = clamp(int2(id.xy) + 4 * int2(x, y), 0, int2(size) - 1);
-      if (resolved_surface.Load(int3(tap, 0)).z < 0.f) continue;
+      if (tiles.Load(int3(tap >> 3, 0)) == 0u || resolved_surface.Load(int3(tap, 0)).z < 0.f) continue;
       const float4 texel = resolved.Load(int3(tap, 0));
       const float4 value = float4(SsrCompress(texel.rgb), texel.a);
       sum += value;
@@ -145,7 +155,9 @@ void main(uint3 id : SV_DispatchThreadID) {
     float virtual_count = 0.f;
     bool virtual_found = false;
     float virtual_motion = 0.f;
-    if (hit_distance > 0.f) {
+    // The virtual image only counts below roughness 0.5 or without the surface's history (the blend
+    // below), so it isn't fetched otherwise.
+    if (hit_distance > 0.f && (roughness < 0.5f || !surface_found)) {
       const float3 virtual_point = position * (1.f + hit_distance / max(length(position), 1e-4f));
       const float4 virtual_clip = GiTransform(GI_PROJECTION_PREV, GiViewToPrevView(virtual_point));
       if (virtual_clip.w > 0.f) {
@@ -167,6 +179,7 @@ void main(uint3 id : SV_DispatchThreadID) {
   if (CUSTOM_SSR_DEBUG >= 4.5f) {
     // History: count 0 keeps the real history out while the colors below are written.
     output[id.xy] = float4(has_history ? float3(0.f, 1.f - virtual_amount, virtual_amount) * 0.5f : float3(0.6f, 0.f, 0.f), 1.f);
+    output_count[id.xy] = 0.f;
     return;
   }
 

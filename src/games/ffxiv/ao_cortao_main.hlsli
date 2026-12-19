@@ -52,9 +52,46 @@ float LinearDepth(int2 p) {
   return asfloat(asuint(g_PackedT.Load(int3(p, 0))));
 }
 
+// (cos, sin) of CORTAO's ray angles (ray * CORTAO_GOLDEN_ANGLE, CORTAOMainPass.h), for the sky test.
+static const float2 SKY_RAY_DIRECTIONS[CORTAO_RAY_COUNT] = {
+    float2(1.000000000f, 0.000000000f),
+    float2(-0.737368878f, 0.675490294f),
+    float2(0.087425725f, -0.996171041f),
+    float2(0.608438861f, 0.793600751f),
+    float2(-0.984713485f, -0.174181950f),
+    float2(0.843755295f, -0.536728053f),
+    float2(-0.259604305f, 0.965715074f),
+    float2(-0.460907025f, -0.887448429f),
+    float2(0.939321296f, 0.343038631f),
+    float2(-0.924345556f, 0.381556408f),
+    float2(0.423845995f, -0.905734273f),
+    float2(0.299283864f, 0.954164120f),
+    float2(-0.865211210f, -0.501407581f),
+    float2(0.976675774f, -0.214719429f),
+    float2(-0.575129429f, 0.818062430f),
+    float2(-0.128510690f, -0.991708124f),
+};
+
+// atan2(y, x) in eighths of a turn, [0, 8): a polynomial for the arc tangent of the octant (max
+// error 0.0025, a hundredth of a degree in a 45 degree bin) instead of the full atan2.
+float AzimuthEighths(float y, float x) {
+  const float ax = abs(x);
+  const float ay = abs(y);
+  const float t = min(ax, ay) / max(max(ax, ay), 1e-12f);
+  const float t2 = t * t;
+  float a = t * (1.273069f + t2 * (-0.420549f + t2 * (0.229362f - 0.081882f * t2)));
+  if (ay > ax) a = 2.f - a;
+  if (x < 0.f) a = 4.f - a;
+  if (y < 0.f) a = 8.f - a;
+  return a;
+}
+
 // The rays the screen space left open, tested against the sky horizons: returns the combined
 // occlusion (1 - occluded rays / 16), blended in by the strength and the far map's edge fade.
 float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray_bits) {
+  // All rays hit in screen space: the result is the occlusion as it is.
+  uint open_bits = ~ray_bits & ((1u << CORTAO_RAY_COUNT) - 1u);
+  if (open_bits == 0u) return occlusion;
   uint2 half_size;
   g_SkyHorizonsT.GetDimensions(half_size.x, half_size.y);
   if (half_size.x == 0u) return occlusion;
@@ -72,49 +109,54 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
   // Half res texel: the sky pass searched at the top left pixel of each 2x2 block. Of the texel
   // this pixel belongs to and the next one on each axis, the one with the closest depth (the own
   // texel first, so it wins ties), so a foreground edge takes no background horizons (no halo the
-  // depth aware denoiser would keep).
+  // depth aware denoiser would keep). The top left pixel is its own texel's search point: its
+  // depth is the center's, so it wins without loading the others.
   const int2 base = pixel >> 1;
-  int2 best = int2(-1, -1);
-  float best_delta = 1e30f;
-  [unroll]
-  for (uint i = 0u; i < 4u; ++i) {
-    const int2 candidate = min(base + int2(i & 1u, i >> 1u), int2(half_size) - 1);
-    const float z = LinearDepth(candidate * 2);
-    const float delta = abs(z - g_center_z);
-    if (z > 0.f && delta < best_delta) {
-      best = candidate;
-      best_delta = delta;
+  int2 best = base;
+  if (((pixel.x | pixel.y) & 1) != 0) {
+    best = int2(-1, -1);
+    float best_delta = 1e30f;
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i) {
+      const int2 candidate = min(base + int2(i & 1u, i >> 1u), int2(half_size) - 1);
+      const float z = LinearDepth(candidate * 2);
+      const float delta = abs(z - g_center_z);
+      if (z > 0.f && delta < best_delta) {
+        best = candidate;
+        best_delta = delta;
+      }
     }
+    if (best.x < 0) return occlusion;
   }
-  if (best.x < 0) return occlusion;
   const uint2 horizons = g_SkyHorizonsT.Load(int3(best, 0));
   if ((horizons.x | horizons.y) == 0u) return occlusion;
 
   // CORTAO's rays sit at fixed elevations around the normal (the flattest at 10 degrees on flat
   // ground). Each ray tested here is moved randomly within its own ring (r^2 from i/16 to
   // (i + 1)/16, the same for all rays of the pixel), so low horizons count and on flat ground the
-  // expected occluded share is exactly sin^2 of the horizon.
+  // expected occluded share is exactly sin^2 of the horizon. Only the open rays are visited.
   const float azimuth_offset = SkyAzimuthOffset(uint2(best));
   const float jitter = float(cortao_hash(cortao_seed(uint2(pixel)) ^ CortaoFrameSeed()) >> 8u) * (1.f / 16777216.f);
-  uint sky_bits = 0u;
+  const float3x3 tangent_to_world = mul(tangent_space, (float3x3)m_ViewMatrix);  // m_ViewMatrix is orthonormal
+  uint sky_hits = 0u;
   uint open_down = 0u;
-  for (uint ray = 0u; ray < CORTAO_RAY_COUNT; ++ray) {
-    if ((ray_bits & (1u << ray)) != 0u) continue;
-    const float angle = float(ray) * CORTAO_GOLDEN_ANGLE;
-    const float r = sqrt((float(ray) + jitter) * (1.f / float(CORTAO_RAY_COUNT)));
-    const float3 view = mul(float3(cos(angle) * r, sin(angle) * r, sqrt(max(0.f, 1.f - r * r))), tangent_space);
-    const float3 world = mul(view, (float3x3)m_ViewMatrix);  // m_ViewMatrix is orthonormal
+  while (open_bits != 0u) {
+    const uint ray = firstbitlow(open_bits);
+    open_bits &= open_bits - 1u;
+    const float r2 = (float(ray) + jitter) * (1.f / float(CORTAO_RAY_COUNT));
+    const float r = sqrt(r2);
+    const float3 world = mul(float3(SKY_RAY_DIRECTIONS[ray] * r, sqrt(max(0.f, 1.f - r2))), tangent_to_world);
     if (world.y <= 0.f) {
       ++open_down;
       continue;
     }
-    float bin = atan2(-world.z, world.x) * (4.f / AO_PI) - azimuth_offset;
+    float bin = AzimuthEighths(-world.z, world.x) - azimuth_offset;
     bin -= 8.f * floor(bin * 0.125f);
     const uint k = min((uint)bin, SKY_HORIZON_DIRECTIONS - 1u);
     const float horizon = lerp(SkyHorizon(horizons, k), SkyHorizon(horizons, (k + 1u) & 7u), frac(bin));
-    if (world.y < horizon) sky_bits |= 1u << ray;
+    if (world.y < horizon) ++sky_hits;
   }
-  float occluded = float(countbits(ray_bits | sky_bits));
+  float occluded = float(countbits(ray_bits) + sky_hits);
   if (open_down > 0u) {
     // Sky the ground around here gets: on flat ground each direction loses sin^2 of its horizon.
     float ground_occlusion = 0.f;

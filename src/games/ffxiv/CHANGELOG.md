@@ -3,6 +3,21 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Changed
+- **Faster Sky Occlusion** (same look): the shadow cascades are scattered into the height maps
+  four texels at a time with one write per block, the far map is skipped when the near map covers
+  the range, the height map mips are built in one pass, and CORTAO's sky test and the horizon
+  search do less math per pixel. In the Evercold benchmark (3440x1440) its passes went from about
+  0.8 to 0.4 ms.
+- **Faster Screen Space Reflections** (same look): 8x8 tiles without a reflective surface are
+  skipped by the trace, resolve, temporal and blur passes instead of copying zeros through several
+  full resolution targets, and the resolve and temporal passes write each pixel once. In the
+  benchmark SSR went from 1.0 to 0.46 ms in light scenes and from 1.4 to 1.14 ms in heavy ones.
+- Performance page: Sky Occlusion and Screen Space Reflections are split into their passes, and
+  CORTAO's main pass has its own row.
+
 ## 1.15.0
 
 ### Changed

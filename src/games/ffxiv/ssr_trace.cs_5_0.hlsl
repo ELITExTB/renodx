@@ -23,6 +23,7 @@ Texture2D<float4> radiance : register(t3);       // previous frame's scene color
 Texture2D<float4> gbuffer4 : register(t4);       // the game's G-buffer 4: reflection normal (see main)
 Texture2D<float2> hiz : register(t5);            // Hi-Z levels 1.. (ssr_common.hlsli)
 Texture2D<float4> previous_position : register(t6);  // last frame's view positions (previous_positions.hpp), unbound without
+Texture2D<uint> tiles : register(t7);  // ssr_hiz_build's tile marks: unmarked tiles aren't traced or written
 RWTexture2D<float4> traced_color : register(u0);
 RWTexture2D<float4> traced_ray : register(u1);
 RWTexture2D<float4> traced_surface : register(u2);
@@ -62,13 +63,14 @@ void main(uint3 id : SV_DispatchThreadID) {
   uint2 half_size;
   traced_color.GetDimensions(half_size.x, half_size.y);
   if (any(id.xy >= half_size)) return;
+  uint2 size;
+  view_position.GetDimensions(size.x, size.y);
+  const uint2 traced_pixel = SsrTracedPixel(id.xy, size);
+  if (tiles.Load(int3(traced_pixel >> 3u, 0)) == 0u) return;  // no surface there: not read (ssr_resolve)
   traced_color[id.xy] = 0.f;
   traced_ray[id.xy] = float4(0.f, 0.f, -1.f, 0.f);
   traced_surface[id.xy] = 0.f;
 
-  uint2 size;
-  view_position.GetDimensions(size.x, size.y);
-  const uint2 traced_pixel = SsrTracedPixel(id.xy, size);
   uint2 previous_size;
   previous_position.GetDimensions(previous_size.x, previous_size.y);
   const bool has_previous = all(previous_size == size);
