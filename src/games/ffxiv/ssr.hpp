@@ -61,6 +61,7 @@ struct State {
   // Pipelines on the first D3D11 device (as ao_full, whose constants layout and helpers are used).
   reshade::api::device* device = nullptr;
   reshade::api::pipeline trace = {0u};
+  reshade::api::sampler linear_clamp = {0u};  // the trace's filtered scene color fetch (CS s15)
   reshade::api::pipeline resolve = {0u};
   reshade::api::pipeline temporal = {0u};
   reshade::api::pipeline blur_a = {0u};
@@ -122,6 +123,7 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.blur_b = ao_full::CreateComputePipeline(device, __ssr_blur_b);
   state.hiz_build = ao_full::CreateComputePipeline(device, __ssr_hiz_build);
   state.hiz_downsample = ao_full::CreateComputePipeline(device, __ssr_hiz_downsample);
+  device->create_sampler(reshade::api::sampler_desc{}, &state.linear_clamp);
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
@@ -131,6 +133,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
                          &state.hiz_build, &state.hiz_downsample}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
   }
+  if (state.linear_clamp.handle != 0u) device->destroy_sampler(state.linear_clamp);
   state = {};
 }
 
@@ -141,7 +144,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   if (!Enabled() || state.ran_this_frame || cmd_list->get_device() != state.device) return;
   if (state.trace.handle == 0u || state.resolve.handle == 0u || state.temporal.handle == 0u || state.blur_a.handle == 0u
       || state.blur_b.handle == 0u || state.hiz_build.handle == 0u || state.hiz_downsample.handle == 0u
-      || ao_full::state.constants_layout.handle == 0u) return;
+      || state.linear_clamp.handle == 0u || ao_full::state.constants_layout.handle == 0u) return;
   auto* device = cmd_list->get_device();
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
 
@@ -244,6 +247,10 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
                                      as_view(radiance_srv), as_view(gbuffer4_srv), state.hiz.srv, as_view(previous_srv),
                                      state.tiles[latest].srv});
     ao_full::PushUavs(cmd_list, 0u, {state.traced_color.uav, state.traced_ray.uav, state.traced_surface.uav});
+    // s15: a slot the game's compute shaders don't use (bloom and sky occlusion bind theirs there too).
+    cmd_list->push_descriptors(reshade::api::shader_stage::compute, reshade::api::pipeline_layout{0u}, 0,
+                               reshade::api::descriptor_table_update{{}, 15u, 0, 1, reshade::api::descriptor_type::sampler,
+                                                                     &state.linear_clamp});
     ao_full::Dispatch(cmd_list, state.trace, (state.width + 1u) / 2u, (state.height + 1u) / 2u);
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
 

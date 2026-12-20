@@ -1609,6 +1609,18 @@ inline renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "SSRFastRoughRays",
+        .binding = &shader_injection.custom_ssr_fast_rough,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Fast Rough Rays (Test)",
+        .section = "Screen Space Reflections",
+        .tooltip = "Shortcuts for rays on rough surfaces: fewer search steps and a shorter range the rougher\n"
+                   "the surface, hits found on 2x2 pixel cells, and one filtered fetch of the scene color.\n"
+                   "Mirrors and wet surfaces are unchanged. Test switch: compare rough floors on and off.",
+        .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "WaterReflections",
         .binding = &water_reflections,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
