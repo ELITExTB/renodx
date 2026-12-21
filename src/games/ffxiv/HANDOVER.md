@@ -998,9 +998,11 @@ as before, verified by Melchior's review for SSR.
 Concept by Melchior after Musa's MGSV mod (mqhaji/renodx@4b9fd8b, `gtvbgi.cs_5_0.hlsl`, MIT) and
 the Shadertoys of bjornornorn (3clGWB) and TinyTexel (dual CC0 / MIT); own implementation in
 `ao_full_main.cs_5_0.hlsl`, credited in its header. `AOThicknessMode` (`CUSTOM_AO_THICKNESS_MODE`,
-0 Auto, 1 Fixed, default Fixed while in testing): Fixed is the old path unchanged (only additions
-in the diff), `AOThickness` shows only in Fixed. Auto walks each slice side outwards (the steps
-outer, so the occluder state can carry from step to step; at least one pixel per step):
+0 Auto, 1 Fixed, default Fixed while in testing). The shader lives in `ao_full_main.hlsli`, built
+twice: `ao_full_main` (Fixed, identical to the old shader apart from comments) and
+`ao_full_main_auto` (`AO_AUTO_THICKNESS`), picked by `MainPipeline()`. `AOThickness` shows only in
+Fixed. Auto walks both sides of each slice outwards together (the steps outer, so the occluder
+state carries from step to step, one fetch per side per step; at least one pixel per step):
 - depth from the mip texel center, its position along the slice from that center too;
 - a new occluder after the sky (z >= 65000) or the screen edge, or where a step is steeper than
   about 26 degrees to the view ray (scaled with the thickness scale) and doesn't continue the
@@ -1013,7 +1015,11 @@ outer, so the occluder state can carry from step to step; at least one pixel per
   min(2 x radius, 4 m); the back pushed along the sample's own view ray, and at least as far back
   as the occluder start's back;
 - consecutive samples of one occluder are joined (front of the previous sample);
-- isotropic distance falloff (no material thin compensation in Auto).
+- isotropic distance falloff (no material thin compensation in Auto); the back and the angles are
+  only computed for samples that pass it.
+First version (one runtime-branched shader, the sides one after the other, one fetch chain per
+side): Tom (3440x1440, GT-VBAO Full) AO 2.13 ms Fixed, 5.28 ms Auto, frame 14.1 -> 17.3 ms; looked
+very good, debug views fine. Hence the separate pipeline, both sides per step and the late angles.
 Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder Starts. From Raw AO
 on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
 temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few

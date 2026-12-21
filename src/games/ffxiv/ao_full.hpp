@@ -70,6 +70,7 @@ struct State {
   reshade::api::pipeline cortao_prepass = {0u};
   std::array<reshade::api::pipeline, 4> cortao_main = {};  // Low 8, Medium 12, High 16, Ultra 24 samples
   reshade::api::pipeline main = {0u};
+  reshade::api::pipeline main_auto = {0u};  // GT-VBAO with auto thickness
   reshade::api::pipeline main_xegtao = {0u};  // Vanilla Full: the game's XeGTAO at full res
   reshade::api::pipeline denoise_a = {0u};
   reshade::api::pipeline denoise_b = {0u};
@@ -324,6 +325,7 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.prepass = CreateComputePipeline(device, __ao_full_prepass);
   state.downsample = CreateComputePipeline(device, __ao_full_downsample);
   state.main = CreateComputePipeline(device, __ao_full_main);
+  state.main_auto = CreateComputePipeline(device, __ao_full_main_auto);
   state.main_xegtao = CreateComputePipeline(device, __ao_full_main_xegtao);
   state.denoise_a = CreateComputePipeline(device, __ao_full_denoise_a);
   state.denoise_b = CreateComputePipeline(device, __ao_full_denoise_b);
@@ -344,7 +346,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   if (state.cortao_lut.handle != 0u) device->destroy_resource(state.cortao_lut);
   for (auto* pipeline : {&state.cortao_prepass, &state.cortao_main[0], &state.cortao_main[1],
                          &state.cortao_main[2], &state.cortao_main[3],
-                         &state.prepass, &state.downsample, &state.main, &state.main_xegtao, &state.denoise_a, &state.denoise_b, &state.temporal}) {
+                         &state.prepass, &state.downsample, &state.main, &state.main_auto, &state.main_xegtao, &state.denoise_a, &state.denoise_b, &state.temporal}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
     *pipeline = {0u};
   }
@@ -357,7 +359,8 @@ inline uint32_t QualityIndex() {
 }
 
 inline reshade::api::pipeline MainPipeline() {
-  return UseXegtao() ? state.main_xegtao : state.main;
+  if (UseXegtao()) return state.main_xegtao;
+  return injection != nullptr && injection->custom_ao_thickness_mode == 0.f ? state.main_auto : state.main;
 }
 
 inline bool PipelinesReady() {
