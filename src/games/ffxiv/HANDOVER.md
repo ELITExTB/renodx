@@ -1026,12 +1026,23 @@ Third version: the state of each side in its own struct (`AutoSide`), the step i
 (`AutoStep`) called once per side, so everything stays in registers: Auto 4.33 ms, Fixed 2.03 ms
 (3440x1440). Fourth version: smaller state per side (flags in one uint, 1 / z from the previous
 point, the start's view ray only where needed, side sign and thickness scale as arguments) for
-fewer registers.
+fewer registers: Auto 4.43 ms, Fixed 2.14 ms (with Sky Occlusion running again), the same +2.3 ms.
+So not register bound; the cost is the work per sample (about twice the fixed path's math).
 Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder Starts. From Raw AO
 on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
 temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
 frames after switching back. Thickness and starts are written by the main pass only in Auto.
 Next phases: 1b GI (`GI_THICKNESS`), 1c the half res path (`AO_0xB88AE7DF`), 2 foliage.
+## Sky Occlusion with BetterShadows (Dec 21, 2026)
+
+The port review (5a4f879f) made the cascade atlas check require a width that is a multiple of 16
+(the scatter's 16x16 texel groups must not straddle two cascades). BetterShadows' "higher shadow
+map resolution" gives an atlas that fails it, so no cascade was captured and Sky Occlusion stayed
+off (no "camera constants" line in the log, Sky rows 0). Now the scatter lays its groups out per
+cascade (ceil(width / 16) rows of groups per cascade, `SV_GroupID`, partial last row and column),
+so any even width works; the hpp dispatches cascades x ceil(width / 16) x 16 rows. A depth only
+target that is taller than wide but rejected is logged once per size
+("... is no cascade atlas ...").
 
 ## Fast Rough Rays (Dec 20-21, 2026, an option, default off)
 
