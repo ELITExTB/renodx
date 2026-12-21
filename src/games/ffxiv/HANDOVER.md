@@ -990,6 +990,17 @@ as before, verified by Melchior's review for SSR.
   after such a return (X4026), also when the path is decided by one thread and shared through
   group shared memory with syncs around it. Tried on branch `ffxiv-scatteropt` (Dec 19), dropped.
 
+## Sky Occlusion with BetterShadows (Dec 21, 2026)
+
+The port review (5a4f879f) made the cascade atlas check require a width that is a multiple of 16
+(the scatter's 16x16 texel groups must not straddle two cascades). BetterShadows' "higher shadow
+map resolution" gives an atlas that fails it, so no cascade was captured and Sky Occlusion stayed
+off (no "camera constants" line in the log, Sky rows 0). Now the scatter lays its groups out per
+cascade (ceil(width / 16) rows of groups per cascade, `SV_GroupID`, partial last row and column),
+so any even width works; the hpp dispatches cascades x ceil(width / 16) x 16 rows. A depth only
+target that is taller than wide but rejected is logged once per size
+("... is no cascade atlas ...").
+
 ## Fast Rough Rays (Dec 20-21, 2026, an option, default off)
 
 Melchior's remaining SSR ideas from the Evercold review, which change rough reflections slightly

@@ -23,6 +23,8 @@ Before a release, `## Unreleased` is renamed to the version.
   surfaces through a shorter search; distant reflections on rough floors fade out earlier.
 
 ### Fixed
+- Sky Occlusion works again with BetterShadows' higher shadow map resolutions (its cascade atlas
+  isn't a multiple of 16 texels wide, which the faster scatter had started to require).
 - GT-VBAO: an occluder entirely beyond the horizon no longer blocks a sliver of sky.
 - Global Illumination: thin objects in front of a lit wall (railings, branches) no longer take the
   wall's bounce light.
