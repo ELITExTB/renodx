@@ -1040,7 +1040,7 @@ Tom's decision (Half is rarely used; Auto would need a runtime branch there and 
 mips), 2 foliage: first the check whether foliage has a material category of its own (AO Debug
 View 5 "Material IDs", `idx >> 5` of the G-buffer's w, in both main pass variants, Full only).
 
-### Foliage (phase 2, Dec 21, 2026, in testing)
+### Foliage (phase 2, Dec 21, 2026, done)
 
 Tom's check with the Material IDs view (Gridania and other areas): category 7 is exactly grass and
 bushes, tree trunks and leaves share the ground's category, characters and monsters are 1. So in
@@ -1052,6 +1052,7 @@ slice gets `MaskIntegral(~solid) - 0.5 x MaskIntegral(once & ~solid) - 0.25 x Ma
 ~solid)` (half the light behind one foliage occluder, a quarter behind more; Musa's weights).
 Mode 2 "Auto, Solid Foliage" (same pipeline, `foliage_enabled` false, the prepass writes thin as
 in Fixed) for the A/B comparison. Fixed: prepass, downsample and main pass behave as before.
+Tom: looks great, most visible on bushes.
 ## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
 `GIThicknessMode` (0 Auto, 1 Fixed, default Auto since it measured +0.07 ms, Advanced) binds a C++ float (`gi::thickness_mode`)
