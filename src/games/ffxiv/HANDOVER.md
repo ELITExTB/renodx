@@ -1036,7 +1036,7 @@ on, the spatial denoise is skipped and the result view points at `ao_a` (main pa
 temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
 frames after switching back. Thickness and starts are written by the main pass only in Auto.
 Next phases: 1b GI (`GI_THICKNESS`), 1c the half res path (`AO_0xB88AE7DF`), 2 foliage.
-## Auto Thickness for the GI (Dec 21, 2026, phase 1b, in testing)
+## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
 `GIThicknessMode` (0 Auto, 1 Fixed, default Fixed, Advanced) binds a C++ float (`gi::thickness_mode`)
 that picks the main pass pipeline (`gi::MainPipeline()`), so no shader data field was needed (none
@@ -1049,6 +1049,7 @@ occluders, meters per texel from radius / radius_texels scaled by the depth rati
 min(radius, 4 m), thickness scale from its own noise (R2 with swapped axes). The sine weight and
 the facing test keep using the sample's own front. No debug view of its own (the GI result goes
 through the temporal and spatial filters; the occluder logic is the one checked in the AO views).
+Tom (3440x1440, CORTAO, GI Medium): GI 1.170 ms Fixed, 1.238 ms Auto (+0.07 ms); looks good.
 
 ## Sky Occlusion with BetterShadows (Dec 21, 2026)
 
