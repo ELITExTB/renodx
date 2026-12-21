@@ -79,23 +79,21 @@ uint SectorMask(float a, float b, float n) {
 
 #if AO_AUTO_THICKNESS
 // Occluder state of one slice side. Kept in a struct per side (not arrays indexed by side, which
-// fxc may put in indexable temporaries, i.e. memory).
+// fxc may put in indexable temporaries, i.e. memory), and small: the flags share one uint, 1 / z
+// comes from the previous point, the start's view ray is computed when needed.
+#define AUTO_ACTIVE     1u
+#define AUTO_SEPARATED  2u
+#define AUTO_SLOPE_ONE  4u  // slope samples in bits 2..3 (0..2)
 struct AutoSide {
-  float3 start;       // first sample of the current occluder
-  float3 start_dir;   // its view ray
+  float3 start;           // first sample of the current occluder
   float3 previous_point;
-  float previous_inv_z;
   float previous_slope;
   float previous_coord;   // screen position along the slice of the last depth (center: 0)
   float previous_offset;  // and off the slice (mip texels are snapped)
   float previous_error;
   float last_front_cos;   // > 1: no previous sample to join
   float skipped_run;
-  float thickness_scale;
-  float dir_sign;         // 1 or -1
-  uint slope_samples;
-  bool separated;
-  bool active;
+  uint flags;
 };
 
 struct AutoContext {
@@ -112,33 +110,28 @@ struct AutoContext {
   float n;
 };
 
-AutoSide AutoSideInit(float3 position, float3 center_dir, float center_inv_z, float thickness_scale, float side_sign) {
+AutoSide AutoSideInit(float3 center_point) {
   AutoSide side;
-  side.start = position;
-  side.start_dir = center_dir;
-  side.previous_point = position;
-  side.previous_inv_z = center_inv_z;
+  side.start = center_point;
+  side.previous_point = center_point;
   side.previous_slope = 0.f;
   side.previous_coord = 0.f;
   side.previous_offset = 0.f;
   side.previous_error = 0.f;
   side.last_front_cos = 2.f;
   side.skipped_run = 0.f;
-  side.thickness_scale = thickness_scale;
-  side.dir_sign = side_sign;
-  side.slope_samples = 1u;
-  side.separated = false;
-  side.active = true;
+  side.flags = AUTO_ACTIVE | AUTO_SLOPE_ONE;
   return side;
 }
 
-// One step outwards on one side: updates the occluder state, returns the sector bits it occludes.
-uint AutoStep(inout AutoSide side, AutoContext c, float distance_px, uint mip, int2 mip_size, float step_noise,
-              inout float3 debug) {
-  if (!side.active) return 0u;
-  const int2 sample_pixel = c.pixel + int2(round(c.slice_dir * (side.dir_sign * distance_px)));
+// One step outwards on one side (dir_sign 1 or -1, a literal at both calls): updates the occluder
+// state, returns the sector bits it occludes.
+uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thickness_scale, float distance_px, uint mip,
+              int2 mip_size, float step_noise, inout float3 debug) {
+  if ((side.flags & AUTO_ACTIVE) == 0u) return 0u;
+  const int2 sample_pixel = c.pixel + int2(round(c.slice_dir * (dir_sign * distance_px)));
   if (any(sample_pixel < 0) || any(sample_pixel >= int2(g_size))) {
-    side.active = false;
+    side.flags = 0u;
     return 0u;
   }
   const int2 mip_texel = clamp(sample_pixel >> mip, int2(0, 0), mip_size - 1);
@@ -146,19 +139,18 @@ uint AutoStep(inout AutoSide side, AutoContext c, float distance_px, uint mip, i
   // where that is along and off the slice.
   const float2 sample_uv = (float2(mip_texel) + 0.5f) * float(1u << mip) * c.pixel_size;
   const float2 screen_offset = sample_uv * float2(g_size) - (float2(c.pixel) + 0.5f);
-  const float coord = side.dir_sign * dot(screen_offset, c.slice_dir);
+  const float coord = dir_sign * dot(screen_offset, c.slice_dir);
   if (coord <= side.previous_coord + 0.25f) return 0u;  // the same depth as the step before
-  const float gap_px = coord - side.previous_coord;
+  const float inv_gap = 1.f / (coord - side.previous_coord);
   const float cross_offset = dot(screen_offset, c.cross_dir);
   // How far the snapping moved this step off the slice, relative to its length: the slope test
   // allows that much more (else floors seen at a grazing angle break up).
-  const float snap_error = min(abs(cross_offset - side.previous_offset) / gap_px, 0.25f);
+  const float snap_error = min(abs(cross_offset - side.previous_offset) * inv_gap, 0.25f);
   side.previous_coord = coord;
   side.previous_offset = cross_offset;
   const float sample_z = g_PyramidT.Load(int3(mip_texel, mip)).x;
   if (sample_z <= 0.f || sample_z >= 65000.f) {  // sky: the next sample starts a new occluder
-    side.separated = true;
-    side.slope_samples = 0u;
+    side.flags = AUTO_ACTIVE | AUTO_SEPARATED;  // slope samples 0
     side.previous_error = 0.f;
     side.last_front_cos = 2.f;
     return 0u;
@@ -171,29 +163,25 @@ uint AutoStep(inout AutoSide side, AutoContext c, float distance_px, uint mip, i
   const float3 step_offset = sample_point - side.previous_point;
   const float along_view = dot(step_offset, c.view_vec);
   const float3 across = step_offset - along_view * c.view_vec;
-  const float sample_inv_z = 1.f / sample_z;
-  const float change = sample_inv_z - side.previous_inv_z;
-  const float predicted = side.previous_slope * gap_px;
-  const bool along_surface = side.slope_samples >= 2u
-                             && abs(change - predicted)
-                                    <= (0.25f + snap_error + side.previous_error) * max(abs(change), abs(predicted));
-  side.previous_inv_z = sample_inv_z;
-  side.previous_slope = change / gap_px;
+  const float change = 1.f / sample_z - 1.f / side.previous_point.z;
+  const float slope_change = change * inv_gap;  // per pixel
+  const uint slope_samples = (side.flags >> 2u) & 3u;
+  const bool along_surface = slope_samples >= 2u
+                             && abs(slope_change - side.previous_slope)
+                                    <= (0.25f + snap_error + side.previous_error)
+                                           * max(abs(slope_change), abs(side.previous_slope));
+  side.previous_slope = slope_change;
   side.previous_error = snap_error;
-  side.slope_samples = min(side.slope_samples + 1u, 2u);
   // Steeper than about 26 degrees to the view ray (scaled with the thickness scale).
-  const bool depth_jump = along_view * along_view
-                          > 4.263158f * side.thickness_scale * side.thickness_scale * dot(across, across);
-  const bool starts = side.separated || (!along_surface && depth_jump);
-  const float delta_sq = dot(delta, delta);
-  const float inv_sample_len = rsqrt(max(dot(sample_point, sample_point), 1e-8f));
+  const bool depth_jump = along_view * along_view > 4.263158f * thickness_scale * thickness_scale * dot(across, across);
+  const bool starts = (side.flags & AUTO_SEPARATED) != 0u || (!along_surface && depth_jump);
+  side.flags = AUTO_ACTIVE | (min(slope_samples + 1u, 2u) << 2u);
   if (starts) {
     side.start = sample_point;
-    side.start_dir = sample_point * inv_sample_len;
-    side.skipped_run = 0.5f * gap_px * sample_z * c.gap_scale;
+    side.skipped_run = 0.5f * sample_z * c.gap_scale / inv_gap;
   }
-  side.separated = false;
   side.previous_point = sample_point;
+  const float delta_sq = dot(delta, delta);
   if (delta_sq < 1e-10f) {
     side.last_front_cos = 2.f;
     return 0u;
@@ -204,8 +192,7 @@ uint AutoStep(inout AutoSide side, AutoContext c, float distance_px, uint mip, i
   const float join_cos = (!starts && side.last_front_cos <= 1.f) ? side.last_front_cos : 2.f;
   side.last_front_cos = front_cos;
 
-  const float thickness = min(side.thickness_scale * (side.skipped_run + length(sample_point - side.start)),
-                              c.max_thickness);
+  const float thickness = min(thickness_scale * (side.skipped_run + length(sample_point - side.start)), c.max_thickness);
   debug += float3(1.f, thickness / c.max_thickness, starts ? 1.f : 0.f);
 
   // Distance falloff, isotropic (the fixed path's thin compensation is what this replaces).
@@ -213,15 +200,15 @@ uint AutoStep(inout AutoSide side, AutoContext c, float distance_px, uint mip, i
   if (weight <= step_noise) return 0u;
 
   // The back: pushed along the sample's own view ray, at least as far as the occluder start's back.
-  const float3 own_back = sample_point + sample_point * (inv_sample_len * thickness) - c.position;
-  const float3 start_back = side.start + side.start_dir * thickness - c.position;
+  const float3 own_back = sample_point * (1.f + thickness * rsqrt(max(dot(sample_point, sample_point), 1e-8f))) - c.position;
+  const float3 start_back = side.start * (1.f + thickness * rsqrt(max(dot(side.start, side.start), 1e-8f))) - c.position;
   const float2 back_sq = max(float2(dot(own_back, own_back), dot(start_back, start_back)), 1e-10f);
   const float2 back_cos = float2(dot(own_back, c.view_vec), dot(start_back, c.view_vec)) * rsqrt(back_sq);
   const bool joined = join_cos <= 1.f;
   const float front = FastACos(joined ? max(front_cos, join_cos) : front_cos);
   const float back = FastACos(clamp(min(min(back_cos.x, back_cos.y), joined ? join_cos : 1.f), -1.f, 1.f));
-  const float a = side.dir_sign > 0.f ? front : -back;
-  const float b = side.dir_sign > 0.f ? back : -front;
+  const float a = dir_sign > 0.f ? front : -back;
+  const float b = dir_sign > 0.f ? back : -front;
   return SectorMask(min(a, b), max(a, b), c.n);
 }
 #endif
@@ -288,8 +275,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // Auto thickness: cap, the unbiased center for the first slope, a third noise dimension for the
   // thickness scale, and the debug view sums.
   const float max_thickness = min(effect_radius * 2.f, 4.f);
-  const float center_inv_z = 1.f / center_z;
-  const float3 center_dir = normalize(position);
+  const float3 center_point = ViewPosition(uv, center_z);  // unbiased: the first slope
   const float thickness_noise = frac(float(hilbert + 288u * frame) * 0.430159709f + 0.37f);
   float3 debug_sums = 0.f;  // samples, thickness / cap, occluder starts
 #endif
@@ -333,10 +319,12 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
       const float phase = frac(noise.y + float(slice) * 0.618034f);
       // Both sides stepped together (two independent fetches per step), thickness scale
       // antithetic between them: 0.62 .. 1.62.
-      AutoSide positive = AutoSideInit(position, center_dir, center_inv_z, exp2(1.4f * slice_u - 0.7f), 1.f);
-      AutoSide negative = AutoSideInit(position, center_dir, center_inv_z, exp2(0.7f - 1.4f * slice_u), -1.f);
+      const float scale_positive = exp2(1.4f * slice_u - 0.7f);
+      const float scale_negative = 1.f / scale_positive;
+      AutoSide positive = AutoSideInit(center_point);
+      AutoSide negative = AutoSideInit(center_point);
       [loop]
-      for (uint step = 0u; step < step_count && (positive.active || negative.active) && occluded != 0xFFFFFFFFu; ++step) {
+      for (uint step = 0u; step < step_count && ((positive.flags | negative.flags) & AUTO_ACTIVE) != 0u && occluded != 0xFFFFFFFFu; ++step) {
         // The same distribution as the fixed path, at least one pixel further per step (the slope
         // needs a gap).
         const float s = pow((float(step) + phase) / float(step_count), cConstant0[1].z) + min_s;
@@ -345,8 +333,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
         const uint mip = (uint)clamp(log2(distance_px) - 3.3f + 0.5f, 0.f, float(PYRAMID_MIPS - 1u));
         const int2 mip_size = max(int2(g_size >> mip), int2(1, 1));
         const float step_noise = frac(phase + float(step) * 0.618034f);
-        occluded |= AutoStep(positive, c, distance_px, mip, mip_size, step_noise, debug_sums);
-        occluded |= AutoStep(negative, c, distance_px, mip, mip_size, step_noise, debug_sums);
+        occluded |= AutoStep(positive, c, 1.f, scale_positive, distance_px, mip, mip_size, step_noise, debug_sums);
+        occluded |= AutoStep(negative, c, -1.f, scale_negative, distance_px, mip, mip_size, step_noise, debug_sums);
       }
     }
 #else

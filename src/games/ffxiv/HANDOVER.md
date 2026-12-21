@@ -1023,7 +1023,10 @@ very good, debug views fine. Hence the separate pipeline, both sides per step an
 Second version (per side state in arrays indexed by the unrolled side loop): Auto 6.8 ms, Fixed
 2.03 ms, worse than the first; most likely fxc kept the arrays in indexable temporaries (memory).
 Third version: the state of each side in its own struct (`AutoSide`), the step in a function
-(`AutoStep`) called once per side, so everything stays in registers.
+(`AutoStep`) called once per side, so everything stays in registers: Auto 4.33 ms, Fixed 2.03 ms
+(3440x1440). Fourth version: smaller state per side (flags in one uint, 1 / z from the previous
+point, the start's view ray only where needed, side sign and thickness scale as arguments) for
+fewer registers.
 Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder Starts. From Raw AO
 on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
 temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
