@@ -996,7 +996,7 @@ Melchior's remaining SSR ideas from the Evercold review, which change rough refl
 (`SSRFastRoughRays`, `CUSTOM_SSR_FAST_ROUGH`): for rough rays (pdf > 0) the search limit falls to
 half and the range from 200 to 80 m between roughness 0.15 and the max roughness (the length fade
 follows); rough hits read the scene color with one trilinear SampleLevel (sampler at CS s15)
-instead of two manual bilinear fetches. Tom (Solution Nine): SSR Trace 0.676 -> 0.506 ms, hardly
+instead of two manual bilinear fetches. Tom (Solution Nine): SSR Trace 0.671 -> 0.586 ms (0.676 -> 0.506 with the cell hits), hardly
 visible up close, distant rough reflections fade earlier, so an option rather than the default.
 Dropped: hits on Hi-Z level 1 cells from roughness 0.25 (a wall in Solution Nine flickered in the
 History debug view: the hit pixel within the 2x2 cell followed the ray noise); a branchless DDA
@@ -1009,7 +1009,9 @@ Read-only review of `e0acc424`. Verified and fixed (package A):
   both ends to 1 and still set sector 31; now returns 0 when `t1 <= t0`.
 - GI composite: with no fitting tap the closest one was used unweighted (a thin railing before a
   lit wall took the wall's bounce light); now faded out with its relative depth difference (full
-  up to 10 %, none from 30 %). Changes the look on thin foreground objects slightly.
+  up to 10 %, none from 30 %). Changes the look on thin foreground objects slightly. Melchior
+  (Dec 21): the fade has to cover the weighted sum too, which normalized tiny weights back to full
+  up to about 28 % and then dropped to 11 %; it does now.
 - Performance timers: `custom_shaders.at()` at attach threw for a hash missing from the table (a
   game patch); now logged and skipped.
 - Composite copy: only replaces the draw when its probes were bound (`CompositeReady`), and the

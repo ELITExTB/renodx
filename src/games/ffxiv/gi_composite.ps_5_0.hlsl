@@ -46,9 +46,11 @@ void main(float4 vpos : SV_Position, float2 texcoord : TEXCOORD0, out float4 out
     sum += value.rgb * weight;
     total += weight;
   }
-  // No tap fits (a thin object in front of the half res texels, e.g. a railing before a wall): the
-  // closest tap, faded out with its relative depth difference (full up to 10 %, none from 30 %),
-  // so the railing doesn't take the wall's bounce light.
+  // A thin object in front of the half res texels (e.g. a railing before a wall) must not take the
+  // wall's bounce light: faded out with the closest tap's relative depth difference (full up to
+  // 10 %, none from 30 %), for the weighted sum as well (it normalizes tiny weights back to full
+  // until the total falls below 1e-4, at about 28 % with matching normals) as for the closest tap
+  // where no tap fits at all. Within 10 % it is 1: unchanged.
   const float fallback = saturate((0.3f - closest_difference / view_distance) / 0.2f);
-  output = float4(total > 1e-4f ? sum / total : closest * fallback, 1.f);
+  output = float4((total > 1e-4f ? sum / total : closest) * fallback, 1.f);
 }
