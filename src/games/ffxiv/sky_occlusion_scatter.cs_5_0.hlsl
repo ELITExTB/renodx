@@ -52,14 +52,19 @@ void WriteCaster(float4x4 cascade_to_sky, float2 clip, float depth, float height
 }
 
 [numthreads(8, 8, 1)]
-void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_thread : SV_GroupThreadID, uint group_index : SV_GroupIndex) {
+void main(uint3 group_id : SV_GroupID, uint3 group_thread : SV_GroupThreadID, uint group_index : SV_GroupIndex) {
   uint2 size;
   g_CascadeAtlasT.GetDimensions(size.x, size.y);
-  // Top left texel of this thread's quad. Whole groups are in or out (the cascades are a multiple
-  // of 16 texels wide); no early return, every thread reaches the group syncs.
-  const uint2 quad = vThreadID.xy * 2u;
-  const uint cascade = min(quad.y / size.x, SKY_MAX_CASCADES - 1u);
-  bool active = all(quad < size) && quad.y / size.x < SKY_MAX_CASCADES;
+  // The groups are laid out per cascade (ceil(width / 16) rows of groups each), so a group never
+  // straddles two cascades, whatever the width (any even width: BetterShadows' larger maps aren't a
+  // multiple of 16). Top left texel of this thread's quad, in the cascade and in the atlas. No early
+  // return, every thread reaches the group syncs.
+  const uint groups_per_cascade = (size.x + TILE - 1u) / TILE;
+  const uint cascade_row = group_id.y / groups_per_cascade;
+  const uint cascade = min(cascade_row, SKY_MAX_CASCADES - 1u);
+  const uint2 local = uint2(group_id.x, group_id.y - cascade_row * groups_per_cascade) * TILE + group_thread.xy * 2u;
+  const uint2 quad = uint2(local.x, local.y + cascade * size.x);
+  bool active = all(local < size.x) && quad.y < size.y && cascade_row < SKY_MAX_CASCADES;
   const float4x4 cascade_to_sky = LoadSkyMatrix(g_SkyData, SKY_DATA_CASCADES + cascade * 4u);
   active = active && cascade_to_sky[3].w == 1.f;  // all zero: no camera captured for this cascade
 
@@ -69,7 +74,6 @@ void main(uint3 vThreadID : SV_DispatchThreadID, uint3 group_thread : SV_GroupTh
   const float cascade_texel = length(float2(cascade_to_sky[0].x, cascade_to_sky[1].x)) * 2.f / size.x;
   const float near_texel = 2.f * near_map.z / SKY_HEIGHT_MAP_SIZE;
   const uint block = (uint)clamp(exp2(floor(log2(max(near_texel / cascade_texel, 1.f)))), 1.f, float(MAX_BLOCK));
-  const uint2 local = uint2(quad.x, quad.y - cascade * size.x);
   const float2 clip_step = float2(2.f, -2.f) / float(size.x);
 
   // The tile's casters land between its corners at depth 0 and 1 (orthographic: affine): outside
