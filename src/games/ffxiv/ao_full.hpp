@@ -152,7 +152,13 @@ inline bool Active() {
   return Enabled() && state.result_ready;
 }
 
+// Debug views 2+ (Raw AO, Auto Thickness, Occluder Starts): the main pass output, not denoised.
+inline bool RawDebug() {
+  return injection != nullptr && injection->custom_ao_debug >= 1.5f;
+}
+
 inline reshade::api::resource_view ResultView() {
+  if (RawDebug()) return state.ao_a.srv;
   return state.result[state.current].srv;
 }
 
@@ -458,15 +464,17 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     PushUavs(cmd_list, 0, {{0u}, {0u}});
   }
 
-  PushSrvs(cmd_list, 22, {state.ao_a.srv, state.edges.srv});
-  PushUavs(cmd_list, 0, {state.ao_b.uav});
-  Dispatch(cmd_list, state.denoise_a);
-  PushUavs(cmd_list, 0, {{0u}});
+  if (!RawDebug()) {  // raw debug views: ao_a keeps the main pass output
+    PushSrvs(cmd_list, 22, {state.ao_a.srv, state.edges.srv});
+    PushUavs(cmd_list, 0, {state.ao_b.uav});
+    Dispatch(cmd_list, state.denoise_a);
+    PushUavs(cmd_list, 0, {{0u}});
 
-  PushSrvs(cmd_list, 22, {state.ao_b.srv});
-  PushUavs(cmd_list, 0, {state.ao_a.uav});
-  Dispatch(cmd_list, state.denoise_b);
-  PushUavs(cmd_list, 0, {{0u}});
+    PushSrvs(cmd_list, 22, {state.ao_b.srv});
+    PushUavs(cmd_list, 0, {state.ao_a.uav});
+    Dispatch(cmd_list, state.denoise_b);
+    PushUavs(cmd_list, 0, {{0u}});
+  }
 
   PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}, {0u}});
   scope.reset();

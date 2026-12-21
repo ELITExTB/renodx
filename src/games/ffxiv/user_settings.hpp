@@ -1325,16 +1325,30 @@ inline renodx::utils::settings::Settings settings = {
     AoRadiusSetting(ao_full::kModeGtvbao),
     AoRadiusSetting(ao_full::kModeCortao),
     new renodx::utils::settings::Setting{
+        .key = "AOThicknessMode",
+        .binding = &shader_injection.custom_ao_thickness_mode,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Thickness Mode",
+        .section = "Ambient Occlusion",
+        .tooltip = "GT-VBAO: Auto gives every occluder its own thickness from its extent on screen (thin posts and\n"
+                   "leaves let light through behind them, walls stay solid). Fixed uses one thickness for all.",
+        .labels = {"Auto", "Fixed"},
+        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeGtvbao); },
+    },
+    new renodx::utils::settings::Setting{
         .key = "AOThickness",
         .binding = &shader_injection.custom_ao_thickness,
         .default_value = 20.f,
         .label = "Thickness",
         .section = "Ambient Occlusion",
-        .tooltip = "GT-VBAO: assumed thickness of objects, relative to the radius. Lower: more light behind thin objects.",
+        .tooltip = "GT-VBAO (Fixed): assumed thickness of objects, relative to the radius. Lower: more light behind thin objects.",
         .min = 5.f,
         .max = 200.f,
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeGtvbao); },
+        .is_visible = []() {
+          return IsAoModeAdvanced(ao_full::kModeGtvbao) && shader_injection.custom_ao_thickness_mode != 0.f;
+        },
     },
     new renodx::utils::settings::Setting{
         .key = "AOBackfaceBoost",
@@ -1377,11 +1391,16 @@ inline renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "AODebug",
         .binding = &shader_injection.custom_ao_debug,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
         .label = "Debug View",
         .section = "Ambient Occlusion",
-        .tooltip = "Shows the ambient occlusion instead of the image (Half: after the game's denoiser, Full: the mod's final full res result).",
+        .tooltip = "Shows the ambient occlusion instead of the image.\n"
+                   "AO: Half after the game's denoiser, Full the mod's final full res result.\n"
+                   "Raw AO (Full): the main pass alone, without denoiser, temporal pass and sky occlusion.\n"
+                   "Auto Thickness (Full, GT-VBAO Auto): mean occluder thickness per pixel (bright: up to the cap).\n"
+                   "Occluder Starts (Full, GT-VBAO Auto): share of samples that start a new occluder.",
+        .labels = {"Off", "AO", "Raw AO", "Auto Thickness", "Occluder Starts"},
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{

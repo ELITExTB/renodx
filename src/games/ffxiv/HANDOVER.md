@@ -57,6 +57,9 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   the pass doesn't touch, in a blotchy pattern, not as a function of brightness. The other passes
   (AO, sky occlusion, bloom) still rely on the `RenderPass` revert and show nothing like it so far.
 
+- glslangValidator segfaults on matrix component swizzles (`m_ViewMatrix._m00_m01_m02`). For a
+  syntax check of the AO main shaders, replace them with `m_ViewMatrix[0].xyz` etc. in a copy.
+
 ## Architecture
 
 ### Performance page (`performance.hpp`)
@@ -989,6 +992,33 @@ as before, verified by Melchior's review for SSR.
   1 and 2 before the reduction's group syncs (Melchior's finding 3). fxc rejects any group sync
   after such a return (X4026), also when the path is decided by one thread and shared through
   group shared memory with syncs around it. Tried on branch `ffxiv-scatteropt` (Dec 19), dropped.
+
+## Auto Thickness for GT-VBAO (Dec 21, 2026, phase 1a, in testing)
+
+Concept by Melchior after Musa's MGSV mod (mqhaji/renodx@4b9fd8b, `gtvbgi.cs_5_0.hlsl`, MIT) and
+the Shadertoys of bjornornorn (3clGWB) and TinyTexel (dual CC0 / MIT); own implementation in
+`ao_full_main.cs_5_0.hlsl`, credited in its header. `AOThicknessMode` (`CUSTOM_AO_THICKNESS_MODE`,
+0 Auto, 1 Fixed, default Fixed while in testing): Fixed is the old path unchanged (only additions
+in the diff), `AOThickness` shows only in Fixed. Auto walks each slice side outwards (the steps
+outer, so the occluder state can carry from step to step; at least one pixel per step):
+- depth from the mip texel center, its position along the slice from that center too;
+- a new occluder after the sky (z >= 65000) or the screen edge, or where a step is steeper than
+  about 26 degrees to the view ray (scaled with the thickness scale) and doesn't continue the
+  slope of 1 / z of the two steps before (affine in screen space on a plane). The slope test
+  allows 25 % plus the snapping error (offset off the slice / step length, both steps, capped at
+  0.25 each): without it 10-20 % of the steps on floors at a grazing angle started an occluder in
+  a Python simulation (2560x1440, 60 degree fov, floor and wall planes), with it 1-3 %;
+- thickness = (half the gap before the occluder's first sample + distance to its first sample) x
+  a per slice side scale exp2(1.4u - 0.7) (antithetic between the sides), capped at
+  min(2 x radius, 4 m); the back pushed along the sample's own view ray, and at least as far back
+  as the occluder start's back;
+- consecutive samples of one occluder are joined (front of the previous sample);
+- isotropic distance falloff (no material thin compensation in Auto).
+Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder Starts. From Raw AO
+on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
+temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
+frames after switching back. Thickness and starts are written by the main pass only in Auto.
+Next phases: 1b GI (`GI_THICKNESS`), 1c the half res path (`AO_0xB88AE7DF`), 2 foliage.
 
 ## Fast Rough Rays (Dec 20-21, 2026, an option, default off)
 

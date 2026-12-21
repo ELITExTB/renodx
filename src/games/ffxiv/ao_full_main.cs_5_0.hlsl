@@ -2,6 +2,19 @@
 // (0xB88AE7DF), so its camera constants (b0), XeGTAO constants (b1) and Hilbert LUT (t1) are still
 // bound. t20 is the mod's full res depth pyramid (x linear depth, y material thin compensation,
 // 6 mips), t21 the game's full res G-buffer normals.
+//
+// Auto thickness (CUSTOM_AO_THICKNESS_MODE 0): instead of one fixed thickness behind every sample,
+// each occluder's thickness follows its own extent along the slice (a fence post stays thin, a wall
+// gets deep), after bjornornorn's GT-VBAO thickness heuristic (shadertoy.com/view/3clGWB) and
+// TinyTexel's visibility bitmask Shadertoys (both under the MIT option of their CC0 / MIT dual
+// license), as used in Musa's MGSV mod (mqhaji/renodx, MIT); concept by Melchior, own
+// implementation. Per side of a slice the samples are walked outwards: a new occluder starts after
+// the sky or the screen edge, or at a depth jump that doesn't continue the slope in 1 / z (affine
+// in screen space on any plane, so floors and walls stay one occluder); its thickness is the
+// occluder's length so far (plus half the gap before its first sample), randomly scaled per slice
+// side (antithetic between the two sides, so they average out) and capped. Consecutive samples of
+// one occluder are joined (no gaps between the coarse steps), and the back reaches at least the
+// occluder start's back. Fixed (1) is the unchanged original path.
 #include "./ao_full_common.hlsli"
 
 cbuffer g_CameraParameter : register(b0) {
@@ -42,6 +55,11 @@ float LinearDepth(int2 pixel) {
 
 float3 ViewPosition(float2 uv, float z) {
   return float3((cConstant0[3].xy * uv + cConstant0[3].zw) * z, z);
+}
+
+// A point moved away from the camera along its view ray by thickness meters.
+float3 PushBack(float3 p, float thickness) {
+  return p * (1.f + thickness * rsqrt(max(dot(p, p), 1e-8f)));
 }
 
 float SliceIntegral(float h, float n, float cos_n, float sin_n) {
@@ -120,6 +138,15 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const uint slice_count = quality == 0u ? 4u : (quality == 1u ? 6u : (quality == 2u ? 8u : 9u));
   const uint step_count = quality == 0u ? 4u : (quality == 1u ? 6u : (quality == 2u ? 8u : 12u));
   const float thin_base = 1.f + cConstant0[1].w;
+  // Auto thickness: cap, the unbiased center for the first slope, a third noise dimension for the
+  // thickness scale, and the debug view sums.
+  const bool auto_thickness = CUSTOM_AO_THICKNESS_MODE == 0.f;
+  const float max_thickness = min(effect_radius * 2.f, 4.f);
+  const float center_inv_z = 1.f / center_z;
+  const float thickness_noise = frac(float(hilbert + 288u * frame) * 0.430159709f + 0.37f);
+  float debug_samples = 0.f;
+  float debug_thickness = 0.f;
+  float debug_starts = 0.f;
 
   [loop]
   for (uint slice = 0u; slice < slice_count; ++slice) {
@@ -141,6 +168,122 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
     uint occluded = 0u;
 
+    [branch] if (auto_thickness) {
+      const float2 slice_dir = float2(cos_phi, -sin_phi);
+      // Meters per pixel along the slice per meter of depth.
+      const float gap_scale = length(cConstant0[3].xy * pixel_size * slice_dir);
+      const float slice_u = frac(thickness_noise + float(slice) * 0.618034f);
+      [loop]
+      for (int side = 0; side < 2 && occluded != 0xFFFFFFFFu; ++side) {
+        const float side_sign = side == 0 ? 1.f : -1.f;
+        const float side_phase = frac(noise.y + float(slice) * 0.618034f + float(side) * 0.5f);
+        const float thickness_scale = exp2(1.4f * (side == 0 ? slice_u : 1.f - slice_u) - 0.7f);  // 0.62 .. 1.62
+        float3 occluder_start = position;
+        float3 previous_point = position;
+        float previous_inv_z = center_inv_z;
+        float previous_slope = 0.f;
+        uint slope_samples = 1u;
+        float last_front_cos = 2.f;  // > 1: no previous sample to join
+        float previous_coord = 0.f;  // screen position along the slice of the last depth (center: 0)
+        float previous_offset = 0.f;  // and off the slice (mip texels are snapped)
+        float previous_error = 0.f;
+        float skipped_run = 0.f;
+        bool separated = false;
+        [loop]
+        for (uint step = 0u; step < step_count; ++step) {
+          // The same distribution as the fixed path, at least one pixel further per step (the slope
+          // needs a gap).
+          const float s = pow((float(step) + side_phase) / float(step_count), cConstant0[1].z) + min_s;
+          const float distance_px = max(s * screen_radius, float(step) + 1.f);
+          if (distance_px > screen_radius + 2.f) break;
+          const int2 sample_pixel = pixel + int2(round(slice_dir * (side_sign * distance_px)));
+          if (any(sample_pixel < 0) || any(sample_pixel >= int2(g_size))) break;
+          const uint mip = (uint)clamp(log2(distance_px) - 3.3f + 0.5f, 0.f, float(PYRAMID_MIPS - 1u));
+          const int2 mip_size = max(int2(g_size >> mip), int2(1, 1));
+          const int2 mip_texel = clamp(sample_pixel >> mip, int2(0, 0), mip_size - 1);
+          // At the center of the mip texel the depth belongs to (else points of a plane land off it),
+          // and where that is along the slice.
+          const float2 sample_uv = (float2(mip_texel) + 0.5f) * float(1u << mip) * pixel_size;
+          const float2 screen_offset = sample_uv * float2(g_size) - (float2(pixel) + 0.5f);
+          const float coord = side_sign * dot(screen_offset, slice_dir);
+          if (coord <= previous_coord + 0.25f) continue;  // the same depth as the step before
+          const float gap_px = coord - previous_coord;
+          const float cross_offset = dot(screen_offset, float2(-slice_dir.y, slice_dir.x));
+          // How far the snapping moved this step off the slice, relative to its length: the slope
+          // test allows that much more (else floors seen at a grazing angle break up).
+          const float snap_error = min(abs(cross_offset - previous_offset) / gap_px, 0.25f);
+          previous_coord = coord;
+          previous_offset = cross_offset;
+          const float sample_z = g_PyramidT.Load(int3(mip_texel, mip)).x;
+          if (sample_z <= 0.f || sample_z >= 65000.f) {  // sky: the next sample starts a new occluder
+            separated = true;
+            slope_samples = 0u;
+            previous_error = 0.f;
+            last_front_cos = 2.f;
+            continue;
+          }
+          const float3 sample_point = ViewPosition(sample_uv, sample_z);
+          const float3 delta = sample_point - position;
+
+          // A new occluder: after the sky, or a step mostly along the view ray that doesn't continue
+          // the slope (in 1 / z, affine in screen space on a plane) of the two before.
+          const float3 step_offset = sample_point - previous_point;
+          const float along_view = dot(step_offset, view_vec);
+          const float3 across = step_offset - along_view * view_vec;
+          const float sample_inv_z = 1.f / sample_z;
+          const float change = sample_inv_z - previous_inv_z;
+          const float predicted = previous_slope * gap_px;
+          const bool along_surface = slope_samples >= 2u
+                                     && abs(change - predicted) <= (0.25f + snap_error + previous_error) * max(abs(change), abs(predicted));
+          previous_inv_z = sample_inv_z;
+          previous_slope = change / gap_px;
+          previous_error = snap_error;
+          slope_samples = min(slope_samples + 1u, 2u);
+          // Steeper than about 26 degrees to the view ray (scaled with the thickness scale).
+          const bool depth_jump = along_view * along_view > 4.263158f * thickness_scale * thickness_scale * dot(across, across);
+          const bool starts = separated || (!along_surface && depth_jump);
+          if (starts) {
+            occluder_start = sample_point;
+            skipped_run = 0.5f * gap_px * sample_z * gap_scale;
+          }
+          separated = false;
+          previous_point = sample_point;
+          const float occluder_thickness = min(thickness_scale * (skipped_run + length(sample_point - occluder_start)), max_thickness);
+
+          const float3 own_back = PushBack(sample_point, occluder_thickness) - position;
+          const float3 start_back = PushBack(occluder_start, occluder_thickness) - position;
+          const float3 length_sq = float3(dot(delta, delta), dot(own_back, own_back), dot(start_back, start_back));
+          if (any(length_sq < 1e-10f)) {
+            last_front_cos = 2.f;
+            continue;
+          }
+          float3 cosines = clamp(float3(dot(delta, view_vec), dot(own_back, view_vec), dot(start_back, view_vec))
+                                     * rsqrt(length_sq),
+                                 -1.f, 1.f);
+          // Joined to the previous sample of the same occluder: from its front on.
+          const float front_cos = cosines.x;
+          if (!starts && last_front_cos <= 1.f) {
+            cosines.x = max(cosines.x, last_front_cos);
+            cosines.y = min(cosines.y, last_front_cos);
+          }
+          last_front_cos = front_cos;
+
+          debug_samples += 1.f;
+          debug_thickness += occluder_thickness / max_thickness;
+          debug_starts += starts ? 1.f : 0.f;
+
+          // Distance falloff, isotropic (the fixed path's thin compensation is what this replaces).
+          const float weight = saturate(sqrt(length_sq.x) * falloff_mul + falloff_add);
+          if (weight <= frac(side_phase + float(step) * 0.618034f)) continue;
+          const float front = FastACos(cosines.x);
+          const float back = FastACos(min(cosines.y, cosines.z));  // at least the occluder start's back
+          const float a = side == 0 ? front : -back;
+          const float b = side == 0 ? back : -front;
+          occluded |= SectorMask(min(a, b), max(a, b), n);
+          if (occluded == 0xFFFFFFFFu) break;
+        }
+      }
+    } else {
     [loop]
     for (uint step = 0u; step < step_count; ++step) {
       float step_noise = frac(noise.y + float(slice + step * slice_count) * 0.618034f);
@@ -172,6 +315,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
         occluded |= SectorMask(min(a, b), max(a, b), n);
       }
     }
+    }
 
     // Open sectors summed per run of consecutive open bits: the per sector differences of the
     // integral telescope, so each run needs only its two ends (was 33 evaluations per slice;
@@ -193,5 +337,12 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   visibility /= float(slice_count);
   visibility = pow(max(visibility, 1e-6f), cConstant0[4].y * CUSTOM_AO_STRENGTH);
+  // Debug views 3 / 4 (Auto): mean thickness relative to the cap (thin dark, walls bright), share of
+  // samples starting an occluder (flat floors and walls dark, edges bright).
+  if (CUSTOM_AO_DEBUG >= 2.5f && auto_thickness) {
+    const float value = CUSTOM_AO_DEBUG < 3.5f ? debug_thickness : debug_starts;
+    u_ao[pixel] = (value / max(debug_samples, 1.f)).xx;
+    return;
+  }
   u_ao[pixel] = saturate(max(0.03f, visibility)).xx;
 }

@@ -60,6 +60,7 @@ struct ShaderInjectData {
   float custom_ao_resolution;  // 0 = half (in the game's passes), 1 = full (mod's own passes)
   float custom_ao_backface_boost;
   float custom_ao_slope_compensation;
+  float custom_ao_thickness_mode;  // 0 = auto (per occluder), 1 = fixed (AOThickness)
   float custom_brdf_diffuse;          // 0 = Lambert (vanilla), 1 = EON, 2 = Proxima (Callisto), 3 = Hammon
   float custom_brdf_smooth_terminator;
   float custom_sss;
@@ -142,7 +143,6 @@ struct ShaderInjectData {
   float custom_prism_gamut_guard;           // 1 = gamut expansion guard on
   float custom_prism_anchor_in;             // 0.18 = neutral
   float custom_prism_anchor_out;
-  float padding_0;
 };
 
 #ifdef __cplusplus
@@ -208,6 +208,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_AO_DEBUG            shader_injection.custom_ao_debug
 #define CUSTOM_AO_BACKFACE_BOOST   shader_injection.custom_ao_backface_boost
 #define CUSTOM_AO_SLOPE_COMP       shader_injection.custom_ao_slope_compensation
+#define CUSTOM_AO_THICKNESS_MODE   shader_injection.custom_ao_thickness_mode
 #define CUSTOM_BRDF_DIFFUSE        shader_injection.custom_brdf_diffuse
 #define CUSTOM_BRDF_TERMINATOR     shader_injection.custom_brdf_smooth_terminator
 #define CUSTOM_SSS                 shader_injection.custom_sss

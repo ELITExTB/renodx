@@ -19,6 +19,10 @@ Before a release, `## Unreleased` is renamed to the version.
   CORTAO's main pass has its own row.
 
 ### Added
+- **Thickness Mode: Auto** (GT-VBAO, testing, Fixed by default): every occluder gets its own
+  thickness from its extent on screen, so light reaches behind thin objects (posts, railings,
+  leaves) while walls and large objects stay solid.
+- AO Debug View: Raw AO (without denoiser and temporal pass), Auto Thickness and Occluder Starts.
 - **Fast Rough Rays** (Screen Space Reflections, off by default): faster reflections on rough
   surfaces through a shorter search; distant reflections on rough floors fade out earlier.
 
