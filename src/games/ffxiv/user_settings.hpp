@@ -17,6 +17,7 @@
 #include "../../utils/platform.hpp"
 #include "../../utils/settings.hpp"
 #include "./ao_full.hpp"
+#include "./gi.hpp"
 #include "./prism_custom.hpp"
 #include "./pupils.hpp"
 #include "./scene_capture.hpp"
@@ -1570,6 +1571,20 @@ inline renodx::utils::settings::Settings settings = {
                    "The directions change every frame and are averaged over time.",
         .labels = {"Low", "Medium", "High"},
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "GIThicknessMode",
+        .binding = &gi::thickness_mode,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 1.f,
+        .label = "Thickness Mode",
+        .section = "Global Illumination",
+        .tooltip = "How thick objects are assumed behind their visible front, which decides where they block\n"
+                   "bounce light. Auto gives every object its own thickness from its extent on screen (thin\n"
+                   "railings and leaves block less behind them, walls stay solid). Fixed uses 0.5 m for all.",
+        .labels = {"Auto", "Fixed"},
+        .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "GIDebug",

@@ -42,6 +42,7 @@ struct State {
   reshade::api::device* device = nullptr;
   reshade::api::pipeline prepass = {0u};
   reshade::api::pipeline main = {0u};
+  reshade::api::pipeline main_auto = {0u};  // auto thickness (GIThicknessMode Auto)
   reshade::api::pipeline temporal = {0u};
   reshade::api::pipeline spatial_a = {0u};
   reshade::api::pipeline spatial_b = {0u};
@@ -74,6 +75,8 @@ struct State {
 
 inline State state;
 inline ShaderInjectData* injection = nullptr;
+// GIThicknessMode (0 Auto, 1 Fixed): picks the main pass pipeline, so it needs no shader data.
+inline float thickness_mode = 1.f;
 
 inline bool Enabled() {
   return injection != nullptr && injection->custom_gi != 0.f;
@@ -117,6 +120,7 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.device = device;
   state.prepass = ao_full::CreateComputePipeline(device, __gi_prepass);
   state.main = ao_full::CreateComputePipeline(device, __gi_main);
+  state.main_auto = ao_full::CreateComputePipeline(device, __gi_main_auto);
   state.temporal = ao_full::CreateComputePipeline(device, __gi_temporal);
   state.spatial_a = ao_full::CreateComputePipeline(device, __gi_spatial_a);
   state.spatial_b = ao_full::CreateComputePipeline(device, __gi_spatial_b);
@@ -142,14 +146,18 @@ inline void OnInitDevice(reshade::api::device* device) {
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (device != state.device) return;
   DestroyTextures(device);
-  for (auto* pipeline : {&state.prepass, &state.main, &state.temporal, &state.spatial_a, &state.spatial_b, &state.spatial_c}) {
+  for (auto* pipeline : {&state.prepass, &state.main, &state.main_auto, &state.temporal, &state.spatial_a, &state.spatial_b, &state.spatial_c}) {
     if (pipeline->handle != 0u) device->destroy_pipeline(*pipeline);
   }
   state = {};
 }
 
+inline reshade::api::pipeline MainPipeline() {
+  return thickness_mode == 0.f ? state.main_auto : state.main;
+}
+
 inline bool Ready() {
-  return state.prepass.handle != 0u && state.main.handle != 0u && state.temporal.handle != 0u && state.spatial_a.handle != 0u
+  return state.prepass.handle != 0u && MainPipeline().handle != 0u && state.temporal.handle != 0u && state.spatial_a.handle != 0u
          && state.spatial_b.handle != 0u && state.spatial_c.handle != 0u && state.vertex_shader != nullptr && state.pixel_shader != nullptr
          && state.blend_add != nullptr && ao_full::state.constants_layout.handle != 0u;
 }
@@ -246,7 +254,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
     ao_full::PushSrvs(cmd_list, 0u, {state.geometry.srv, state.light.srv, {0u}, {0u}});
     ao_full::PushUavs(cmd_list, 0u, {state.traced.uav});
-    ao_full::Dispatch(cmd_list, state.main, state.width, state.height);
+    ao_full::Dispatch(cmd_list, MainPipeline(), state.width, state.height);
     ao_full::PushUavs(cmd_list, 0u, {{0u}});
 
     ao_full::PushSrvs(cmd_list, 0u, {state.geometry.srv, state.traced.srv,
