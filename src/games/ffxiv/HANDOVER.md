@@ -1054,7 +1054,7 @@ Mode 2 "Auto, Solid Foliage" (same pipeline, `foliage_enabled` false, the prepas
 in Fixed) for the A/B comparison. Fixed: prepass, downsample and main pass behave as before.
 Tom: looks great, most visible on bushes.
 
-### Melchior's review of phases 1a, 1b and 2 (Dec 21, 2026, in testing)
+### Melchior's review of phases 1a, 1b and 2 (Dec 21, 2026, done)
 
 - Foliage: consecutive samples of one bush overlap, so `leaf_more |= leaf_once & bits` made most
   single bushes two layers (25 % light). Now `AutoSide.leaves` collects an occluder's foliage bits
@@ -1069,7 +1069,9 @@ Tom: looks great, most visible on bushes.
   sums only in debug views 3 / 4. Same result. Not taken from the review: the back pushed by
   thickness x 1/z (depth instead of along the ray, a slightly different look) and `t * t` for
   `pow(t, cConstant0[1].z)` (a game constant whose value we don't know, and Fixed does it too).
-  To measure: Auto vs Fixed, was ~4.4 vs ~2.1 ms at 3440x1440.
+  Before: Auto ~4.4 vs Fixed ~2.1 ms at 3440x1440 (ratio 2.1). Tom's measurement after the trims
+  (another scene, medians): Fixed 1.21 ms, Auto 2.32 ms (ratio 1.9), GI 1.21 ms in both, frame
+  14.59 vs 15.73 ms. Looks fine in game.
 ## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
 `GIThicknessMode` (0 Auto, 1 Fixed, default Auto since it measured +0.07 ms, Advanced) binds a C++ float (`gi::thickness_mode`)
