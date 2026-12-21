@@ -90,7 +90,9 @@ uint SectorMask(float a, float b, float n) {
 #define AUTO_SLOPE_ONE  4u  // slope samples in bits 2..3 (0..2)
 struct AutoSide {
   float3 start;           // first sample of the current occluder
+  float start_inv_len;     // 1 / its distance (the back is pushed along its view ray)
   float3 previous_point;
+  float previous_inv_z;
   float previous_slope;
   float previous_coord;   // screen position along the slice of the last depth (center: 0)
   float previous_offset;  // and off the slice (mip texels are snapped)
@@ -98,6 +100,7 @@ struct AutoSide {
   float last_front_cos;   // > 1: no previous sample to join
   float skipped_run;
   uint flags;
+  uint leaves;  // sectors of the current occluder's foliage samples, counted once it ends
 };
 
 struct AutoContext {
@@ -129,10 +132,19 @@ float MaskIntegral(uint mask, float n, float cos_n, float sin_n) {
   return sum;
 }
 
+// The foliage occluder on this side ended: its sectors count as one more foliage layer.
+void AutoFlushLeaves(inout AutoSide side, inout uint leaf_once, inout uint leaf_more) {
+  leaf_more |= leaf_once & side.leaves;
+  leaf_once |= side.leaves;
+  side.leaves = 0u;
+}
+
 AutoSide AutoSideInit(float3 center_point) {
   AutoSide side;
   side.start = center_point;
+  side.start_inv_len = rsqrt(max(dot(center_point, center_point), 1e-8f));
   side.previous_point = center_point;
+  side.previous_inv_z = 1.f / center_point.z;
   side.previous_slope = 0.f;
   side.previous_coord = 0.f;
   side.previous_offset = 0.f;
@@ -140,14 +152,17 @@ AutoSide AutoSideInit(float3 center_point) {
   side.last_front_cos = 2.f;
   side.skipped_run = 0.f;
   side.flags = AUTO_ACTIVE | AUTO_SLOPE_ONE;
+  side.leaves = 0u;
   return side;
 }
 
 // One step outwards on one side (dir_sign 1 or -1, a literal at both calls): updates the occluder
-// state, returns the sector bits it occludes; foliage tells whether the sample is grass or bushes.
+// state, returns the sector bits it occludes; foliage tells whether the sample is grass or bushes,
+// starts whether it begins a new occluder.
 uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thickness_scale, float distance_px, uint mip,
-              int2 mip_size, float step_noise, inout float3 debug, out bool foliage) {
+              int2 mip_size, float step_noise, inout float3 debug, out bool foliage, out bool starts) {
   foliage = false;
+  starts = false;
   if ((side.flags & AUTO_ACTIVE) == 0u) return 0u;
   const int2 sample_pixel = c.pixel + int2(round(c.slice_dir * (dir_sign * distance_px)));
   if (any(sample_pixel < 0) || any(sample_pixel >= int2(g_size))) {
@@ -161,7 +176,8 @@ uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thicknes
   const float2 screen_offset = sample_uv * float2(g_size) - (float2(c.pixel) + 0.5f);
   const float coord = dir_sign * dot(screen_offset, c.slice_dir);
   if (coord <= side.previous_coord + 0.25f) return 0u;  // the same depth as the step before
-  const float inv_gap = 1.f / (coord - side.previous_coord);
+  const float gap = coord - side.previous_coord;
+  const float inv_gap = 1.f / gap;
   const float cross_offset = dot(screen_offset, c.cross_dir);
   // How far the snapping moved this step off the slice, relative to its length: the slope test
   // allows that much more (else floors seen at a grazing angle break up).
@@ -185,7 +201,8 @@ uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thicknes
   const float3 step_offset = sample_point - side.previous_point;
   const float along_view = dot(step_offset, c.view_vec);
   const float3 across = step_offset - along_view * c.view_vec;
-  const float change = 1.f / sample_z - 1.f / side.previous_point.z;
+  const float sample_inv_z = 1.f / sample_z;
+  const float change = sample_inv_z - side.previous_inv_z;
   const float slope_change = change * inv_gap;  // per pixel
   const uint slope_samples = (side.flags >> 2u) & 3u;
   const bool along_surface = slope_samples >= 2u
@@ -196,13 +213,15 @@ uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thicknes
   side.previous_error = snap_error;
   // Steeper than about 26 degrees to the view ray (scaled with the thickness scale).
   const bool depth_jump = along_view * along_view > 4.263158f * thickness_scale * thickness_scale * dot(across, across);
-  const bool starts = (side.flags & AUTO_SEPARATED) != 0u || (!along_surface && depth_jump);
+  starts = (side.flags & AUTO_SEPARATED) != 0u || (!along_surface && depth_jump);
   side.flags = AUTO_ACTIVE | (min(slope_samples + 1u, 2u) << 2u);
   if (starts) {
     side.start = sample_point;
-    side.skipped_run = 0.5f * sample_z * c.gap_scale / inv_gap;
+    side.start_inv_len = rsqrt(max(dot(sample_point, sample_point), 1e-8f));
+    side.skipped_run = 0.5f * sample_z * c.gap_scale * gap;
   }
   side.previous_point = sample_point;
+  side.previous_inv_z = sample_inv_z;
   const float delta_sq = dot(delta, delta);
   if (delta_sq < 1e-10f) {
     side.last_front_cos = 2.f;
@@ -214,16 +233,21 @@ uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thicknes
   const float join_cos = (!starts && side.last_front_cos <= 1.f) ? side.last_front_cos : 2.f;
   side.last_front_cos = front_cos;
 
-  const float thickness = min(thickness_scale * (side.skipped_run + length(sample_point - side.start)), c.max_thickness);
-  debug += float3(1.f, thickness / c.max_thickness, starts ? 1.f : 0.f);
+  [branch]
+  if (CUSTOM_AO_DEBUG >= 2.5f) {  // debug views 3 / 4: every sample, also the ones the falloff drops
+    const float debug_thickness = min(thickness_scale * (side.skipped_run + length(sample_point - side.start)), c.max_thickness);
+    debug += float3(1.f, debug_thickness / c.max_thickness, starts ? 1.f : 0.f);
+  }
 
   // Distance falloff, isotropic (the fixed path's thin compensation is what this replaces).
   const float weight = saturate(delta_sq * inv_delta_len * c.falloff_mul + c.falloff_add);
   if (weight <= step_noise) return 0u;
 
   // The back: pushed along the sample's own view ray, at least as far as the occluder start's back.
-  const float3 own_back = sample_point * (1.f + thickness * rsqrt(max(dot(sample_point, sample_point), 1e-8f))) - c.position;
-  const float3 start_back = side.start * (1.f + thickness * rsqrt(max(dot(side.start, side.start), 1e-8f))) - c.position;
+  const float thickness = min(thickness_scale * (side.skipped_run + length(sample_point - side.start)), c.max_thickness);
+  const float own_inv_len = starts ? side.start_inv_len : rsqrt(max(dot(sample_point, sample_point), 1e-8f));
+  const float3 own_back = sample_point * (1.f + thickness * own_inv_len) - c.position;
+  const float3 start_back = side.start * (1.f + thickness * side.start_inv_len) - c.position;
   const float2 back_sq = max(float2(dot(own_back, own_back), dot(start_back, start_back)), 1e-10f);
   const float2 back_cos = float2(dot(own_back, c.view_vec), dot(start_back, c.view_vec)) * rsqrt(back_sq);
   const bool joined = join_cos <= 1.f;
@@ -370,18 +394,23 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
         const uint mip = (uint)clamp(log2(distance_px) - 3.3f + 0.5f, 0.f, float(PYRAMID_MIPS - 1u));
         const int2 mip_size = max(int2(g_size >> mip), int2(1, 1));
         const float step_noise = frac(phase + float(step) * 0.618034f);
-        bool foliage_positive, foliage_negative;
+        bool foliage_positive, foliage_negative, starts_positive, starts_negative;
         const uint bits_positive = AutoStep(positive, c, 1.f, scale_positive, distance_px, mip, mip_size, step_noise,
-                                            debug_sums, foliage_positive);
+                                            debug_sums, foliage_positive, starts_positive);
         const uint bits_negative = AutoStep(negative, c, -1.f, scale_negative, distance_px, mip, mip_size, step_noise,
-                                            debug_sums, foliage_negative);
+                                            debug_sums, foliage_negative, starts_negative);
         // Grass and bushes let part of the light through (Mode Auto, not "Auto, Solid Foliage"):
-        // sectors behind one foliage occluder keep half, behind more a quarter.
-        const uint leaf_bits = (foliage_positive ? bits_positive : 0u) | (foliage_negative ? bits_negative : 0u);
-        occluded |= (bits_positive | bits_negative) & ~(foliage_enabled ? leaf_bits : 0u);
-        leaf_more |= leaf_once & leaf_bits;
-        leaf_once |= leaf_bits;
+        // sectors behind one foliage occluder keep half, behind more a quarter. Counted per
+        // occluder (its samples overlap), when it ends; solid samples close their sectors per side.
+        if (starts_positive) AutoFlushLeaves(positive, leaf_once, leaf_more);
+        if (starts_negative) AutoFlushLeaves(negative, leaf_once, leaf_more);
+        if (foliage_enabled && foliage_positive) positive.leaves |= bits_positive;
+        else occluded |= bits_positive;
+        if (foliage_enabled && foliage_negative) negative.leaves |= bits_negative;
+        else occluded |= bits_negative;
       }
+      AutoFlushLeaves(positive, leaf_once, leaf_more);
+      AutoFlushLeaves(negative, leaf_once, leaf_more);
     }
 #else
     [loop]

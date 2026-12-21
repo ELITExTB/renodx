@@ -1053,6 +1053,23 @@ slice gets `MaskIntegral(~solid) - 0.5 x MaskIntegral(once & ~solid) - 0.25 x Ma
 Mode 2 "Auto, Solid Foliage" (same pipeline, `foliage_enabled` false, the prepass writes thin as
 in Fixed) for the A/B comparison. Fixed: prepass, downsample and main pass behave as before.
 Tom: looks great, most visible on bushes.
+
+### Melchior's review of phases 1a, 1b and 2 (Dec 21, 2026, in testing)
+
+- Foliage: consecutive samples of one bush overlap, so `leaf_more |= leaf_once & bits` made most
+  single bushes two layers (25 % light). Now `AutoSide.leaves` collects an occluder's foliage bits
+  and `AutoFlushLeaves` counts them as one layer when the side's next occluder starts (and after
+  the step loop). Solid bits go into `occluded` per side, so foliage on the other side in the same
+  step can't clear them any more.
+- GI Auto: `fresh` used the whole front .. back range including the start's back extension, so the
+  last sample of an occluder lit sectors hidden behind its start. Now `lit_bits` (front to its own
+  back, joined) gates the light, `bits` (with the start's back) still occludes.
+- AO Auto cost: multiply by the gap instead of dividing by 1 / gap, 1 / z of the previous sample
+  and 1 / length of the start kept in `AutoSide`, the thickness only after the falloff test, debug
+  sums only in debug views 3 / 4. Same result. Not taken from the review: the back pushed by
+  thickness x 1/z (depth instead of along the ray, a slightly different look) and `t * t` for
+  `pow(t, cConstant0[1].z)` (a game constant whose value we don't know, and Fixed does it too).
+  To measure: Auto vs Fixed, was ~4.4 vs ~2.1 ms at 3440x1440.
 ## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
 `GIThicknessMode` (0 Auto, 1 Fixed, default Auto since it measured +0.07 ms, Advanced) binds a C++ float (`gi::thickness_mode`)

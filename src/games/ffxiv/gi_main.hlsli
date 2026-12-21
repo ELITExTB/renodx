@@ -220,8 +220,17 @@ void main(uint3 id : SV_DispatchThreadID) {
         const float join_cos = last_front_cos;
         last_front_cos = front_cos;
         const float front_joined = joined ? max(front_cos, join_cos) : front_cos;
-        const float back_cos = min(min(back_cos2.x, back_cos2.y), joined ? join_cos : 1.f);
-        float2 horizons = float2(GiFastAcos(clamp(front_joined, -1.f, 1.f)), GiFastAcos(clamp(back_cos, -1.f, 1.f)));
+        // The sample lights only its own part (front to its own back); the hidden back extension
+        // to the start's back only occludes (else it sends the start's light from behind the
+        // occluder: flickering lit specks on shaded pillars, see Musa's README).
+        const float own_back_cos = min(back_cos2.x, joined ? join_cos : 1.f);
+        const float back_cos = min(own_back_cos, back_cos2.y);
+        const float front_angle = GiFastAcos(clamp(front_joined, -1.f, 1.f));
+        float2 horizons = float2(front_angle, GiFastAcos(clamp(back_cos, -1.f, 1.f)));
+        float2 lit_horizons = float2(front_angle, GiFastAcos(clamp(own_back_cos, -1.f, 1.f)));
+        lit_horizons = saturate((float(side) * lit_horizons - normal_angle + GI_PI * 0.5f) / GI_PI);
+        lit_horizons = (side > 0) ? lit_horizons.xy : lit_horizons.yx;
+        const uint lit_bits = GiSectorBits(lit_horizons.x, lit_horizons.y);
 #else
         const float3 back = delta - view * GI_THICKNESS;
         const float back_cos = dot(back * rsqrt(max(dot(back, back), 1e-8f)), view);
@@ -230,7 +239,11 @@ void main(uint3 id : SV_DispatchThreadID) {
         horizons = saturate((float(side) * horizons - normal_angle + GI_PI * 0.5f) / GI_PI);
         horizons = (side > 0) ? horizons.xy : horizons.yx;
         const uint bits = GiSectorBits(horizons.x, horizons.y);
+#if GI_AUTO_THICKNESS
+        const uint fresh = bits & lit_bits & ~occlusion;
+#else
         const uint fresh = bits & ~occlusion;
+#endif
         occlusion |= bits;
         if (fresh == 0u) continue;
 

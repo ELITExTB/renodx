@@ -31,6 +31,13 @@ Before a release, `## Unreleased` is renamed to the version.
   grass or a bush keep half of the light, behind several a quarter, instead of the dark carpets
   dense vegetation got. "Auto, Solid Foliage" keeps them solid for comparison. Tree leaves aren't
   marked by the game and stay solid.
+- **Ambient Occlusion foliage fixes** (Melchior's review): a single bush now counts as one foliage
+  layer (half the light) instead of two (its samples overlap), and a solid hit on the other slice
+  side is no longer cleared by foliage in the same step. Auto Thickness does fewer divisions and
+  square roots per sample (same look).
+- **Global Illumination Auto Thickness:** samples only send light from their own part of the
+  occluder; the hidden back extension to the occluder start only occludes (could light specks on
+  shaded pillars).
 - **Fast Rough Rays** (Screen Space Reflections, off by default): faster reflections on rough
   surfaces through a shorter search; distant reflections on rough floors fade out earlier.
 
