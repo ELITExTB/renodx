@@ -39,9 +39,12 @@
 #include <optional>
 #include <cstring>
 #include <initializer_list>
+#include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <include/reshade.hpp>
 
@@ -255,6 +258,21 @@ inline void OnDestroyPipeline(reshade::api::device*, reshade::api::pipeline pipe
 // ----------------------------------------------------------------------------------------------
 // Shadow pass: cascade cameras
 
+// A depth only target that is taller than wide but no cascade strip the mod can use: logged once
+// per size (how a shadow plugin's atlas shows up when Sky Occlusion stays off).
+inline void LogRejectedAtlas(uint32_t width, uint32_t height) {
+  static std::vector<std::pair<uint32_t, uint32_t>> logged;
+  static std::mutex mutex;
+  if (width == 0u || height <= width) return;
+  const std::scoped_lock lock(mutex);
+  const auto size = std::make_pair(width, height);
+  if (std::ranges::find(logged, size) != logged.end() || logged.size() >= 8u) return;
+  logged.push_back(size);
+  const std::string message = "ffxiv: sky occlusion: depth target " + std::to_string(width) + "x"
+                              + std::to_string(height) + " is no cascade atlas (needs an even width and square cascades)";
+  reshade::log::message(reshade::log::level::info, message.c_str());
+}
+
 // The cascade atlas is the depth target that is a vertical strip of square cascades.
 inline void OnBindRenderTargets(reshade::api::command_list* cmd_list, uint32_t count, const reshade::api::resource_view* rtvs,
                                 reshade::api::resource_view dsv) {
@@ -272,7 +290,12 @@ inline void OnBindRenderTargets(reshade::api::command_list* cmd_list, uint32_t c
   const uint32_t height = desc.texture.height;
   // Square cascades a multiple of 16 texels wide: the scatter's thread groups (16x16 texels) then
   // never straddle two cascades.
-  if (width == 0u || width % 16u != 0u || height <= width || height % width != 0u) return;
+  // Even width: a thread's 2x2 gather stays in one cascade (the scatter lays its groups out per
+  // cascade, so the width needn't be a multiple of its 16 texel groups).
+  if (width == 0u || width % 2u != 0u || height <= width || height % width != 0u) {
+    LogRejectedAtlas(width, height);
+    return;
+  }
   state.bound_atlas = resource;
   state.atlas_width = width;
 }
@@ -427,8 +450,12 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
                              reshade::api::descriptor_table_update{{}, 15u, 0, 1, reshade::api::descriptor_type::sampler,
                                                                    &state.gather_sampler});
   const auto atlas_desc = device->get_resource_desc(state.atlas);
-  // One group per 16x16 texels (a 2x2 gather per thread).
-  ao_full::Dispatch(cmd_list, state.scatter, atlas_desc.texture.width, atlas_desc.texture.height, 16u);
+  // One group per 16x16 texels (a 2x2 gather per thread), the rows of groups per cascade (a
+  // cascade's last row may be partial).
+  const uint32_t atlas_width = atlas_desc.texture.width;
+  const uint32_t groups_per_cascade = (atlas_width + 15u) / 16u;
+  ao_full::Dispatch(cmd_list, state.scatter, atlas_width,
+                    (atlas_desc.texture.height / atlas_width) * groups_per_cascade * 16u, 16u);
   ao_full::PushUavs(cmd_list, 0, {{0u}, {0u}});
   scope.reset();
   scope.emplace(cmd_list, performance::SKY_DOWNSAMPLE);
