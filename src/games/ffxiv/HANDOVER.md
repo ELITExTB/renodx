@@ -1038,7 +1038,7 @@ frames after switching back. Thickness and starts are written by the main pass o
 Next phases: 1b GI (`GI_THICKNESS`), 1c the half res path (`AO_0xB88AE7DF`), 2 foliage.
 ## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
-`GIThicknessMode` (0 Auto, 1 Fixed, default Fixed, Advanced) binds a C++ float (`gi::thickness_mode`)
+`GIThicknessMode` (0 Auto, 1 Fixed, default Auto since it measured +0.07 ms, Advanced) binds a C++ float (`gi::thickness_mode`)
 that picks the main pass pipeline (`gi::MainPipeline()`), so no shader data field was needed (none
 left: `ShaderInjectData` is exactly 128 floats). `gi_main.hlsli` is built twice: `gi_main` (Fixed,
 the old shader apart from comments, `GI_THICKNESS` 0.5 m) and `gi_main_auto` (`GI_AUTO_THICKNESS`).

@@ -76,7 +76,7 @@ struct State {
 inline State state;
 inline ShaderInjectData* injection = nullptr;
 // GIThicknessMode (0 Auto, 1 Fixed): picks the main pass pipeline, so it needs no shader data.
-inline float thickness_mode = 1.f;
+inline float thickness_mode = 0.f;
 
 inline bool Enabled() {
   return injection != nullptr && injection->custom_gi != 0.f;
