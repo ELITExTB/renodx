@@ -1334,8 +1334,9 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Ambient Occlusion",
         .tooltip = "GT-VBAO: Auto gives every occluder its own thickness from its extent on screen (thin posts and\n"
                    "leaves let light through behind them, walls stay solid). Fixed uses one thickness for all.\n"
-                   "Auto costs about 2 ms more at 3440x1440 (GT-VBAO Full).",
-        .labels = {"Auto", "Fixed"},
+                   "Auto costs about 2 ms more at 3440x1440 (GT-VBAO Full). Auto lets grass and bushes pass part of the\n"
+                   "light (half behind one, a quarter behind more); Auto, Solid Foliage treats them like everything else.",
+        .labels = {"Auto", "Fixed", "Auto, Solid Foliage"},
         .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeGtvbao); },
     },
     new renodx::utils::settings::Setting{
@@ -1349,7 +1350,7 @@ inline renodx::utils::settings::Settings settings = {
         .max = 200.f,
         .parse = [](float value) { return value * 0.01f; },
         .is_visible = []() {
-          return IsAoModeAdvanced(ao_full::kModeGtvbao) && shader_injection.custom_ao_thickness_mode != 0.f;
+          return IsAoModeAdvanced(ao_full::kModeGtvbao) && shader_injection.custom_ao_thickness_mode == 1.f;
         },
     },
     new renodx::utils::settings::Setting{

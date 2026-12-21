@@ -17,6 +17,10 @@
 // side (antithetic between the two sides, so they average out) and capped. Consecutive samples of
 // one occluder are joined (no gaps between the coarse steps), and the back reaches at least the
 // occluder start's back. The angles are only computed for samples that pass the falloff.
+// Foliage (Auto only): grass and bushes (material category 7, flagged in the pyramid's y) don't
+// close their sectors but let part of the light through, half behind one foliage occluder, a
+// quarter behind more, as the foliage masks of Musa's MGSV mod (MIT); own implementation on the
+// cosine weighted slice integral.
 #include "./ao_full_common.hlsli"
 
 cbuffer g_CameraParameter : register(b0) {
@@ -110,6 +114,21 @@ struct AutoContext {
   float n;
 };
 
+// The cosine weighted integral over the sectors set in mask (runs of set bits, telescoped).
+float MaskIntegral(uint mask, float n, float cos_n, float sin_n) {
+  float sum = 0.f;
+  [loop]
+  while (mask != 0u) {
+    const uint first = firstbitlow(mask);
+    const uint after = ~mask & (0xFFFFFFFFu << first);
+    const uint last = after != 0u ? firstbitlow(after) : 32u;
+    sum += SliceIntegral(n - AO_PI_HALF + AO_PI * float(last) / 32.f, n, cos_n, sin_n)
+           - SliceIntegral(n - AO_PI_HALF + AO_PI * float(first) / 32.f, n, cos_n, sin_n);
+    mask = (last >= 32u) ? 0u : (mask & (0xFFFFFFFFu << last));
+  }
+  return sum;
+}
+
 AutoSide AutoSideInit(float3 center_point) {
   AutoSide side;
   side.start = center_point;
@@ -125,9 +144,10 @@ AutoSide AutoSideInit(float3 center_point) {
 }
 
 // One step outwards on one side (dir_sign 1 or -1, a literal at both calls): updates the occluder
-// state, returns the sector bits it occludes.
+// state, returns the sector bits it occludes; foliage tells whether the sample is grass or bushes.
 uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thickness_scale, float distance_px, uint mip,
-              int2 mip_size, float step_noise, inout float3 debug) {
+              int2 mip_size, float step_noise, inout float3 debug, out bool foliage) {
+  foliage = false;
   if ((side.flags & AUTO_ACTIVE) == 0u) return 0u;
   const int2 sample_pixel = c.pixel + int2(round(c.slice_dir * (dir_sign * distance_px)));
   if (any(sample_pixel < 0) || any(sample_pixel >= int2(g_size))) {
@@ -148,7 +168,9 @@ uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thicknes
   const float snap_error = min(abs(cross_offset - side.previous_offset) * inv_gap, 0.25f);
   side.previous_coord = coord;
   side.previous_offset = cross_offset;
-  const float sample_z = g_PyramidT.Load(int3(mip_texel, mip)).x;
+  const float2 tap = g_PyramidT.Load(int3(mip_texel, mip));
+  const float sample_z = tap.x;
+  foliage = tap.y > 0.5f;
   if (sample_z <= 0.f || sample_z >= 65000.f) {  // sky: the next sample starts a new occluder
     side.flags = AUTO_ACTIVE | AUTO_SEPARATED;  // slope samples 0
     side.previous_error = 0.f;
@@ -287,6 +309,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const float3 center_point = ViewPosition(uv, center_z);  // unbiased: the first slope
   const float thickness_noise = frac(float(hilbert + 288u * frame) * 0.430159709f + 0.37f);
   float3 debug_sums = 0.f;  // samples, thickness / cap, occluder starts
+  // Thickness Mode 0 (Auto): grass and bushes partly transparent; 2 (Auto, Solid Foliage): not.
+  const bool foliage_enabled = CUSTOM_AO_THICKNESS_MODE == 0.f;
 #endif
 
   [loop]
@@ -308,6 +332,10 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     float cos_n_s = cos(n);
 
     uint occluded = 0u;
+#if AO_AUTO_THICKNESS
+    uint leaf_once = 0u;  // sectors behind at least one foliage occluder
+    uint leaf_more = 0u;  // behind two or more
+#endif
 
 #if AO_AUTO_THICKNESS
     {
@@ -342,8 +370,17 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
         const uint mip = (uint)clamp(log2(distance_px) - 3.3f + 0.5f, 0.f, float(PYRAMID_MIPS - 1u));
         const int2 mip_size = max(int2(g_size >> mip), int2(1, 1));
         const float step_noise = frac(phase + float(step) * 0.618034f);
-        occluded |= AutoStep(positive, c, 1.f, scale_positive, distance_px, mip, mip_size, step_noise, debug_sums);
-        occluded |= AutoStep(negative, c, -1.f, scale_negative, distance_px, mip, mip_size, step_noise, debug_sums);
+        bool foliage_positive, foliage_negative;
+        const uint bits_positive = AutoStep(positive, c, 1.f, scale_positive, distance_px, mip, mip_size, step_noise,
+                                            debug_sums, foliage_positive);
+        const uint bits_negative = AutoStep(negative, c, -1.f, scale_negative, distance_px, mip, mip_size, step_noise,
+                                            debug_sums, foliage_negative);
+        // Grass and bushes let part of the light through (Mode Auto, not "Auto, Solid Foliage"):
+        // sectors behind one foliage occluder keep half, behind more a quarter.
+        const uint leaf_bits = (foliage_positive ? bits_positive : 0u) | (foliage_negative ? bits_negative : 0u);
+        occluded |= (bits_positive | bits_negative) & ~(foliage_enabled ? leaf_bits : 0u);
+        leaf_more |= leaf_once & leaf_bits;
+        leaf_once |= leaf_bits;
       }
     }
 #else
@@ -383,6 +420,14 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     // Open sectors summed per run of consecutive open bits: the per sector differences of the
     // integral telescope, so each run needs only its two ends (was 33 evaluations per slice;
     // none when fully occluded, 2 when fully open).
+#if AO_AUTO_THICKNESS
+    // Not solid: full; behind one foliage occluder: a half; behind more: a quarter.
+    float open = MaskIntegral(~occluded, n, cos_n_s, sin_n_s);
+    if (foliage_enabled && leaf_once != 0u) {
+      open -= 0.5f * MaskIntegral(leaf_once & ~occluded, n, cos_n_s, sin_n_s);
+      if (leaf_more != 0u) open -= 0.25f * MaskIntegral(leaf_more & ~occluded, n, cos_n_s, sin_n_s);
+    }
+#else
     float open = 0.f;
     uint open_bits = ~occluded;
     [loop]
@@ -394,6 +439,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
               - SliceIntegral(n - AO_PI_HALF + AO_PI * float(first) / 32.f, n, cos_n_s, sin_n_s);
       open_bits = (last >= 32u) ? 0u : (open_bits & (0xFFFFFFFFu << last));
     }
+#endif
 
     visibility += lerp(projected_length, 1.f, 0.05f) * open;
   }

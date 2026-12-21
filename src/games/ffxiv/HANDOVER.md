@@ -1039,6 +1039,19 @@ Next phases: 1b GI (`GI_THICKNESS`, done), 1c the half res path (`AO_0xB88AE7DF`
 Tom's decision (Half is rarely used; Auto would need a runtime branch there and the game's prefilter
 mips), 2 foliage: first the check whether foliage has a material category of its own (AO Debug
 View 5 "Material IDs", `idx >> 5` of the G-buffer's w, in both main pass variants, Full only).
+
+### Foliage (phase 2, Dec 21, 2026, in testing)
+
+Tom's check with the Material IDs view (Gridania and other areas): category 7 is exactly grass and
+bushes, tree trunks and leaves share the ground's category, characters and monsters are 1. So in
+Thickness Mode Auto (0) the prepass writes a foliage flag (category 7) instead of the thin
+compensation into the pyramid's y (Auto has no thin compensation), and the downsample keeps it by
+weighted majority (the depth weights, so it doesn't bleed onto walls behind). `ao_full_main_auto`
+reads it per sample: foliage bits go into `leaf_once` / `leaf_more` instead of `occluded`, the
+slice gets `MaskIntegral(~solid) - 0.5 x MaskIntegral(once & ~solid) - 0.25 x MaskIntegral(more &
+~solid)` (half the light behind one foliage occluder, a quarter behind more; Musa's weights).
+Mode 2 "Auto, Solid Foliage" (same pipeline, `foliage_enabled` false, the prepass writes thin as
+in Fixed) for the A/B comparison. Fixed: prepass, downsample and main pass behave as before.
 ## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
 `GIThicknessMode` (0 Auto, 1 Fixed, default Auto since it measured +0.07 ms, Advanced) binds a C++ float (`gi::thickness_mode`)

@@ -27,6 +27,10 @@ Before a release, `## Unreleased` is renamed to the version.
   them. Costs almost nothing (about 0.07 ms at 3440x1440).
 - AO Debug View: Raw AO (without denoiser and temporal pass), Auto Thickness, Occluder Starts and
   Material IDs.
+- **Ambient Occlusion: partly transparent grass and bushes** (Thickness Mode Auto): sectors behind
+  grass or a bush keep half of the light, behind several a quarter, instead of the dark carpets
+  dense vegetation got. "Auto, Solid Foliage" keeps them solid for comparison. Tree leaves aren't
+  marked by the game and stay solid.
 - **Fast Rough Rays** (Screen Space Reflections, off by default): faster reflections on rough
   surfaces through a shorter search; distant reflections on rough floors fade out earlier.
 

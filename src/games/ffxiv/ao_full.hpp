@@ -360,7 +360,7 @@ inline uint32_t QualityIndex() {
 
 inline reshade::api::pipeline MainPipeline() {
   if (UseXegtao()) return state.main_xegtao;
-  return injection != nullptr && injection->custom_ao_thickness_mode == 0.f ? state.main_auto : state.main;
+  return injection != nullptr && injection->custom_ao_thickness_mode != 1.f ? state.main_auto : state.main;
 }
 
 inline bool PipelinesReady() {

@@ -32,5 +32,12 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float4 w = saturate((max_depth - d) * falloff_mul + falloff_add);
   float depth = dot(w, d) / max(dot(w, 1.f.xxxx), 1e-6f);
 
-  u_mip[vThreadID.xy] = float2(depth, max(max(s0.y, s1.y), max(s2.y, s3.y)));
+  // y: the largest thin compensation, or in Thickness Mode Auto the foliage flag by weighted
+  // majority (with the same weights as the depth, so foliage doesn't bleed onto walls behind it).
+  float y = max(max(s0.y, s1.y), max(s2.y, s3.y));
+  if (CUSTOM_AO_THICKNESS_MODE == 0.f) {
+    const float4 foliage = float4(float4(s0.y, s1.y, s2.y, s3.y) > 0.5f);
+    y = dot(w, foliage) >= 0.5f * dot(w, 1.f.xxxx) ? 1.f : 0.f;
+  }
+  u_mip[vThreadID.xy] = float2(depth, y);
 }
