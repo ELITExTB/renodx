@@ -30,14 +30,11 @@ RWTexture2D<float4> traced_ray : register(u1);
 RWTexture2D<float4> traced_surface : register(u2);
 
 static const float SSR_MAX_LENGTH = 200.f;   // meters along the ray
-// Fast Rough Rays (CUSTOM_SSR_FAST_ROUGH, an A/B test of Melchior's ideas): from roughness 0.15 to
-// the max roughness the search limit falls to half and the range to SSR_ROUGH_LENGTH; from
-// SSR_COARSE_ROUGHNESS a hit is accepted on a Hi-Z level 1 cell (2x2 pixels) instead of descending
-// to its pixels; rough hits read the scene color with one trilinear sample. Rough rays are
-// resolved over 6x6 pixels, averaged over frames and blurred over up to 9x9: the pixel precision
-// isn't visible there. Mirror rays (no pdf) are unchanged.
+// Fast Rough Rays (CUSTOM_SSR_FAST_ROUGH, an option): from roughness 0.15 to the max roughness the
+// search limit falls to half and the range to SSR_ROUGH_LENGTH; rough hits read the scene color
+// with one trilinear sample. Mirror rays (no pdf) are unchanged. (Hits on Hi-Z level 1 cells for
+// rough rays flickered: the hit pixel within the cell followed the ray noise; dropped.)
 static const float SSR_ROUGH_LENGTH = 80.f;
-static const float SSR_COARSE_ROUGHNESS = 0.25f;
 // Surface thickness behind the depth seen in a pixel, growing with the distance the ray travelled
 // (as the game's trace 0xD6B8B50C): full up to the first value, fading out at the second.
 float2 SsrThickness(float scene_depth, float start_depth) {
@@ -124,7 +121,6 @@ void main(uint3 id : SV_DispatchThreadID) {
                                 ? saturate((roughness - 0.15f) / max(CUSTOM_SSR_MAX_ROUGHNESS - 0.15f, 0.05f))
                                 : 0.f;
   const float max_length = lerp(SSR_MAX_LENGTH, SSR_ROUGH_LENGTH, rough_share);
-  const bool coarse_hits = fast_rough && roughness >= SSR_COARSE_ROUGHNESS;
   float ray_length = max_length;
   float4 clip_end = GiTransform(GI_PROJECTION, origin + direction * ray_length);
   if (clip_end.w < min_w) {
@@ -245,34 +241,6 @@ void main(uint3 id : SV_DispatchThreadID) {
       s = s_exit;
       level = min(level + 1u, SSR_HIZ_LEVELS);
       continue;
-    }
-    // Fast Rough Rays: a level 1 cell without sky is hit like a pixel, between its closest surface
-    // and its farthest one's thickness; the hit pixel is the cell's pixel at that point of the ray
-    // (a surface, else on to the pixels as usual).
-    [branch] if (coarse_hits && level == 1u && bounds.y < 1e30f) {
-      const float far_depth = 1.f / bounds.y;
-      const float k_front = bounds.x;
-      const float k_back = 1.f / (far_depth + SsrThickness(far_depth, start_depth).y);
-      float band_start = s;
-      float band_end = s_exit;
-      if (delta_k != 0.f) {
-        const float s_front = (k_front - start_k) * inv_delta_k;
-        const float s_back = (k_back - start_k) * inv_delta_k;
-        band_start = max(band_start, min(s_front, s_back));
-        band_end = min(band_end, max(s_front, s_back));
-      } else if (start_k > k_front || start_k <= k_back) {
-        band_end = -1.f;
-      }
-      if (band_start <= band_end) {
-        const float candidate_s = (delta_k > 0.f) ? band_end : band_start;
-        const int2 first_pixel = int2(cell) * 2;
-        const int2 pixel = clamp(int2(floor(pixel_start + pixel_delta * candidate_s)), first_pixel, first_pixel + 1);
-        if (start_k + delta_k * candidate_s > k_back && GiIsSurface(view_position.Load(int3(min(pixel, int2(size) - 1), 0)).xyz)) {
-          hit_s = candidate_s;
-          hit_pixel = min(pixel, int2(size) - 1);
-          break;
-        }
-      }
     }
     // Going away and still in front: on to the closest surface's depth first.
     // (Clamped to the cell: with a tiny delta_k the rounded plane crossing can lie far behind it.)

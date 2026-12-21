@@ -990,17 +990,17 @@ as before, verified by Melchior's review for SSR.
   after such a return (X4026), also when the path is decided by one thread and shared through
   group shared memory with syncs around it. Tried on branch `ffxiv-scatteropt` (Dec 19), dropped.
 
-## Fast Rough Rays (Dec 20, 2026, branch `ffxiv-ssr-rough`, A/B test)
+## Fast Rough Rays (Dec 20-21, 2026, an option, default off)
 
-Melchior's remaining SSR ideas from the Evercold review, which change the look of rough
-reflections slightly, so they're tested in the game behind a switch (`SSRFastRoughRays`,
-`CUSTOM_SSR_FAST_ROUGH`, default on): for rough rays (pdf > 0) the search limit falls to half and
-the range from 200 to 80 m between roughness 0.15 and the max roughness (the length fade follows);
-from roughness 0.25 a Hi-Z level 1 cell without sky is hit like a pixel (band between its closest
-surface and its farthest one's thickness, the hit pixel the cell's pixel at that point, a surface,
-else descend as before); rough hits read the scene color with one trilinear SampleLevel (sampler
-at CS s15) instead of two manual bilinear fetches. Not done: a branchless DDA loop (an axis with
-zero delta needs its branch anyway). Unmeasured; remove the switch once decided.
+Melchior's remaining SSR ideas from the Evercold review, which change rough reflections slightly
+(`SSRFastRoughRays`, `CUSTOM_SSR_FAST_ROUGH`): for rough rays (pdf > 0) the search limit falls to
+half and the range from 200 to 80 m between roughness 0.15 and the max roughness (the length fade
+follows); rough hits read the scene color with one trilinear SampleLevel (sampler at CS s15)
+instead of two manual bilinear fetches. Tom (Solution Nine): SSR Trace 0.676 -> 0.506 ms, hardly
+visible up close, distant rough reflections fade earlier, so an option rather than the default.
+Dropped: hits on Hi-Z level 1 cells from roughness 0.25 (a wall in Solution Nine flickered in the
+History debug view: the hit pixel within the 2x2 cell followed the ray noise); a branchless DDA
+loop (an axis with zero delta needs its branch anyway).
 
 ## Review by Balthasar (Astra, Dec 19, 2026), verified against the code
 

@@ -108,7 +108,7 @@ struct ShaderInjectData {
   float custom_ssr_quality;         // 0 Low, 1 Medium, 2 High (ray steps)
   float custom_ssr_max_roughness;   // 0..1, rougher surfaces keep the cubemap
   float custom_ssr_debug;           // 1 = only the screen space reflection
-  float custom_ssr_fast_rough;      // 1 = shortcuts for rough rays (ssr_trace.cs_5_0.hlsl), A/B test
+  float custom_ssr_fast_rough;      // 1 = shortcuts for rough rays (ssr_trace.cs_5_0.hlsl)
   float custom_water_reflection_sharpness;  // 0 = vanilla mix of trace and blur, 1 = sharp (WaterReflectionMix)
   float custom_scene_capture;  // 1 for one tone map draw: write the scene signal (scene_capture.hpp)
   float custom_prism_primaries;  // 0 = BT.2020 (neutral), 1 = High Integration, 2 = Prism Default, 3 = Custom 1, 4 = Custom 2

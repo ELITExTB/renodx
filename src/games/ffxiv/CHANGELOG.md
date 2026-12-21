@@ -18,6 +18,10 @@ Before a release, `## Unreleased` is renamed to the version.
 - Performance page: Sky Occlusion and Screen Space Reflections are split into their passes, and
   CORTAO's main pass has its own row.
 
+### Added
+- **Fast Rough Rays** (Screen Space Reflections, off by default): faster reflections on rough
+  surfaces through a shorter search; distant reflections on rough floors fade out earlier.
+
 ### Fixed
 - GT-VBAO: an occluder entirely beyond the horizon no longer blocks a sliver of sky.
 - Global Illumination: thin objects in front of a lit wall (railings, branches) no longer take the

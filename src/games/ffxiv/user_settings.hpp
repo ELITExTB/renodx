@@ -1612,12 +1612,12 @@ inline renodx::utils::settings::Settings settings = {
         .key = "SSRFastRoughRays",
         .binding = &shader_injection.custom_ssr_fast_rough,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 1.f,
-        .label = "Fast Rough Rays (Test)",
+        .default_value = 0.f,
+        .label = "Fast Rough Rays",
         .section = "Screen Space Reflections",
-        .tooltip = "Shortcuts for rays on rough surfaces: fewer search steps and a shorter range the rougher\n"
-                   "the surface, hits found on 2x2 pixel cells, and one filtered fetch of the scene color.\n"
-                   "Mirrors and wet surfaces are unchanged. Test switch: compare rough floors on and off.",
+        .tooltip = "Faster reflections on rough surfaces: fewer search steps and a shorter range (80 instead\n"
+                   "of 200 m) the rougher the surface, and one filtered fetch of the scene color. Distant\n"
+                   "reflections on rough floors fade out earlier. Mirrors and wet surfaces are unchanged.",
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
     },
     new renodx::utils::settings::Setting{
