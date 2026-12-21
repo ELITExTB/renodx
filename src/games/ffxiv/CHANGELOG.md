@@ -25,7 +25,8 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Global Illumination: Thickness Mode Auto** (Advanced, the new default; Fixed is the old look):
   the same per object thickness for the bounce light, so thin objects block less of it behind
   them. Costs almost nothing (about 0.07 ms at 3440x1440).
-- AO Debug View: Raw AO (without denoiser and temporal pass), Auto Thickness and Occluder Starts.
+- AO Debug View: Raw AO (without denoiser and temporal pass), Auto Thickness, Occluder Starts and
+  Material IDs.
 - **Fast Rough Rays** (Screen Space Reflections, off by default): faster reflections on rough
   surfaces through a shorter search; distant reflections on rough floors fade out earlier.
 

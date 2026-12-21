@@ -1401,8 +1401,9 @@ inline renodx::utils::settings::Settings settings = {
                    "AO: Half after the game's denoiser, Full the mod's final full res result.\n"
                    "Raw AO (Full): the main pass alone, without denoiser, temporal pass and sky occlusion.\n"
                    "Auto Thickness (Full, GT-VBAO Auto): mean occluder thickness per pixel (bright: up to the cap).\n"
-                   "Occluder Starts (Full, GT-VBAO Auto): share of samples that start a new occluder.",
-        .labels = {"Off", "AO", "Raw AO", "Auto Thickness", "Occluder Starts"},
+                   "Occluder Starts (Full, GT-VBAO Auto): share of samples that start a new occluder.\n"
+                   "Material IDs (Full, GT-VBAO): the G-buffer's material category, black 0 to white 7 in 8 steps.",
+        .labels = {"Off", "AO", "Raw AO", "Auto Thickness", "Occluder Starts", "Material IDs"},
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{

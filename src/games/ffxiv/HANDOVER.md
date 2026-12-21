@@ -1035,7 +1035,10 @@ Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder S
 on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
 temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
 frames after switching back. Thickness and starts are written by the main pass only in Auto.
-Next phases: 1b GI (`GI_THICKNESS`), 1c the half res path (`AO_0xB88AE7DF`), 2 foliage.
+Next phases: 1b GI (`GI_THICKNESS`, done), 1c the half res path (`AO_0xB88AE7DF`): skipped by
+Tom's decision (Half is rarely used; Auto would need a runtime branch there and the game's prefilter
+mips), 2 foliage: first the check whether foliage has a material category of its own (AO Debug
+View 5 "Material IDs", `idx >> 5` of the G-buffer's w, in both main pass variants, Full only).
 ## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
 `GIThicknessMode` (0 Auto, 1 Fixed, default Auto since it measured +0.07 ms, Advanced) binds a C++ float (`gi::thickness_mode`)

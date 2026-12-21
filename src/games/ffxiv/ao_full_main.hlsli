@@ -220,6 +220,15 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   if (any(vThreadID.xy >= g_size)) return;
   const float2 pixel_size = 1.f / float2(g_size);
 
+  // Debug view 5 (Material IDs): the G-buffer's material category (index >> 5, 0..7) as 0..1, to
+  // find out whether foliage has a category of its own (the game's extra thin compensation is on
+  // 1 and 7).
+  if (CUSTOM_AO_DEBUG >= 4.5f) {
+    const uint material = ((uint)(g_FullNormalT.Load(int3(pixel, 0)).w * 255.f + 0.5f)) >> 5;
+    u_ao[pixel] = (float(material) / 7.f).xx;
+    return;
+  }
+
   // Depth edges (XeGTAO) for the spatial denoiser.
   float center_z = LinearDepth(pixel);
   {
