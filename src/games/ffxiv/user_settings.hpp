@@ -1332,7 +1332,8 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Thickness Mode",
         .section = "Ambient Occlusion",
         .tooltip = "GT-VBAO: Auto gives every occluder its own thickness from its extent on screen (thin posts and\n"
-                   "leaves let light through behind them, walls stay solid). Fixed uses one thickness for all.",
+                   "leaves let light through behind them, walls stay solid). Fixed uses one thickness for all.\n"
+                   "Auto costs about 2 ms more at 3440x1440 (GT-VBAO Full).",
         .labels = {"Auto", "Fixed"},
         .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeGtvbao); },
     },

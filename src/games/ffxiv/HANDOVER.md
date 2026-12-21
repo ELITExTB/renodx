@@ -993,7 +993,7 @@ as before, verified by Melchior's review for SSR.
   after such a return (X4026), also when the path is decided by one thread and shared through
   group shared memory with syncs around it. Tried on branch `ffxiv-scatteropt` (Dec 19), dropped.
 
-## Auto Thickness for GT-VBAO (Dec 21, 2026, phase 1a, in testing)
+## Auto Thickness for GT-VBAO (Dec 21, 2026, phase 1a, done: an option)
 
 Concept by Melchior after Musa's MGSV mod (mqhaji/renodx@4b9fd8b, `gtvbgi.cs_5_0.hlsl`, MIT) and
 the Shadertoys of bjornornorn (3clGWB) and TinyTexel (dual CC0 / MIT); own implementation in
@@ -1028,6 +1028,9 @@ Third version: the state of each side in its own struct (`AutoSide`), the step i
 point, the start's view ray only where needed, side sign and thickness scale as arguments) for
 fewer registers: Auto 4.43 ms, Fixed 2.14 ms (with Sky Occlusion running again), the same +2.3 ms.
 So not register bound; the cost is the work per sample (about twice the fixed path's math).
+Tom's decision: Auto stays as a second option (looks very good, debug views fine), Fixed the
+default. Not tried (would change the look slightly, maybe 0.5-0.8 ms): the back only from the
+sample itself (not also from the occluder start), the occluder start test every second step.
 Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder Starts. From Raw AO
 on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
 temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
