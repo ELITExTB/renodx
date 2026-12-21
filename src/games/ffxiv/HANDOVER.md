@@ -1020,6 +1020,10 @@ state carries from step to step, one fetch per side per step; at least one pixel
 First version (one runtime-branched shader, the sides one after the other, one fetch chain per
 side): Tom (3440x1440, GT-VBAO Full) AO 2.13 ms Fixed, 5.28 ms Auto, frame 14.1 -> 17.3 ms; looked
 very good, debug views fine. Hence the separate pipeline, both sides per step and the late angles.
+Second version (per side state in arrays indexed by the unrolled side loop): Auto 6.8 ms, Fixed
+2.03 ms, worse than the first; most likely fxc kept the arrays in indexable temporaries (memory).
+Third version: the state of each side in its own struct (`AutoSide`), the step in a function
+(`AutoStep`) called once per side, so everything stays in registers.
 Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder Starts. From Raw AO
 on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
 temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
