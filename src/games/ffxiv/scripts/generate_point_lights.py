@@ -78,16 +78,16 @@ def FixDecompile(src: str) -> str:
   return src
 
 
-# View space position and normal of the pixel (uv, pos, n).
-POSITION_AND_NORMAL = """  float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
-  float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
+# View space position and normal of the pixel (pos, n); uv must already be declared.
+# normal_expr is either the preloaded gbuffer0.xyz (local lights) or the G-buffer 0 fetch (suns).
+POSITION_AND_NORMAL = """  float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
   float4 clip_pos = float4(v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw, max(9.99999997e-007, depth), 1);
   float4 view_pos = float4(dot(g_CameraParameter.m_InverseProjectionMatrix._m00_m01_m02_m03, clip_pos),
                            dot(g_CameraParameter.m_InverseProjectionMatrix._m10_m11_m12_m13, clip_pos),
                            dot(g_CameraParameter.m_InverseProjectionMatrix._m20_m21_m22_m23, clip_pos),
                            dot(g_CameraParameter.m_InverseProjectionMatrix._m30_m31_m32_m33, clip_pos));
   float3 pos = view_pos.xyz / view_pos.w;
-  float3 n = g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, uv, 0).xyz - 0.5;
+  float3 n = {normal_expr} - 0.5;
   n = normalize(float3(dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, n),
                        dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, n),
                        dot(g_CameraParameter.m_ViewMatrix._m20_m21_m22, n)));
@@ -101,24 +101,16 @@ WRAPPER = """
   // Unlit pixels (outside the light volume / shadowed) need neither BRDF nor contact shadows.
   [branch]
   if (all(o0.xyz <= 0.f) && all(o1.xyz <= 0.f)) return;
+  const bool need_brdf_or_sss = CUSTOM_BRDF_DIFFUSE != 0.f
+      || (CUSTOM_SSS != 0.f && CUSTOM_SSS_POINT_LIGHTS != 0.f && CUSTOM_SSS_STRENGTH > 0.f);
+  // Replaced only to read the AO without sky occlusion (no BRDF, no contact shadows, vanilla specular):
+  // exit before fetching G-buffer 0 or depth.
+  if (!need_brdf_or_sss && CUSTOM_POINT_LIGHT_SPECULAR >= 1.f) return;
   float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
   float4 gbuffer0 = g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, uv, 0);
-  if (any(o1.xyz > 0.f)) o1 *= PointLightSpecularScale(gbuffer0, uv);
-  // Replaced only to read the AO without sky occlusion or scale specular (Lambert, no point light
-  // contact shadows): nothing else to do.
-  if (CUSTOM_BRDF_DIFFUSE == 0.f && (CUSTOM_SSS == 0.f || CUSTOM_SSS_POINT_LIGHTS == 0.f || CUSTOM_SSS_STRENGTH <= 0.f)) return;
-  float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
-  float4 clip_pos = float4(v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw, max(9.99999997e-007, depth), 1);
-  float4 view_pos = float4(dot(g_CameraParameter.m_InverseProjectionMatrix._m00_m01_m02_m03, clip_pos),
-                           dot(g_CameraParameter.m_InverseProjectionMatrix._m10_m11_m12_m13, clip_pos),
-                           dot(g_CameraParameter.m_InverseProjectionMatrix._m20_m21_m22_m23, clip_pos),
-                           dot(g_CameraParameter.m_InverseProjectionMatrix._m30_m31_m32_m33, clip_pos));
-  float3 pos = view_pos.xyz / view_pos.w;
-  float3 n = gbuffer0.xyz - 0.5;
-  n = normalize(float3(dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, n),
-                       dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, n),
-                       dot(g_CameraParameter.m_ViewMatrix._m20_m21_m22, n)));
-  if (any(o0.xyz > 0.f)) o0.xyz *= PointLightBrdfScale(n, pos, {brdf_light}, uv);
+  if ({specular_cond}) o1 *= PointLightSpecularScale(gbuffer0, uv);
+  if (!need_brdf_or_sss) return;
+""" + POSITION_AND_NORMAL + """  if (any(o0.xyz > 0.f)) o0.xyz *= PointLightBrdfScale(n, pos, {brdf_light}, uv);
   // mod: contact shadows (diffuse + specular)
   float contact = ScreenSpaceShadowLight(v0.xy, pos, n, {sss_light}, {directional});
   o0.xyz *= contact;
@@ -138,6 +130,7 @@ SUN_WRAPPER = """
   LightMain({args});
   [branch]
   if (all(o0.xyz <= 0.f) && all(o1.xyz <= 0.f)) return;
+  float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
 """ + POSITION_AND_NORMAL + """
   float3 albedo = g_SamplerGBuffer2_T.SampleLevel(g_SamplerGBuffer2_S_s, uv, 0).xyz;
   o0.xyz *= DiffuseBrdfScale(n, pos, g_LightParam.m_Direction.xyz,
@@ -178,14 +171,20 @@ def Generate(src: str, sun: bool = False) -> str | None:
             "// or the asm_to_hlsl.py translation.\n"
             + ("// Always replaced: the output is scaled by the diffuse BRDF / Lambert (point_light_common.hlsli)\n"
                "// and by the sun contact shadows (screen_space_shadows.hlsli).\n" if sun else
-               "// Replaces the original shader when a diffuse BRDF other than Lambert or the point light contact\n"
-               "// shadows are enabled: the output is scaled by BRDF / Lambert (point_light_common.hlsli)\n"
-               "// and by the contact shadows (screen_space_shadows.hlsli).\n")
+               "// Replaces the original shader when a diffuse BRDF other than Lambert, Point Light Specular,\n"
+               "// point light contact shadows or sky occlusion are enabled: the output is scaled by BRDF /\n"
+               "// Lambert and PointLightSpecularScale (point_light_common.hlsli) and by the contact shadows\n"
+               "// (screen_space_shadows.hlsli).\n")
             + '#include "../point_light_common.hlsli"\n')
+  has_semi_transparency = "g_LightDrawParam.SemiTransparency" in src
+  specular_cond = ("any(o1.xyz > 0.f) && g_LightDrawParam.SemiTransparency == 0.f"
+                   if has_semi_transparency else "any(o1.xyz > 0.f)")
   wrapper = (SUN_WRAPPER if sun else WRAPPER).format(
       attributes=attributes,
       params=params,
       args=", ".join(names),
+      normal_expr="g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, uv, 0).xyz" if sun else "gbuffer0.xyz",
+      specular_cond=specular_cond,
       brdf_light="-g_LightParam.m_Direction.xyz" if directional else "normalize(g_LightParam.m_Position.xyz - pos)",
       sss_light="-g_LightParam.m_Direction.xyz" if directional else "g_LightParam.m_Position.xyz - pos",
       directional="true" if directional else "false")
@@ -198,43 +197,64 @@ def main() -> int:
     return 1
   OUT_DIR.mkdir(exist_ok=True)
 
-  sources = {}
-  for folder in reversed(sys.argv[1:]):  # the first folder wins
+  # Keep every folder's candidate per file name in input order so a later folder (e.g. asm_to_hlsl.py)
+  # can recover if an earlier folder's decompile fails Generate().
+  sources: dict[str, list[pathlib.Path]] = {}
+  for folder in sys.argv[1:]:
     for path in pathlib.Path(folder).glob("0x*.ps_5_0.hlsl"):
-      sources[path.name.upper()] = path
+      sources.setdefault(path.name.upper(), []).append(path)
 
   hand_ported = {re.search(r"0x[0-9A-F]{8}", p.name).group(0) for p in GAME_DIR.glob("*_0x*.ps_5_0.hlsl")}
   hashes = []
   suns = []  # (crc, G-buffer 1 register, wrapped)
+  pending_writes: dict[str, str] = {}  # file name -> HLSL source, written only if generation succeeds
   skipped = []
-  for path in sorted(sources.values(), key=lambda p: p.name.upper()):
-    src = path.read_text(errors="replace")
-    crc = path.name.split(".")[0].upper().replace("0X", "0x")
-    sun = IsShadowlessSun(src) and crc not in hand_ported
-    if not sun and not IsLightShader(src):
-      continue
-    out = Generate(src, sun)
-    if out is None:
+  for name in sorted(sources):
+    crc = name.split(".")[0].upper().replace("0X", "0x")
+    matched = False
+    generated = False
+    for path in sources[name]:
+      src = path.read_text(errors="replace")
+      sun = IsShadowlessSun(src) and crc not in hand_ported
+      if not sun and not IsLightShader(src):
+        continue
+      matched = True
+      out = Generate(src, sun)
+      if out is None:
+        continue
+      if sun:
+        slot = re.search(r"g_SamplerGBuffer1_T\s*:\s*register\(t(\d+)\)", FixDecompile(src)).group(1)
+        if slot not in ("3", "5"):  # addon.cpp instantiates OnSunLightDraw<3u> / <5u> only
+          raise SystemExit(f"{crc}: G-buffer 1 at t{slot}, add OnSunLightDraw<{slot}u> to addon.cpp")
+        # Without m_DiffuseColor the variant only draws the fake specular lights (no sun light, o0 = 0):
+        # nothing to wrap, only its G-buffers are captured for the point lights.
+        wrapped = "m_DiffuseColor.xyz" in src.split("void main")[1]
+        if wrapped:
+          pending_writes[f"Sun_{crc}.ps_5_0.hlsl"] = out
+        suns.append((crc, slot, wrapped))
+      else:
+        pending_writes[f"Light_{crc}.ps_5_0.hlsl"] = out
+        hashes.append(crc)
+      generated = True
+      break
+    if matched and not generated:
       skipped.append(crc)
-      continue
-    if sun:
-      slot = re.search(r"g_SamplerGBuffer1_T\s*:\s*register\(t(\d+)\)", FixDecompile(src)).group(1)
-      if slot not in ("3", "5"):  # addon.cpp instantiates OnSunLightDraw<3u> / <5u> only
-        raise SystemExit(f"{crc}: G-buffer 1 at t{slot}, add OnSunLightDraw<{slot}u> to addon.cpp")
-      # Without m_DiffuseColor the variant only draws the fake specular lights (no sun light, o0 = 0):
-      # nothing to wrap, only its G-buffers are captured for the point lights.
-      wrapped = "m_DiffuseColor.xyz" in src.split("void main")[1]
-      if wrapped:
-        (OUT_DIR / f"Sun_{crc}.ps_5_0.hlsl").write_text(out)
-      suns.append((crc, slot, wrapped))
+
+  if not hashes or skipped:
+    if skipped:
+      print(f"aborted before writing: {len(skipped)} matched shader(s) failed Generate(): {', '.join(skipped)}",
+            file=sys.stderr)
     else:
-      (OUT_DIR / f"Light_{crc}.ps_5_0.hlsl").write_text(out)
-      hashes.append(crc)
+      print("aborted before writing: no light shaders matched (wrong input folder or incompatible dump format)",
+            file=sys.stderr)
+    return 1
+
+  for filename, content in pending_writes.items():
+    (OUT_DIR / filename).write_text(content)
 
   removed = 0
   # By file name: a variant that moved between Light_ and Sun_ leaves its old file behind otherwise.
-  current = ({f"Light_{crc}.ps_5_0.hlsl" for crc in hashes}
-             | {f"Sun_{crc}.ps_5_0.hlsl" for crc, _, wrapped in suns if wrapped})
+  current = set(pending_writes)
   for old in OUT_DIR.glob("*_0x*.ps_5_0.hlsl"):
     if old.name not in current:
       old.unlink()

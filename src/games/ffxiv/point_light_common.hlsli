@@ -23,38 +23,36 @@ float3 DiffuseBrdfScale(float3 n, float3 pos, float3 l, float roughness, float3 
 
 // Point lights: material from the G-buffers pushed to t20/t21.
 float3 PointLightBrdfScale(float3 n, float3 pos, float3 l, float2 uv) {
-  if (CUSTOM_BRDF_DIFFUSE == 0.f) return 1.f.xxx;  // Lambert: t20/t21 aren't pushed (may hold stale views)
-  uint2 size;
-  g_ModGBuffer1T.GetDimensions(size.x, size.y);
-  if (size.x == 0u) return (CUSTOM_BRDF_DIFFUSE == 4.f ? 0.f : 1.f).xxx;  // not captured (no sun draw yet): vanilla
-  int2 p = min(int2(saturate(uv) * float2(size)), int2(size) - 1);
-  float3 albedo = g_ModGBuffer2T.Load(int3(p, 0)).xyz;
-  return DiffuseBrdfScale(n, pos, l, g_ModGBuffer1T.Load(int3(p, 0)).y, albedo * albedo);
+  if (CUSTOM_BRDF_DIFFUSE == 0.f) return 1.f.xxx;  // Lambert: no BRDF adjustment
+  uint2 size1, size2;
+  g_ModGBuffer1T.GetDimensions(size1.x, size1.y);
+  g_ModGBuffer2T.GetDimensions(size2.x, size2.y);
+  if (size1.x == 0u || size2.x == 0u) return (CUSTOM_BRDF_DIFFUSE == 4.f ? 0.f : 1.f).xxx;  // not captured yet: vanilla
+  int2 p1 = min(int2(saturate(uv) * float2(size1)), int2(size1) - 1);
+  int2 p2 = min(int2(saturate(uv) * float2(size2)), int2(size2) - 1);
+  float3 albedo = g_ModGBuffer2T.Load(int3(p2, 0)).xyz;
+  return DiffuseBrdfScale(n, pos, l, g_ModGBuffer1T.Load(int3(p1, 0)).y, albedo * albedo);
 }
 
 // Specular intensity scale for local point, spot and area lights (o1): always keeps characters
-// and monsters (material category 1) and metallic surfaces (G-buffer 1 .z) at full vanilla
-// specular; on non-metallic world surfaces applies CUSTOM_POINT_LIGHT_SPECULAR by scope:
-//   0 = Floors (upward-facing world surfaces, world normal .y)
-//   1 = Smooth World (surfaces within SSR's roughness range, including wetness)
+// and monsters (material category 1) and metallic surfaces (G-buffer 1 .z, scaled by 1 - metallic)
+// protected; without captured G-buffer 1 (t20) returns 1 across all scopes so metallic surfaces
+// never lose specular. On non-metallic world surfaces applies CUSTOM_POINT_LIGHT_SPECULAR by scope:
+//   0 = Floors (upward-facing world surfaces, world normal .y, including horizontal furniture tops)
+//   1 = Smooth World (surfaces within SSR's Max Roughness, including wetness)
 //   2 = World (Non-Metallic) (all non-metallic world surfaces)
 float PointLightSpecularScale(float4 gbuffer0, float2 uv) {
   if (CUSTOM_POINT_LIGHT_SPECULAR >= 1.f) return 1.f;
   const uint category = ((uint)(gbuffer0.w * 255.f + 0.5f)) >> 5;
   if (category == 1u) return 1.f;
 
-  float metallic = 0.f;
-  float roughness = 0.f;
   uint2 size;
   g_ModGBuffer1T.GetDimensions(size.x, size.y);
-  if (size.x != 0u) {
-    const int2 p = min(int2(saturate(uv) * float2(size)), int2(size) - 1);
-    const float4 material = g_ModGBuffer1T.Load(int3(p, 0));
-    metallic = saturate(material.z);
-    roughness = lerp(material.y, 0.2f, saturate((material.w - 0.2f) * 1.25f));
-  } else if (CUSTOM_POINT_LIGHT_SPECULAR_SCOPE >= 0.5f && CUSTOM_POINT_LIGHT_SPECULAR_SCOPE < 1.5f) {
-    return 1.f;  // Smooth World without captured G-buffer 1: keep vanilla
-  }
+  if (size.x == 0u) return 1.f;  // no captured G-buffer 1: keep vanilla rather than guessing metallic/roughness
+  const int2 p = min(int2(saturate(uv) * float2(size)), int2(size) - 1);
+  const float4 material = g_ModGBuffer1T.Load(int3(p, 0));
+  const float metallic = saturate(material.z);
+  const float roughness = lerp(material.y, 0.2f, saturate((material.w - 0.2f) * 1.25f));
 
   float mask = 1.f - metallic;
   if (CUSTOM_POINT_LIGHT_SPECULAR_SCOPE < 0.5f) {
@@ -63,8 +61,8 @@ float PointLightSpecularScale(float4 gbuffer0, float2 uv) {
     const float up = len_sq > 1e-6f ? world_normal.y * rsqrt(len_sq) : 0.f;
     mask *= smoothstep(0.55f, 0.85f, up);
   } else if (CUSTOM_POINT_LIGHT_SPECULAR_SCOPE < 1.5f) {
-    const float cutoff = max(CUSTOM_SSR_MAX_ROUGHNESS, 0.05f);
-    mask *= 1.f - smoothstep(cutoff * 0.75f, cutoff, roughness);
+    if (CUSTOM_SSR_MAX_ROUGHNESS <= 0.f) return 1.f;
+    mask *= 1.f - smoothstep(CUSTOM_SSR_MAX_ROUGHNESS * 0.75f, CUSTOM_SSR_MAX_ROUGHNESS, roughness);
   }
   return lerp(1.f, CUSTOM_POINT_LIGHT_SPECULAR, saturate(mask));
 }

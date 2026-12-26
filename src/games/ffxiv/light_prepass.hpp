@@ -49,11 +49,10 @@ inline bool OnPointLightReplace(reshade::api::command_list*) {
 
 inline bool OnPointLightDraw(reshade::api::command_list* cmd_list) {
   if (injection->custom_brdf_diffuse == 0.f && injection->custom_point_light_specular >= 1.f) return true;
-  // Always bind both slots: without captured G-buffers they are cleared (the shader then stays
-  // vanilla), otherwise the bloom pyramid or the motion blur inputs could still be bound there.
-  const bool ready = gbuffers.gbuffer1.handle != 0u && gbuffers.gbuffer2.handle != 0u;
-  reshade::api::resource_view views[2] = {ready ? gbuffers.gbuffer1 : reshade::api::resource_view{0u},
-                                          ready ? gbuffers.gbuffer2 : reshade::api::resource_view{0u}};
+  // Bind each captured G-buffer slot independently (cleared when missing, so the bloom pyramid or
+  // motion blur inputs aren't left bound there, while a missing G-buffer 2 still leaves G-buffer 1
+  // available for metallic/roughness specular protection).
+  reshade::api::resource_view views[2] = {gbuffers.gbuffer1, gbuffers.gbuffer2};
   cmd_list->push_descriptors(
       reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
       reshade::api::descriptor_table_update{{}, 20, 0, 2, reshade::api::descriptor_type::texture_shader_resource_view, views});

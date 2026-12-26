@@ -50,9 +50,11 @@ Before a release, `## Unreleased` is renamed to the version.
   scalar; characters are not affected.
 - **Point Light Specular** (Lighting, 0–100%, 100 = vanilla; Scope: *Floors* / *Smooth World* /
   *World (Non-Metallic)*): scales only the specular highlight of local point, spot and area lights
-  (`o1`) on non-metallic world surfaces, so artificial glossy blobs on floors can be toned down or
-  removed in favor of real SSR reflections while keeping diffuse light, shadows, sun specular,
-  characters and metallic surfaces untouched.
+  (`o1`) on non-metallic world surfaces (*Floors* targets upward-facing surfaces including
+  horizontal furniture tops; *Smooth World* uses the stored SSR Max Roughness cutoff), so
+  artificial glossy blobs can be toned down or removed in favor of real SSR reflections while
+  keeping diffuse light, shadows, sun specular, characters/monsters, semi-transparent draws and
+  metallic surfaces protected (metallic protection scales with metallic).
 
 ### Fixed
 - Sky Occlusion works again with BetterShadows' higher shadow map resolutions (its cascade atlas

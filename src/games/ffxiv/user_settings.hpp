@@ -246,7 +246,7 @@ inline void ApplyDerivedSettings() {
   shader_injection.custom_sky_occlusion_quality = values.sky_occlusion_quality;
   shader_injection.custom_brdf_diffuse = brdf_lights_off != 0.f ? 4.f : std::min(brdf_diffuse, 3.f);
   shader_injection.custom_sss_point_lights = sss_point_lights == 0.f ? 0.f : (sss_point_lights_mask != 0.f ? 2.f : 1.f);
-  prism_custom::Apply();
+  prism_custom::Apply(prism_values.blowout);
   if (ao_resolution_setting != nullptr) {
     ao_resolution_setting->tooltip = (shader_injection.custom_ao_mode == ao_full::kModeCortao
                                           ? AO_RESOLUTION_CORTAO_TOOLTIP
@@ -1389,7 +1389,8 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Jimenez et al. (2016) multi-bounce diffuse AO in the background composite: uses each\n"
                    "surface's color so bright and saturated corners stay lighter and richer instead of\n"
                    "turning muddy gray. Specular occlusion stays scalar. World only (terrain, buildings,\n"
-                   "props; not characters). Almost free (~0 ms). 0 = off (vanilla), 100 = full.",
+                   "props; not characters). Minimal cost (a few instructions in the composite).\n"
+                   "0 = off (vanilla), 100 = full.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
@@ -1476,9 +1477,10 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Point Light Specular",
         .section = "Lighting (Experimental)",
         .tooltip = "Specular highlight intensity of local point, spot and area lights (100 = vanilla, 0 = off).\n"
-                   "Reduces artificial glossy blobs on floors and walls from room/fireplace lights so real\n"
-                   "SSR reflections show through cleanly, while keeping diffuse lighting, shadows, sun\n"
-                   "specular, characters and metallic surfaces untouched.",
+                   "Reduces artificial glossy blobs on non-metallic world surfaces from room/fireplace lights\n"
+                   "so real SSR reflections show through cleanly, while keeping diffuse lighting, shadows, sun\n"
+                   "specular, characters/monsters, semi-transparent draws and metallic surfaces protected\n"
+                   "(metal protection scales linearly with metallic; full at metallic = 1).",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
@@ -1489,10 +1491,12 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Point Light Specular Scope",
         .section = "Lighting (Experimental)",
-        .tooltip = "Which non-metallic world surfaces Point Light Specular affects (characters and metals\n"
-                   "always keep full specular):\n"
-                   "Floors: upward-facing world surfaces only (walls, pillars and furniture keep their shine).\n"
-                   "Smooth World: world surfaces within SSR's Max Roughness range (including wet surfaces).\n"
+        .tooltip = "Which non-metallic world surfaces Point Light Specular affects (characters/monsters and\n"
+                   "semi-transparent draws stay untouched; metal protection scales with metallic):\n"
+                   "Floors: upward-facing world surfaces, including horizontal furniture tops (vertical walls,\n"
+                   "pillars and furniture sides keep their shine).\n"
+                   "Smooth World: world surfaces within the stored SSR Max Roughness cutoff (including wet\n"
+                   "surfaces; still uses that stored cutoff when SSR is off).\n"
                    "World (Non-Metallic): all non-metallic world surfaces.",
         .labels = {"Floors", "Smooth World", "World (Non-Metallic)"},
         .is_enabled = []() { return shader_injection.custom_point_light_specular < 1.f; },

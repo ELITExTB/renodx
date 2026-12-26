@@ -617,10 +617,13 @@ Open, not changed:
 - **Bent normals + specular occlusion + character Multi-Bounce AO + optional character SSR (one
   project, planned after the February 2027 expansion, together with regenerating the light
   shaders)**: bundle all ~999 material-shader features into one generator pass so the ~999 shaders
-  are only dumped, generated and validated once. No AO texture changes: the bent normal comes from
-  CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view space), passed on in the
-  spare channels of the AO result (r8g8b8a8, the game reads only .x). The consumers are the
-  material shaders: ambient is an L1 SH per object (`g_AmbientParam.param.sh`,
+  are only dumped, generated and validated once. The bent normal comes from CORTAO's bitmask
+  (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view space). Note on AO texture channel layout
+  (`r8g8b8a8`, `ao_full_temporal.cs_5_0.hlsl`): material shaders read only `.x`, `Composite_0x3ED01E99`
+  reads `.x` and `.w`, and the mod already uses `.y` for AO without sky (light shaders) and `.z` for
+  temporal history weight — so bent normals cannot overwrite `.y`/`.z` and will need a dedicated
+  target or layout change. The consumers are the material shaders: ambient is an L1 SH per object
+  (`g_AmbientParam.param.sh`,
   `saturate(dot(float4(normal, 1), sh.param[i]))`) plus cubemap reflections
   (`g_SamplerReflectionArray`, `envLocationIndex`); 999 pixel shaders read both `g_AmbientParam` and
   the AO (`g_SamplerOcclusion`, e.g. 0x00CC1862 in the Nov 2026 dump). Per object SH means no
@@ -1402,6 +1405,9 @@ Prism Custom moved to prism_custom.hpp (Dec 16, 2026) with two slots (Prism Prim
 uses PrismCustom2*. Each slot keeps its own text, values and status; Apply() (every frame from
 ApplyDerivedSettings) copies the active slot into the one set of 27 shader floats and sets
 custom_prism_custom_valid; the shader takes it for primaries >= 3.
+(Prism 1.1.1 update: Custom 1/2 now store the 3-matrix attenuation triplet under
+PrismCustomInsetLow/Mid/High and PrismCustom2InsetLow/Mid/High; legacy PrismCustomInset /
+PrismCustom2Inset keys migrate automatically when no modern key is present.)
 
 Motion blur split v2 (Dec 16, 2026, Red on Discord: Object only smears the own character): the
 blur vector was camera * Camera + (velocity - camera) * Object. A followed character has screen

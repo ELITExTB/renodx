@@ -54,28 +54,62 @@ struct Slot {
   std::array<float, 27> values = {};  // inset low, mid, high, row by row
   bool valid = false;                 // values hold a valid paste
   bool ok = false;                    // the text field matches them (green status)
+  bool singular_at_attenuation = false;  // interpolated inset at active Attenuation is singular (MID fallback)
   std::string status = "Paste the text of Copy HLSL here.";
   std::vector<std::pair<std::string, float>> grading;  // the tool's grading in the text (ReadGrading)
 };
 inline std::array<Slot, 2> slots;
+inline float active_attenuation = 0.5f;
 
 inline Slot* ActiveSlot() {
   const int64_t index = std::lround(shader_injection.custom_prism_primaries - kFirstSlot);
-  return (index >= 0 && index < static_cast<int64_t>(slots.size())) ? &slots[static_cast<size_t>(index)] : nullptr;
+  return (index >= 0 && index < static_cast<int64_t>(slots.size()) ? &slots[static_cast<size_t>(index)] : nullptr);
+}
+
+// A paste must give invertible, finite matrices (zeros or huge numbers would break Prism).
+inline bool IsInvertible(const float* m) {
+  const float determinant = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
+                            + m[2] * (m[3] * m[7] - m[4] * m[6]);
+  return std::isfinite(determinant) && std::abs(determinant) >= 1e-4f;
 }
 
 // The active slot's matrices into the shader data (every frame, so preset loads and the dropdown
-// need nothing else).
-inline void Apply() {
-  const Slot* slot = ActiveSlot();
+// need nothing else). Checks the interpolated matrix at the current Attenuation against the same
+// piecewise formula as prism.hlsl and falls back to MID if the interpolation crosses a singularity.
+inline void Apply(float attenuation) {
+  active_attenuation = attenuation;
+  Slot* slot = ActiveSlot();
   const bool valid = slot != nullptr && slot->valid;
-  shader_injection.custom_prism_custom_valid = valid ? 1.f : 0.f;
-  if (!valid) return;
+  shader_injection.custom_prism_custom_valid = (valid ? 1.f : 0.f);
+  if (!valid) {
+    if (slot != nullptr) {
+      slot->singular_at_attenuation = false;
+    }
+    return;
+  }
   static_assert(offsetof(ShaderInjectData, custom_prism_inset_high_8)
                         - offsetof(ShaderInjectData, custom_prism_inset_low_0)
                     == 26 * sizeof(float),
                 "the 27 custom Prism floats must be contiguous (copied at once)");
-  std::memcpy(&shader_injection.custom_prism_inset_low_0, slot->values.data(), sizeof(slot->values));
+  const float b = (std::isfinite(attenuation) ? std::clamp(attenuation, 0.f, 1.f) : 0.5f);
+  const bool lower = b <= 0.5f;
+  const float* from = (lower ? &slot->values[0] : &slot->values[9]);
+  const float* to = (lower ? &slot->values[9] : &slot->values[18]);
+  const float t = (lower ? b * 2.f : (b - 0.5f) * 2.f);
+  const float weight = (lower ? t * t : t);
+  std::array<float, 9> resolved = {};
+  for (size_t i = 0; i < resolved.size(); ++i) {
+    resolved[i] = from[i] + (to[i] - from[i]) * weight;
+  }
+  slot->singular_at_attenuation = !IsInvertible(resolved.data());
+  if (slot->singular_at_attenuation) {
+    const size_t matrix_bytes = 9u * sizeof(float);
+    std::memcpy(&shader_injection.custom_prism_inset_low_0, &slot->values[9], matrix_bytes);
+    std::memcpy(&shader_injection.custom_prism_inset_mid_0, &slot->values[9], matrix_bytes);
+    std::memcpy(&shader_injection.custom_prism_inset_high_0, &slot->values[9], matrix_bytes);
+  } else {
+    std::memcpy(&shader_injection.custom_prism_inset_low_0, slot->values.data(), slot->values.size() * sizeof(float));
+  }
 }
 
 inline bool IsPrismSeparator(char c) {
@@ -87,9 +121,12 @@ inline bool IsPrismSeparator(char c) {
 // overflow). from_chars/to_chars: bounded and independent of the C locale.
 inline const char* ParsePrismNumbers(const char* text, const char* end, float* out) {
   for (int i = 0; i < 9; ++i) {
+    const char* const before_sep = text;
     while (text < end && IsPrismSeparator(*text)) ++text;
+    if (i > 0 && text == before_sep) return nullptr;
     if (text < end && *text == '+') {
       ++text;
+      if (text < end && (*text == '+' || *text == '-')) return nullptr;
     }
     const auto [next, error] = std::from_chars(text, end, out[i]);
     if (error != std::errc{} || !std::isfinite(out[i])) return nullptr;
@@ -150,13 +187,6 @@ inline bool ParsePrismMatrix(std::string_view text, std::string_view name, float
   return false;
 }
 
-// A paste must give invertible, finite matrices (zeros or huge numbers would break Prism).
-inline bool IsInvertible(const float* m) {
-  const float determinant = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
-                            + m[2] * (m[3] * m[7] - m[4] * m[6]);
-  return std::isfinite(determinant) && std::abs(determinant) >= 1e-6f;
-}
-
 // The tool's grading names in Copy HLSL's comment lines and Prism's setting keys (sliders in the
 // tool's units; Deep Shadow is the tool's slider, the text has its fifth power). Peak is not taken:
 // it comes from the display settings. "contrast function" is read as a word (pow / anchored).
@@ -206,7 +236,10 @@ inline std::vector<std::pair<std::string, float>> ReadGrading(std::string_view t
     if (pos == std::string_view::npos) continue;
     float value = 0.f;
     const char* number = text.data() + pos;
-    if (number < text_end && *number == '+') ++number;  // from_chars takes no '+'
+    if (number < text_end && *number == '+') {
+      ++number;  // from_chars takes no '+'
+      if (number < text_end && (*number == '+' || *number == '-')) continue;
+    }
     const auto [next, error] = std::from_chars(number, text_end, value);
     if (error != std::errc{} || !std::isfinite(value) || (next < text_end && (IsNameChar(*next) || *next == '.'))) continue;
     if (std::string_view(key) == "PrismDeepShadow") {
@@ -238,17 +271,68 @@ inline void ReadText(size_t index) {
     slot.status = "Field empty: paste the text of Copy HLSL here" + keep;
     return;
   }
+  // Strip /* ... */ block comments for matrix parsing (preserving line breaks and // lines) so
+  // commented-out definitions cannot mix with active ones and inline comments don't break lists.
+  std::string matrix_text(text);
+  bool in_block_comment = false;
+  bool in_line_comment = false;
+  for (size_t i = 0; i < matrix_text.size(); ++i) {
+    if (in_block_comment) {
+      if (matrix_text[i] == '*' && i + 1u < matrix_text.size() && matrix_text[i + 1u] == '/') {
+        matrix_text[i] = ' ';
+        matrix_text[i + 1u] = ' ';
+        ++i;
+        in_block_comment = false;
+      } else if (matrix_text[i] != '\n' && matrix_text[i] != '\r') {
+        matrix_text[i] = ' ';
+      }
+    } else if (in_line_comment) {
+      if (matrix_text[i] == '\n') {
+        in_line_comment = false;
+      }
+    } else if (matrix_text[i] == '/' && i + 1u < matrix_text.size()) {
+      if (matrix_text[i + 1u] == '*') {
+        matrix_text[i] = ' ';
+        matrix_text[i + 1u] = ' ';
+        ++i;
+        in_block_comment = true;
+      } else if (matrix_text[i + 1u] == '/') {
+        in_line_comment = true;
+        ++i;
+      }
+    }
+  }
+  bool any_modern_name = false;
+  for (const char* name_cstr : kNames) {
+    const std::string_view name(name_cstr);
+    for (size_t pos = matrix_text.find(name); pos != std::string::npos; pos = matrix_text.find(name, pos + 1u)) {
+      if (pos > 0u && IsNameChar(matrix_text[pos - 1u])) continue;
+      if (pos + name.size() < matrix_text.size() && IsNameChar(matrix_text[pos + name.size()])) continue;
+      const size_t line_start = matrix_text.rfind('\n', pos);
+      const size_t from = (line_start == std::string::npos ? 0u : line_start);
+      if (matrix_text.substr(from, pos - from).find("//") != std::string::npos) continue;
+      any_modern_name = true;
+      break;
+    }
+    if (any_modern_name) break;
+  }
   std::array<float, 27> values = {};
   bool parsed_triplet = true;
+  const char* missing_name = nullptr;
   for (size_t i = 0; i < kNames.size(); ++i) {
-    if (!ParsePrismMatrix(text, kNames[i], &values[i * 9])) {
+    if (!ParsePrismMatrix(matrix_text, kNames[i], &values[i * 9])) {
       parsed_triplet = false;
+      missing_name = kNames[i];
       break;
     }
   }
   if (!parsed_triplet) {
-    // Fallback for Prism 1.0 pastes (single PRISM_INSET matrix, fixed across attenuation).
-    if (!ParsePrismMatrix(text, "PRISM_INSET", &values[0])) {
+    if (any_modern_name) {
+      slot.status = std::string(missing_name) + " not found or incomplete" + keep;
+      return;
+    }
+    // Fallback for Prism 1.0 pastes (only when no v1.1 macro name is present).
+    if (!ParsePrismMatrix(matrix_text, "PRISM_INSET", &values[0])) {
       slot.status = "PRISM_DEFAULT_INSET_LOW/MID/HIGH (or PRISM_INSET) not found or incomplete" + keep;
       return;
     }
@@ -264,8 +348,9 @@ inline void ReadText(size_t index) {
   slot.values = values;
   slot.valid = true;
   slot.ok = true;
-  slot.status = parsed_triplet ? "Custom primaries active (3-matrix attenuation)."
-                               : "Custom primaries active (single inset, fixed attenuation).";
+  slot.singular_at_attenuation = false;
+  slot.status = (parsed_triplet ? "Custom primaries active (3-matrix attenuation)."
+                                : "Custom primaries active (single inset, fixed attenuation).");
   for (size_t i = 0; i < kNames.size(); ++i) {
     std::string numbers;
     for (int j = 0; j < 9; ++j) {
@@ -276,7 +361,7 @@ inline void ReadText(size_t index) {
     }
     reshade::set_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kKeys[index][i], numbers.c_str());
   }
-  Apply();
+  Apply(active_attenuation);
 }
 
 // At start: each slot's saved numbers, shown in its text field in the tool's format.
@@ -284,34 +369,44 @@ inline void Load() {
   for (size_t index = 0; index < slots.size(); ++index) {
     Slot& slot = slots[index];
     std::array<float, 27> values = {};
-    bool complete = true;
-    for (size_t i = 0; i < kNames.size() && complete; ++i) {
+    bool any_modern_key = false;
+    bool all_modern_valid = true;
+    for (size_t i = 0; i < kNames.size(); ++i) {
       std::array<char, 512> numbers = {};
       size_t size = numbers.size() - 1u;  // the last char stays the terminator
       if (!reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kKeys[index][i],
                                      numbers.data(), &size)) {
-        complete = false;
-      } else if (ParsePrismNumbers(numbers.data(), numbers.data() + std::strlen(numbers.data()), &values[i * 9])
-                     == nullptr
-                 || !IsInvertible(&values[i * 9])) {
-        slot.status = "Saved custom primaries unreadable, paste them again.";
-        complete = false;
+        all_modern_valid = false;
+      } else {
+        any_modern_key = true;
+        if (ParsePrismNumbers(numbers.data(), numbers.data() + std::strlen(numbers.data()), &values[i * 9]) == nullptr
+            || !IsInvertible(&values[i * 9])) {
+          all_modern_valid = false;
+        }
       }
     }
-    if (!complete) {
-      // Seamless migration from Prism 1.0 saved custom slots (single PRISM_INSET).
+    bool loaded = all_modern_valid;
+    bool loaded_legacy = false;
+    if (any_modern_key && !all_modern_valid) {
+      slot.status = "Saved custom primaries incomplete or unreadable, paste them again.";
+    } else if (!any_modern_key) {
+      // Seamless migration from Prism 1.0 saved custom slots (only when no modern key exists).
       std::array<char, 512> legacy = {};
       size_t size = legacy.size() - 1u;
       if (reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kLegacyInsetKeys[index],
-                                    legacy.data(), &size)
-          && ParsePrismNumbers(legacy.data(), legacy.data() + std::strlen(legacy.data()), &values[0]) != nullptr
-          && IsInvertible(&values[0])) {
-        std::copy_n(values.data(), 9u, &values[9]);
-        std::copy_n(values.data(), 9u, &values[18]);
-        complete = true;
+                                    legacy.data(), &size)) {
+        if (ParsePrismNumbers(legacy.data(), legacy.data() + std::strlen(legacy.data()), &values[0]) != nullptr
+            && IsInvertible(&values[0])) {
+          std::copy_n(values.data(), 9u, &values[9]);
+          std::copy_n(values.data(), 9u, &values[18]);
+          loaded = true;
+          loaded_legacy = true;
+        } else {
+          slot.status = "Saved legacy custom primaries unreadable, paste them again.";
+        }
       }
     }
-    if (!complete) continue;
+    if (!loaded) continue;
     std::string text;
     for (size_t i = 0; i < kNames.size(); ++i) {
       text += "#define " + std::string(kNames[i]) + " float3x3( \\\n";
@@ -328,9 +423,13 @@ inline void Load() {
     slot.values = values;
     slot.valid = true;
     slot.ok = true;
-    slot.status = "Custom primaries active.";
+    const bool identical_triplet = std::equal(values.begin(), values.begin() + 9, values.begin() + 9)
+                                   && std::equal(values.begin(), values.begin() + 9, values.begin() + 18);
+    slot.status = (loaded_legacy || identical_triplet
+                       ? "Custom primaries active (single inset, fixed attenuation)."
+                       : "Custom primaries active (3-matrix attenuation).");
   }
-  Apply();
+  Apply(active_attenuation);
 }
 
 // Menu: the active slot's tool link, text field, status and, while the text is a valid paste with
@@ -347,12 +446,16 @@ inline bool Draw() {
   ImGui::SameLine();
   ImGui::TextDisabled("Set it up there, press Copy HLSL and paste the text below.");
   const size_t index = static_cast<size_t>(slot - slots.data());
-  if (ImGui::InputTextMultiline(index == 0u ? "##PrismCustomHlsl1" : "##PrismCustomHlsl2", slot->text.data(),
+  if (ImGui::InputTextMultiline((index == 0u ? "##PrismCustomHlsl1" : "##PrismCustomHlsl2"), slot->text.data(),
                                 slot->text.size(), ImVec2(-FLT_MIN, ImGui::GetTextLineHeightWithSpacing() * 10.f))) {
     ReadText(index);
   }
-  ImGui::TextColored(slot->ok ? ImVec4(0.5f, 0.9f, 0.5f, 1.f) : ImVec4(1.f, 0.6f, 0.4f, 1.f), "%s",
+  ImGui::TextColored((slot->ok ? ImVec4(0.5f, 0.9f, 0.5f, 1.f) : ImVec4(1.f, 0.6f, 0.4f, 1.f)), "%s",
                      slot->status.c_str());
+  if (slot->singular_at_attenuation) {
+    ImGui::TextColored(ImVec4(1.f, 0.6f, 0.4f, 1.f),
+                       "Interpolated matrix is singular at current Attenuation: using MID fallback.");
+  }
   if (!slot->valid) {
     ImGui::TextDisabled("Until then Prism runs with the BT.2020 primaries.");
   }
