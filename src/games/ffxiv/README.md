@@ -39,7 +39,7 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 
 | Setting | Default | What it does |
 |---|---|---|
-| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper), *RenoDRT* (RenoDX's display rendering transform, with the extra options below) or *Prism* (Jon's tone mapper, Prism 1.0, with its own grading controls below). Each tone mapper keeps its own grading settings. |
+| Tone Mapper | PsychoV | *Vanilla* (the game's own tone mapping), *None* (no tone mapping), *PsychoV* (ShortFuse's perceptual HDR tone mapper), *RenoDRT* (RenoDX's display rendering transform, with the extra options below) or *Prism* (Jon's tone mapper, Prism 1.1.1, with 3-matrix midpoint attenuation and its own grading controls below). Each tone mapper keeps its own grading settings. |
 | Peak Brightness | 1000 nits | Brightest white your display can show. Set it to your display's peak. |
 | Game Brightness | 203 nits | Brightness of 100% white in the game image. |
 | UI Brightness | 203 nits | Brightness of the UI and HUD (also Dalamud windows with scRGB output). |
@@ -50,7 +50,8 @@ Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gp
 | Hue Processor *(Advanced, RenoDRT)* | OKLab | Color model for hue correction, saturation and blowout (OKLab, ICtCp, darkTable UCS). |
 | Hue Correction *(Advanced, RenoDRT)* | 100 | How much RenoDRT keeps the hue of its input (Hue Shift comes after it). |
 | White Clip *(Advanced, RenoDRT, Prism)* | 100 | Scene brightness (relative to game white) that reaches peak brightness. |
-| Prism Primaries *(Prism)* | BT.2020 | Prism's working primaries: BT.2020 (neutral), High Integration, Prism Default (Prism 1.0's), or Custom 1 / 2 pasted from Jon's [Prism Primary Tool](https://oopydoopy.github.io/Prism-Primary-Tool/) (Copy HLSL). *Apply the tool's grading* (shown after a paste) sets Prism's sliders to the tool's values too. |
+| Prism Primaries *(Prism)* | BT.2020 | Prism's working primaries: BT.2020 (neutral), High Integration, Prism Default (Prism 1.1.1's), or Custom 1 / 2 pasted from Jon's [Prism Primary Tool](https://oopydoopy.github.io/Prism-Primary-Tool/) (Copy HLSL, supports v1.1 3-matrix attenuation and v1.0 pastes). *Apply the tool's grading* (shown after a paste) sets Prism's sliders to the tool's values too. |
+| Attenuation *(Prism)* | 0.50 | Prism 1.1 highlight chroma attenuation (interpolates between low, mid and high inset matrices; 0.50 = authored midpoint, lower keeps saturated highlights, higher desaturates towards white). |
 | Shoulder / Compression *(Advanced, Prism)* | Reinhard / 1.50 | Prism's highlight shoulder: C∞ Reinhard (smoother gradients) or C∞ rolloff (keeps more brightness, Compression sets its strength). |
 | Input Gamut *(Advanced, Prism)* | BT.709 | Pulls colors outside this gamut towards gray before Prism (Off, CIE Locus, BT.709, Display P3, BT.2020). |
 | Output Gamut *(Advanced, Prism)* | Auto | The gamut Prism keeps colors in: Auto (Display P3 in HDR, BT.709 in SDR), BT.709, Display P3, BT.2020 or Off. |
@@ -69,7 +70,7 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Contrast *(PsychoV, RenoDRT)* | 50 | 50 = neutral (PsychoV: cone response, 50 = vanilla contrast). |
 | Saturation *(PsychoV, RenoDRT)* | 50 | 50 = neutral. |
 | Highlight Saturation / Blowout / Flare *(RenoDRT)* | 50 / 0 / 0 | Color in highlights (50 = neutral) / desaturates very bright highlights towards white / deepens the darkest shadows. |
-| Prism's grading *(Prism)* | 1 = neutral | In Jon's units, as in his tool: Highlight Intensity, Shadow Brightness, Contrast, Deep Shadow, Saturation, Highlight Saturation, Blowout; *Advanced:* Contrast Function (POW / Anchored), Highlight Definition, Shadow Softness, Anchor In / Out (0.18). Saturation and blowout are gamut aware. |
+| Prism's grading *(Prism)* | 1 = neutral | In Jon's units, as in his tool: Highlight Intensity, Contrast, Shadow Brightness, Deep Shadow, Saturation, Highlight Saturation; *Advanced:* Highlight Definition, Contrast Function (POW / Anchored), Shadow Softness, Anchor In / Out (0.18). Saturation is gamut aware. |
 | LUT Strength *(Advanced, per tone mapper)* | 100 | Strength of the game's color grading LUT and color filters. |
 | Black Floor Offset *(Advanced, per tone mapper)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
 | Hue Shift *(Advanced, per tone mapper)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. 0 keeps the light's own hue. |

@@ -17,6 +17,10 @@ Before a release, `## Unreleased` is renamed to the version.
   benchmark SSR went from 1.0 to 0.46 ms in light scenes and from 1.4 to 1.14 ms in heavy ones.
 - Performance page: Sky Occlusion and Screen Space Reflections are split into their passes, and
   CORTAO's main pass has its own row.
+- **Prism 1.1.1**: upgraded from Prism 1.0.0 to v1.1.1 (replaces *Blowout* with 3-matrix midpoint
+  **Attenuation** in Tone Mapping, default 0.50, with derived low/mid/high insets for BT.2020 and
+  High Integration as well as Prism Default and Custom 1/2 pastes; v1.0 saved custom slots migrate
+  automatically). Prism's grading sliders now follow Jon's recommended UI order.
 
 ### Added
 - **Thickness Mode: Auto** (GT-VBAO Full, optional, Fixed stays the default): every occluder gets

@@ -121,11 +121,12 @@ struct ShaderInjectData {
   float custom_pass_2;
   float custom_pass_3;
   float custom_bloom_glare_length;  // Glare / Convolution bloom: length of the star rays (1 = default)
-  // Prism Primaries Custom 1 / 2 (pasted in the menu, prism_custom.hpp: the active slot): three 3x3 matrices row by row,
-  // contiguous (copied as 27 floats at once), then 1 once a valid paste was read.
-  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset)
-  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset_to_xyz)
-  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_outset)
+  // Prism Primaries Custom 1 / 2 (pasted in the menu, prism_custom.hpp: the active slot): three
+  // 3x3 inset matrices (low, mid, high attenuation) row by row, contiguous (copied as 27 floats
+  // at once), then 1 once a valid paste was read.
+  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset_low)
+  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset_mid)
+  PRISM_CUSTOM_MATRIX_FIELDS(custom_prism_inset_high)
   float custom_prism_custom_valid;
   float custom_hue_shift_white;       // Hue Shift: the clip reference is at most this far over the clip (lower = keeps more color)
   float custom_hue_shift_brightness;  // Hue Shift: brightness for the color lost (Helmholtz-Kohlrausch), 0 = lightness kept

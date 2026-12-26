@@ -22,19 +22,39 @@
 #ifndef RENODX_MOD_PRISM_HLSL_
 #define RENODX_MOD_PRISM_HLSL_
 #define PRISM_VERSION_MAJOR 1
-#define PRISM_VERSION_MINOR 0
-#define PRISM_VERSION_PATCH 0
+#define PRISM_VERSION_MINOR 1
+#define PRISM_VERSION_PATCH 1
 
 #include "../../../shaders/tonemap/neutwo.hlsl"
 #include "../../../shaders/math.hlsl"
 #include "../../../shaders/color/rgb.hlsl"
 
-// Prism tone mapping v1.0.0. This file is intended to live directly in a RenoDX mod folder.
+// Prism tone mapping v1.1.1. This file is intended to live directly in a RenoDX mod folder.
 // Public entry points accept and return linear BT.709.
 //
 // Primary authoring resolves the gamut hull, white point, primary controls,
 // matrices, and XYZ Y basis before shader execution. The primary authoring tool
 // resolves an inward inset and its inverse outset; the shader consumes the data.
+//
+// Recommended UI control layout:
+//
+// Color Grading section (in order):
+//   - Exposure
+//   - Highlight Intensity
+//   - Highlight Definition
+//   - Contrast
+//   - Shadow Softness
+//   - Shadow Brightness
+//   - Deep Shadow (map percentage input as:
+//       std::pow(std::clamp(value * 0.01f, 0.f, 1.f), 5.f);
+//     to preserve low-end precision)
+//   - Saturation
+//   - Highlight Saturation
+//
+// Tone Mapper section:
+//   - Input Gamut Conditioning (BT.709, Display P3, BT.2020; default: BT.709)
+//   - Output Gamut Target (BT.709, Display P3, BT.2020; default: BT.709 for SDR, Display P3 for HDR)
+//   - Attenuation
 
 namespace renodx {
 namespace tonemap {
@@ -58,20 +78,38 @@ float3 BT709ToGamutTarget(float3 color, int mode);
 
 // Override the complete formation data together when using custom primaries.
 // PRISM_MATRICES_BEGIN
-// Prism Default primaries: High attenuation (75/85/78%), Filmic hue (+6/-2/0 deg).
-#define PRISM_DEFAULT_INSET float3x3( \
+// Prism Default primaries: Filmic hue (+6/-2/0 deg), midpoint attenuation (75/85/78%).
+#define PRISM_DEFAULT_INSET_LOW float3x3( \
+  0.973350552f, 0.022717800f, 0.003931648f, \
+  0.012119424f, 0.975147125f, 0.012733451f, \
+  0.006223085f, 0.015837236f, 0.977939679f)
+#define PRISM_DEFAULT_INSET_MID float3x3( \
   0.722870501f, 0.215897356f, 0.061232142f, \
   0.085309256f, 0.816556990f, 0.098133754f, \
   0.063217175f, 0.172480004f, 0.764302821f)
-#define PRISM_DEFAULT_OUTSET float3x3( \
-  1.432315985f, -0.364346774f, -0.067969211f, \
-  -0.139177176f, 1.294197307f, -0.155020130f, \
-  -0.087061946f, -0.261925217f, 1.348987163f)
-#define PRISM_DEFAULT_INSET_TO_XYZ float3x3( \
-  0.525193347f, 0.265258962f, 0.160003619f, \
-  0.198745886f, 0.829186054f, -0.027931941f, \
-  -0.071656531f, -0.101749899f, 1.262464180f)
+#define PRISM_DEFAULT_INSET_HIGH float3x3( \
+  0.415864958f, 0.408929830f, 0.175205211f, \
+  0.248168346f, 0.534817959f, 0.217013696f, \
+  0.187437208f, 0.305461026f, 0.507101766f)
 // PRISM_MATRICES_END
+
+float3x3 Inverse3x3(float3x3 m) {
+  const float3 a = cross(m[1], m[2]);
+  const float3 b = cross(m[2], m[0]);
+  const float3 c = cross(m[0], m[1]);
+  const float det = dot(m[0], a);
+  const float safe_det = det == 0.f ? 1e-9f : det;
+  return transpose(float3x3(a, b, c)) * (1.f / safe_det);
+}
+
+float3x3 ResolveAttenuationInset(float3x3 inset_low, float3x3 inset_mid, float3x3 inset_high, float attenuation) {
+  const float b = saturate(attenuation);
+  if (b <= 0.5f) {
+    const float t = b * 2.f;
+    return lerp(inset_low, inset_mid, t * t);
+  }
+  return lerp(inset_mid, inset_high, (b - 0.5f) * 2.f);
+}
 
 struct Config {
   // Display and tonal reference values.
@@ -96,7 +134,7 @@ struct Config {
   float contrast;
   float saturation;
   float highlight_saturation;
-  float blowout;
+  float attenuation;
   float deep_shadow;
   float highlight_definition;
   float shadow_softness;
@@ -115,9 +153,9 @@ Config CreateResolved(
     float tone_map_peak,
     float3 anchor_in = 0.18f,
     float3 anchor_out = 0.18f,
-    float3x3 inset_matrix = PRISM_DEFAULT_INSET,
-    float3x3 outset_matrix = PRISM_DEFAULT_OUTSET,
-    float3x3 inset_to_xyz = PRISM_DEFAULT_INSET_TO_XYZ,
+    float3x3 inset_low = PRISM_DEFAULT_INSET_LOW,
+    float3x3 inset_mid = PRISM_DEFAULT_INSET_MID,
+    float3x3 inset_high = PRISM_DEFAULT_INSET_HIGH,
     float cinfinite_rolloff_compression_strength = 1.5f,
     int contrast_function = CONTRAST_FUNCTION_POW,
     float highlight_intensity = 1.f,
@@ -125,7 +163,7 @@ Config CreateResolved(
     float contrast = 1.f,
     float saturation = 1.f,
     float highlight_saturation = 1.f,
-    float blowout = 0.f,
+    float attenuation = 0.5f,
     float deep_shadow = 0.f,
     float highlight_definition = 1.f,
     float shadow_softness = 1.f,
@@ -135,13 +173,16 @@ Config CreateResolved(
     int output_gamut_mode = GAMUT_TARGET_BT709,
     bool gamut_expansion_guard = true,
     int input_gamut_mode = INPUT_GAMUT_BT709) {
+  const float3x3 resolved_inset = ResolveAttenuationInset(inset_low, inset_mid, inset_high, attenuation);
+  const float3x3 resolved_outset = Inverse3x3(resolved_inset);
+  const float3 resolved_y_weights = mul(float3(0.2126390059f, 0.7151686788f, 0.0721923154f), resolved_outset);
   const Config config = {
       tone_map_peak,
       anchor_in,
       anchor_out,
-      inset_matrix,
-      outset_matrix,
-      inset_to_xyz[1],
+      resolved_inset,
+      resolved_outset,
+      resolved_y_weights,
       cinfinite_rolloff_compression_strength,
       contrast_function,
       highlight_intensity,
@@ -149,7 +190,7 @@ Config CreateResolved(
       contrast,
       saturation,
       highlight_saturation,
-      blowout,
+      attenuation,
       deep_shadow,
       highlight_definition,
       shadow_softness,
@@ -441,9 +482,7 @@ float ComputeHighlightSaturationScale(float highlight_rolloff, Config config) {
 }
 
 float3 ApplyChromaGrading(float3 color, float highlight_rolloff, Config config) {
-  const float strength = saturate(config.blowout * highlight_rolloff);
-  const float availability = lerp(1.f, 1.f / (1.f + config.tone_map_peak / max(config.anchor_out.x, 1e-9f)), strength);
-  const float amount = config.saturation * ComputeHighlightSaturationScale(highlight_rolloff, config) * availability;
+  const float amount = config.saturation * ComputeHighlightSaturationScale(highlight_rolloff, config);
   return ApplyChromaScale(color, amount, config);
 }
 

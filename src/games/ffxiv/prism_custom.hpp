@@ -36,16 +36,22 @@ namespace prism_custom {
 
 inline constexpr float kFirstSlot = 3.f;  // Prism Primaries: 3 = Custom 1, 4 = Custom 2
 inline constexpr const char* kToolUrl = "https://oopydoopy.github.io/Prism-Primary-Tool/";
-inline constexpr std::array<const char*, 3> kNames = {"PRISM_INSET", "PRISM_INSET_TO_XYZ", "PRISM_OUTSET"};
-// Custom 1 keeps the keys from when there was one slot.
+// Prism 1.1.1 Copy HLSL exports the 3-matrix attenuation triplet as #define macros; older v1.0
+// pastes only carry static const float3x3 PRISM_INSET = { ... } (loaded as all three).
+inline constexpr std::array<const char*, 3> kNames = {
+    "PRISM_DEFAULT_INSET_LOW",
+    "PRISM_DEFAULT_INSET_MID",
+    "PRISM_DEFAULT_INSET_HIGH",
+};
 inline constexpr std::array<std::array<const char*, 3>, 2> kKeys = {{
-    {"PrismCustomInset", "PrismCustomInsetToXyz", "PrismCustomOutset"},
-    {"PrismCustom2Inset", "PrismCustom2InsetToXyz", "PrismCustom2Outset"},
+    {"PrismCustomInsetLow", "PrismCustomInsetMid", "PrismCustomInsetHigh"},
+    {"PrismCustom2InsetLow", "PrismCustom2InsetMid", "PrismCustom2InsetHigh"},
 }};
+inline constexpr std::array<const char*, 2> kLegacyInsetKeys = {"PrismCustomInset", "PrismCustom2Inset"};
 
 struct Slot {
   std::array<char, 8192> text = {};
-  std::array<float, 27> values = {};  // inset, inset to XYZ, outset, row by row
+  std::array<float, 27> values = {};  // inset low, mid, high, row by row
   bool valid = false;                 // values hold a valid paste
   bool ok = false;                    // the text field matches them (green status)
   std::string status = "Paste the text of Copy HLSL here.";
@@ -65,13 +71,16 @@ inline void Apply() {
   const bool valid = slot != nullptr && slot->valid;
   shader_injection.custom_prism_custom_valid = valid ? 1.f : 0.f;
   if (!valid) return;
-  static_assert(offsetof(ShaderInjectData, custom_prism_outset_8) - offsetof(ShaderInjectData, custom_prism_inset_0)
+  static_assert(offsetof(ShaderInjectData, custom_prism_inset_high_8)
+                        - offsetof(ShaderInjectData, custom_prism_inset_low_0)
                     == 26 * sizeof(float),
                 "the 27 custom Prism floats must be contiguous (copied at once)");
-  std::memcpy(&shader_injection.custom_prism_inset_0, slot->values.data(), sizeof(slot->values));
+  std::memcpy(&shader_injection.custom_prism_inset_low_0, slot->values.data(), sizeof(slot->values));
 }
 
-inline bool IsPrismSeparator(char c) { return c == ',' || std::isspace(static_cast<unsigned char>(c)) != 0; }
+inline bool IsPrismSeparator(char c) {
+  return c == ',' || c == '\\' || std::isspace(static_cast<unsigned char>(c)) != 0;
+}
 
 // Reads 9 numbers between text and end (separated by commas or spaces, an "f" suffix allowed);
 // returns the position after them, nullptr if there are fewer or one isn't finite (nan, inf,
@@ -104,28 +113,39 @@ inline bool IsNameChar(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
 }
 
-// The braces right after "<name> =", not in a "//" comment; the name must stand alone
-// (PRISM_INSET also starts PRISM_INSET_TO_XYZ). A place that doesn't fit is skipped, a later one
-// may still.
+// Parses either "<name> = { ... }" (v1.0 static const) or "<name> float3x3( ... )" (v1.1 #define
+// macro with '\' continuations), not inside a "//" comment. The name must stand alone.
 inline bool ParsePrismMatrix(std::string_view text, std::string_view name, float* out) {
   const char* const text_end = text.data() + text.size();
   auto skip_space = [&text](size_t pos) {
-    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) != 0) ++pos;
+    while (pos < text.size() && (text[pos] == '\\' || std::isspace(static_cast<unsigned char>(text[pos])) != 0)) {
+      ++pos;
+    }
     return pos;
   };
   for (size_t pos = text.find(name); pos != std::string_view::npos; pos = text.find(name, pos + 1)) {
     if (pos > 0 && IsNameChar(text[pos - 1])) continue;
+    if (pos + name.size() < text.size() && IsNameChar(text[pos + name.size()])) continue;
     const size_t line_start = text.rfind('\n', pos);
     const size_t from = (line_start == std::string_view::npos ? 0u : line_start);
     if (text.substr(from, pos - from).find("//") != std::string_view::npos) continue;
     size_t next = skip_space(pos + name.size());
-    if (next >= text.size() || text[next] != '=') continue;
-    next = skip_space(next + 1);
-    if (next >= text.size() || text[next] != '{') continue;
-    const char* end = ParsePrismNumbers(text.data() + next + 1, text_end, out);
+    char close = '\0';
+    if (next < text.size() && text[next] == '=') {
+      next = skip_space(next + 1u);
+      if (next >= text.size() || text[next] != '{') continue;
+      close = '}';
+    } else if (text.substr(next).starts_with("float3x3")) {
+      next = skip_space(next + 8u);
+      if (next >= text.size() || text[next] != '(') continue;
+      close = ')';
+    } else {
+      continue;
+    }
+    const char* end = ParsePrismNumbers(text.data() + next + 1u, text_end, out);
     if (end == nullptr) continue;
     while (end < text_end && IsPrismSeparator(*end)) ++end;
-    if (end < text_end && *end == '}') return true;
+    if (end < text_end && *end == close) return true;
   }
   return false;
 }
@@ -143,7 +163,7 @@ inline bool IsInvertible(const float* m) {
 inline constexpr std::array<std::pair<const char*, const char*>, 13> kGrading = {{
     {"saturation", "PrismSaturation"},
     {"highlight_saturation", "PrismHighlightSaturation"},
-    {"blowout", "PrismBlowout"},
+    {"attenuation", "PrismAttenuation"},
     {"anchor_in", "PrismAnchorIn"},
     {"anchor_out", "PrismAnchorOut"},
     {"contrast", "PrismContrast"},
@@ -219,21 +239,33 @@ inline void ReadText(size_t index) {
     return;
   }
   std::array<float, 27> values = {};
+  bool parsed_triplet = true;
   for (size_t i = 0; i < kNames.size(); ++i) {
-    const float* m = &values[i * 9];
     if (!ParsePrismMatrix(text, kNames[i], &values[i * 9])) {
-      slot.status = std::string(kNames[i]) + " not found or incomplete" + keep;
+      parsed_triplet = false;
+      break;
+    }
+  }
+  if (!parsed_triplet) {
+    // Fallback for Prism 1.0 pastes (single PRISM_INSET matrix, fixed across attenuation).
+    if (!ParsePrismMatrix(text, "PRISM_INSET", &values[0])) {
+      slot.status = "PRISM_DEFAULT_INSET_LOW/MID/HIGH (or PRISM_INSET) not found or incomplete" + keep;
       return;
     }
-    if (!IsInvertible(m)) {
-      slot.status = std::string(kNames[i]) + " can't be inverted (broken paste?)" + keep;
+    std::copy_n(values.data(), 9u, &values[9]);
+    std::copy_n(values.data(), 9u, &values[18]);
+  }
+  for (size_t i = 0; i < kNames.size(); ++i) {
+    if (!IsInvertible(&values[i * 9])) {
+      slot.status = std::string(parsed_triplet ? kNames[i] : "PRISM_INSET") + " can't be inverted (broken paste?)" + keep;
       return;
     }
   }
   slot.values = values;
   slot.valid = true;
   slot.ok = true;
-  slot.status = "Custom primaries active.";
+  slot.status = parsed_triplet ? "Custom primaries active (3-matrix attenuation)."
+                               : "Custom primaries active (single inset, fixed attenuation).";
   for (size_t i = 0; i < kNames.size(); ++i) {
     std::string numbers;
     for (int j = 0; j < 9; ++j) {
@@ -266,19 +298,31 @@ inline void Load() {
         complete = false;
       }
     }
+    if (!complete) {
+      // Seamless migration from Prism 1.0 saved custom slots (single PRISM_INSET).
+      std::array<char, 512> legacy = {};
+      size_t size = legacy.size() - 1u;
+      if (reshade::get_config_value(nullptr, renodx::utils::settings::global_name.c_str(), kLegacyInsetKeys[index],
+                                    legacy.data(), &size)
+          && ParsePrismNumbers(legacy.data(), legacy.data() + std::strlen(legacy.data()), &values[0]) != nullptr
+          && IsInvertible(&values[0])) {
+        std::copy_n(values.data(), 9u, &values[9]);
+        std::copy_n(values.data(), 9u, &values[18]);
+        complete = true;
+      }
+    }
     if (!complete) continue;
     std::string text;
     for (size_t i = 0; i < kNames.size(); ++i) {
-      text += "static const float3x3 " + std::string(kNames[i]) + " = {\n";
+      text += "#define " + std::string(kNames[i]) + " float3x3( \\\n";
       for (int j = 0; j < 9; ++j) {
         text += (j % 3 == 0 ? "  " : ", ");
         AppendPrismNumber(&text, values[i * 9 + j]);
         text += 'f';
         if (j % 3 == 2) {
-          text += (j < 8 ? ",\n" : "\n");
+          text += (j < 8 ? ", \\\n" : ")\n");
         }
       }
-      text += "};\n\n";
     }
     slot.text[text.copy(slot.text.data(), slot.text.size() - 1u)] = '\0';
     slot.values = values;

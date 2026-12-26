@@ -55,8 +55,8 @@ struct ToneMapValues {
   float contrast = 1.f;
   float saturation = 1.f;
   float highlight_saturation = 1.f;
-  float blowout = 0.f;
-  float flare = 0.f;  // Prism: deep shadow
+  float blowout = 0.f;  // RenoDRT: blowout, Prism: attenuation (0.5 = midpoint)
+  float flare = 0.f;    // Prism: deep shadow
   float white_clip = 100.f;
   // After the tone mapper, same keys and units for all three (Vanilla and None use PsychoV's).
   float lut_strength = 1.f;
@@ -67,7 +67,7 @@ struct ToneMapValues {
 };
 inline ToneMapValues psychov_values;
 inline ToneMapValues renodrt_values;
-inline ToneMapValues prism_values;
+inline ToneMapValues prism_values = {.blowout = 0.5f};
 inline float prism_output_gamut = 0.f;  // 0 Auto (Display P3 for HDR, BT.709 for SDR), 1 BT.709, 2 P3, 3 BT.2020, 4 off
 
 inline ToneMapValues& ToneMapValuesFor(float type) {
@@ -102,7 +102,6 @@ inline void MigrateToneMapKeys() {
     copy("ColorGradeContrast", "PrismContrast", from_50, 2.5f);
     copy("ColorGradeSaturation", "PrismSaturation", from_50, 2.f);
     copy("ColorGradeHighlightSaturation", "PrismHighlightSaturation", from_50, 2.f);
-    copy("ColorGradeBlowout", "PrismBlowout", [](float value) { return value * 0.01f; }, 1.f);
     // Deep Shadow's slider is the tool's: the value is its fifth power.
     copy("ColorGradeFlare", "PrismDeepShadow", [](float value) { return std::pow(std::max(value, 0.f) * 0.02f, 0.2f); }, 1.f);
     copy("ToneMapWhiteClip", "PrismWhiteClip", same, 100.f, 1.f);
@@ -657,8 +656,8 @@ inline renodx::utils::settings::Settings settings = {
                    "None: no tone mapping, highlights clip at peak brightness.\n"
                    "PsychoV: ShortFuse's perceptual tone mapper.\n"
                    "RenoDRT: RenoDX's display rendering transform, with its own fine tuning options.\n"
-                   "Prism: Jon's tone mapper (Prism 1.0), per channel in its own primaries, with its own\n"
-                   "grading controls; primaries and grading can come from his Prism Primary Tool.\n"
+                   "Prism: Jon's tone mapper (Prism 1.1.1), per channel in its own primaries with 3-matrix\n"
+                   "midpoint attenuation and its own grading controls (from his Prism Primary Tool).\n"
                    "Each tone mapper keeps its own grading settings.",
         .labels = {"Vanilla", "None", "PsychoV", "RenoDRT", "Prism"},
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
@@ -673,7 +672,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Prism's working primaries (the basis its shoulder runs in, per channel).\n"
                    "BT.2020: neutral; Hue Shift at 100 (default) pales bright neon like in SDR.\n"
                    "High Integration: Jon's primaries for very wide colors (suggested by Jon for FFXIV).\n"
-                   "Prism Default: Prism 1.0's primaries (BT.709 target, filmic hue flight).\n"
+                   "Prism Default: Prism 1.1.1's primaries (BT.709 target, filmic hue flight).\n"
                    "Custom 1 / 2: your own, made in Jon's Prism Primary Tool (Copy HLSL, then paste below);\n"
                    "two slots to compare in game.",
         .labels = {"BT.2020", "High Integration", "Prism Default", "Custom 1", "Custom 2"},
@@ -685,6 +684,17 @@ inline renodx::utils::settings::Settings settings = {
         .on_draw = []() { return prism_custom::Draw(); },  // true: the tool's grading was applied (saved)
         .is_visible = []() { return IsPrism() && prism_custom::ActiveSlot() != nullptr; },
     },
+    PrismSetting({
+        .key = "PrismAttenuation",
+        .binding = &prism_values.blowout,
+        .default_value = 0.5f,
+        .label = "Attenuation",
+        .section = "Tone Mapping",
+        .tooltip = "Prism 1.1 highlight chroma attenuation (interpolates between low, mid and high inset\n"
+                   "matrices). 0.50 = midpoint (authored primaries), lower keeps saturated highlights,\n"
+                   "higher desaturates bright highlights towards white more strongly.",
+        .max = 1.f,
+    }),
     PrismSetting({
         .key = "PrismShoulder",
         .binding = &shader_injection.custom_prism_shoulder,
@@ -979,13 +989,14 @@ inline renodx::utils::settings::Settings settings = {
         .max = 2.f,
     }),
     PrismSetting({
-        .key = "PrismShadowBrightness",
-        .binding = &prism_values.shadows,
+        .key = "PrismHighlightDefinition",
+        .binding = &shader_injection.custom_prism_highlight_definition,
         .default_value = 1.f,
-        .label = "Shadow Brightness",
+        .label = "Highlight Definition",
         .section = "Color Grading",
-        .tooltip = "Brightens or darkens shadows, from one stop below the anchor. 1 = neutral.",
-        .max = 2.f,
+        .tooltip = "Broad contrast within the highlights. 1 = neutral.",
+        .max = 2.5f,
+        .is_visible = &IsAdvancedMode,
     }),
     PrismSetting({
         .key = "PrismContrast",
@@ -1009,16 +1020,6 @@ inline renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     }),
     PrismSetting({
-        .key = "PrismHighlightDefinition",
-        .binding = &shader_injection.custom_prism_highlight_definition,
-        .default_value = 1.f,
-        .label = "Highlight Definition",
-        .section = "Color Grading",
-        .tooltip = "Broad contrast within the highlights. 1 = neutral.",
-        .max = 2.5f,
-        .is_visible = &IsAdvancedMode,
-    }),
-    PrismSetting({
         .key = "PrismShadowSoftness",
         .binding = &shader_injection.custom_prism_shadow_softness,
         .default_value = 1.f,
@@ -1027,6 +1028,15 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Broad contrast within the shadows. 1 = neutral, lower lifts them softly.",
         .max = 2.5f,
         .is_visible = &IsAdvancedMode,
+    }),
+    PrismSetting({
+        .key = "PrismShadowBrightness",
+        .binding = &prism_values.shadows,
+        .default_value = 1.f,
+        .label = "Shadow Brightness",
+        .section = "Color Grading",
+        .tooltip = "Brightens or darkens shadows, from one stop below the anchor. 1 = neutral.",
+        .max = 2.f,
     }),
     PrismSetting({
         .key = "PrismDeepShadow",
@@ -1056,15 +1066,6 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Color Grading",
         .tooltip = "Adds or removes color in highlights. 1 = neutral.",
         .max = 2.f,
-    }),
-    PrismSetting({
-        .key = "PrismBlowout",
-        .binding = &prism_values.blowout,
-        .default_value = 0.f,
-        .label = "Blowout",
-        .section = "Color Grading",
-        .tooltip = "Desaturates very bright highlights towards white, like overexposure.",
-        .max = 1.f,
     }),
     PrismSetting({
         .key = "PrismAnchorIn",
