@@ -137,6 +137,7 @@ Vanilla keeps its own Resolution and Sky Occlusion settings (strength, radius an
 | Thickness *(Advanced)* | 20 | GT-VBAO: assumed object thickness. Lower = more light behind thin objects. |
 | Backface Boost *(Advanced)* | 0 | CORTAO: enlarges occluders seen from behind (characters, under benches) for more contact shadow and less light leaking. Too high darkens stairs. |
 | Slope Compensation *(Advanced)* | 1.0 | CORTAO: enlarges surfaces seen at a steep angle. Higher is more view independent but makes foliage and walls below ledges much too dark. 1 = off. |
+| Multi-Bounce AO | 0 | Jimenez et al. (2016) multi-bounce diffuse AO in the background composite: uses each surface's color so bright and saturated corners stay lighter and richer instead of turning gray. World only (terrain, buildings, props; not characters). Works with every AO mode and costs almost nothing. |
 | Sky Occlusion | Off | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO, Vanilla Full or GT-VBAO Full) and sun shadows: no effect in caves and some areas without open sky. |
 | Sky Occlusion Strength | 30 | How much it darkens the ambient light. 100 is the full physical amount, too dark in many interiors (their ambient is already authored dark). |
 | Sky Occlusion Range *(Advanced)* | 256 m | How far around each pixel it looks for cover (8–1024 m). Limited by the game's shadow distance. |
@@ -154,6 +155,8 @@ pass) to change their diffuse shading and add contact shadows.
 | Diffuse BRDF | Hammon | *Lambert*: vanilla. *EON*: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024), flatter rough surfaces, more back scattering. *Proxima*: the diffuse model of The Callisto Protocol (Jimenez et al. 2023), softer light-shadow transition. *Hammon*: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering. |
 | Lights Off (Debug) *(Advanced)* | Off | Removes the diffuse sun and point lights, to check that the replaced light shaders run. |
 | Smooth Terminator *(Advanced)* | 100 | Proxima: softens the hard edge where light turns into self shadow. |
+| Point Light Specular | 100 | Specular highlight intensity of local point, spot and area lights (100 = vanilla, 0 = off). Lowers artificial glossy blobs on non-metallic world surfaces so real SSR reflections come through cleanly, while keeping diffuse lighting, shadows, sun specular, characters and metallic surfaces untouched. |
+| Point Light Specular Scope | Floors | Which non-metallic world surfaces Point Light Specular affects: *Floors* (upward-facing surfaces only), *Smooth World* (surfaces within SSR's Max Roughness, including wet surfaces), or *World (Non-Metallic)* (all non-metallic world surfaces). Characters and metals always keep full specular. |
 | Contact Shadows | On | Short screen space shadows of details the shadow maps miss (feet, furniture, stones, folds of clothing). |
 | Contact Shadow Length *(Advanced)* | 0.50 | Length in yalms. |
 | Contact Shadow Thickness *(Advanced)* | 0.20 | Assumed object thickness. Lower = thin objects (grass, fences) cast less false shadow. |
@@ -233,7 +236,7 @@ into a CSV file next to the add-on (also with the menu closed) and shows the ave
 ## Credits
 
 RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo, modernized by ELITExTB.
-Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Global illumination after Therrien et al. (visibility bitmask indirect lighting, 2023), own implementation.
+Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Multi-bounce AO after Jimenez et al. (2016). Global illumination after Therrien et al. (visibility bitmask indirect lighting, 2023), own implementation.
 Screen space reflections inspired by AMD FidelityFX SSSR, own implementation.
 CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr.
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows

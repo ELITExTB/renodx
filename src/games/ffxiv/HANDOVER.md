@@ -614,18 +614,23 @@ Open, not changed:
   `release_version.h` (`#define RENODX_FFXIV_VERSION "X.Y.Z"`, git-ignored) before the build;
   without it (local builds) the Info page shows "dev build <file version>" and never the green dot.
   To try the green dot locally, create that file with an older version and build.
-- **Bent normals + specular occlusion (one project, planned after the February 2027 expansion,
-  together with regenerating the light shaders)**: only do both together. No texture changes: the
-  bent normal comes from CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view
-  space), passed on in the spare channels of the AO result (r8g8b8a8, the game reads only .x). The
-  consumers are the material shaders: ambient is an L1 SH per object (`g_AmbientParam.param.sh`,
+- **Bent normals + specular occlusion + character Multi-Bounce AO + optional character SSR (one
+  project, planned after the February 2027 expansion, together with regenerating the light
+  shaders)**: bundle all ~999 material-shader features into one generator pass so the ~999 shaders
+  are only dumped, generated and validated once. No AO texture changes: the bent normal comes from
+  CORTAO's bitmask (`rayBits | skyBits` in `ao_cortao_main.hlsli`, view space), passed on in the
+  spare channels of the AO result (r8g8b8a8, the game reads only .x). The consumers are the
+  material shaders: ambient is an L1 SH per object (`g_AmbientParam.param.sh`,
   `saturate(dot(float4(normal, 1), sh.param[i]))`) plus cubemap reflections
   (`g_SamplerReflectionArray`, `envLocationIndex`); 999 pixel shaders read both `g_AmbientParam` and
   the AO (`g_SamplerOcclusion`, e.g. 0x00CC1862 in the Nov 2026 dump). Per object SH means no
   post-hoc correction in the AO pass: the shaders must be generated (like the light shaders,
   `asm_to_hlsl.py`): bent normal in the SH dot, specular occlusion from the bent normal and the
-  open cone (bit count) against the reflection vector. Cost: ~1000 more shaders in the addon,
-  regenerated after patches.
+  open cone (bit count) against the reflection vector, Jimenez et al. (2016) Multi-Bounce AO Stage
+  B on skin/hair/cloth/armor (Stage A is already in `Composite_0x3ED01E99` for the world), and
+  optionally sampling `ssr_result` (`ssr.hpp` already traces smooth character pixels in the
+  G-buffer; temporal history would need object velocity damping/reprojection for moving characters).
+  Cost: ~1000 more shaders in the addon, regenerated after patches.
 - **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth

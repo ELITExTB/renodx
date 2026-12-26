@@ -4,9 +4,11 @@
 // reflections (g_SamplerReflectionArray), written as sqrt(color) * m_Misc2.x.
 // Translated from the Dec 2026 dump's disassembly with scripts/asm_to_hlsl.py (3Dmigoto breaks its
 // dynamically indexed cbuffer loop); the probe selection and the material index rewritten by hand
-// with int variables (see there); the only change to the game's result: screen space reflections
-// replace the cubemap reflection where their rays hit (ssr_sample.hlsli, ssr.hpp). Replaced while
-// SSR or the A/B setting "Replace Composite (Debug)" is on (addon.cpp); SSR off, it looks vanilla.
+// with int variables (see there). Changes to the game's result: screen space reflections replace
+// the cubemap reflection where their rays hit (ssr_sample.hlsli, ssr.hpp), and multi-bounce AO
+// (Jimenez et al. 2016) colors and lifts the diffuse SH ambient occlusion from the surface albedo.
+// Replaced while SSR, Multi-Bounce AO or the A/B setting "Replace Composite (Debug)" is on
+// (addon.cpp); with SSR and Multi-Bounce AO off, it looks vanilla.
 
 #include "./ssr_sample.hlsli"
 
@@ -469,7 +471,21 @@ void main(
   const float4 ssr = SsrSample(int2(v0.xy));
   const float ssr_occlusion = lerp(1.0, r2.w, surface_roughness);
   r0.xyz = lerp(r0.xyz * r2.www, fresnel * ssr.rgb * ssr_occlusion, ssr.a * CUSTOM_SSR_STRENGTH);
-  r1.xyz = r10.xyz * r2.www + r9.yzw;
+  // Multi-bounce ambient occlusion (Jimenez et al. 2016, Practical Realtime Strategies for
+  // Accurate Indirect Occlusion): colored diffuse occlusion from the surface albedo (r8).
+  // Specular IBL occlusion above keeps scalar r2.w; max(ao, ...) avoids the cubic fit's slight
+  // dip below single-bounce AO on very dark surfaces and keeps ao = 1 exact.
+  float3 diffuse_ao = r2.www;
+  [branch] if (CUSTOM_AO_MULTI_BOUNCE > 0.f) {
+    const float ao = saturate(r2.w);
+    const float3 albedo = saturate(r8.xyz);
+    const float3 a = 2.0404f * albedo - 0.3324f;
+    const float3 b = -4.7951f * albedo + 0.6417f;
+    const float3 c = 2.7552f * albedo + 0.6903f;
+    const float3 multi_bounce = saturate(max(ao, ao * (c + ao * (b + ao * a))));
+    diffuse_ao = lerp(diffuse_ao, multi_bounce, CUSTOM_AO_MULTI_BOUNCE);
+  }
+  r1.xyz = r10.xyz * diffuse_ao + r9.yzw;
   r0.xyz = r0.xyz + r11.xyz;
   r0.xyz = r4.xzw * r0.xyz;
   r1.xyz = r8.xyz * r1.xyz + r0.xyz;

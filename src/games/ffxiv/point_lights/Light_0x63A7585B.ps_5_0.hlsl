@@ -288,10 +288,12 @@ void main(
   // Unlit pixels (outside the light volume / shadowed) need neither BRDF nor contact shadows.
   [branch]
   if (all(o0.xyz <= 0.f) && all(o1.xyz <= 0.f)) return;
-  // Replaced only to read the AO without sky occlusion (Lambert, no point light contact shadows):
-  // nothing else to do.
-  if (CUSTOM_BRDF_DIFFUSE == 0.f && (CUSTOM_SSS == 0.f || CUSTOM_SSS_POINT_LIGHTS == 0.f || CUSTOM_SSS_STRENGTH <= 0.f)) return;
   float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
+  float4 gbuffer0 = g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, uv, 0);
+  if (any(o1.xyz > 0.f)) o1 *= PointLightSpecularScale(gbuffer0, uv);
+  // Replaced only to read the AO without sky occlusion or scale specular (Lambert, no point light
+  // contact shadows): nothing else to do.
+  if (CUSTOM_BRDF_DIFFUSE == 0.f && (CUSTOM_SSS == 0.f || CUSTOM_SSS_POINT_LIGHTS == 0.f || CUSTOM_SSS_STRENGTH <= 0.f)) return;
   float depth = g_SamplerDepth_T.SampleLevel(g_SamplerDepth_S_s, uv, 0).x;
   float4 clip_pos = float4(v0.xy * g_CommonParameter.m_Viewport.xy + g_CommonParameter.m_Viewport.zw, max(9.99999997e-007, depth), 1);
   float4 view_pos = float4(dot(g_CameraParameter.m_InverseProjectionMatrix._m00_m01_m02_m03, clip_pos),
@@ -299,7 +301,7 @@ void main(
                            dot(g_CameraParameter.m_InverseProjectionMatrix._m20_m21_m22_m23, clip_pos),
                            dot(g_CameraParameter.m_InverseProjectionMatrix._m30_m31_m32_m33, clip_pos));
   float3 pos = view_pos.xyz / view_pos.w;
-  float3 n = g_SamplerGBuffer_T.SampleLevel(g_SamplerGBuffer_S_s, uv, 0).xyz - 0.5;
+  float3 n = gbuffer0.xyz - 0.5;
   n = normalize(float3(dot(g_CameraParameter.m_ViewMatrix._m00_m01_m02, n),
                        dot(g_CameraParameter.m_ViewMatrix._m10_m11_m12, n),
                        dot(g_CameraParameter.m_ViewMatrix._m20_m21_m22, n)));

@@ -41,13 +41,14 @@ bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
 // Also replaced while the sky occlusion is on: the generated lights read the AO without it (.y).
 inline bool OnPointLightReplace(reshade::api::command_list*) {
   return injection->custom_brdf_diffuse != 0.f
+         || injection->custom_point_light_specular != 1.f
          || (injection->custom_sss != 0.f && injection->custom_sss_point_lights != 0.f
              && injection->custom_sss_strength > 0.f)
          || sky_occlusion::Enabled();
 }
 
 inline bool OnPointLightDraw(reshade::api::command_list* cmd_list) {
-  if (injection->custom_brdf_diffuse == 0.f) return true;
+  if (injection->custom_brdf_diffuse == 0.f && injection->custom_point_light_specular >= 1.f) return true;
   // Always bind both slots: without captured G-buffers they are cleared (the shader then stays
   // vanilla), otherwise the bloom pyramid or the motion blur inputs could still be bound there.
   const bool ready = gbuffers.gbuffer1.handle != 0u && gbuffers.gbuffer2.handle != 0u;

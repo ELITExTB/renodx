@@ -32,4 +32,41 @@ float3 PointLightBrdfScale(float3 n, float3 pos, float3 l, float2 uv) {
   return DiffuseBrdfScale(n, pos, l, g_ModGBuffer1T.Load(int3(p, 0)).y, albedo * albedo);
 }
 
+// Specular intensity scale for local point, spot and area lights (o1): always keeps characters
+// and monsters (material category 1) and metallic surfaces (G-buffer 1 .z) at full vanilla
+// specular; on non-metallic world surfaces applies CUSTOM_POINT_LIGHT_SPECULAR by scope:
+//   0 = Floors (upward-facing world surfaces, world normal .y)
+//   1 = Smooth World (surfaces within SSR's roughness range, including wetness)
+//   2 = World (Non-Metallic) (all non-metallic world surfaces)
+float PointLightSpecularScale(float4 gbuffer0, float2 uv) {
+  if (CUSTOM_POINT_LIGHT_SPECULAR >= 1.f) return 1.f;
+  const uint category = ((uint)(gbuffer0.w * 255.f + 0.5f)) >> 5;
+  if (category == 1u) return 1.f;
+
+  float metallic = 0.f;
+  float roughness = 0.f;
+  uint2 size;
+  g_ModGBuffer1T.GetDimensions(size.x, size.y);
+  if (size.x != 0u) {
+    const int2 p = min(int2(saturate(uv) * float2(size)), int2(size) - 1);
+    const float4 material = g_ModGBuffer1T.Load(int3(p, 0));
+    metallic = saturate(material.z);
+    roughness = lerp(material.y, 0.2f, saturate((material.w - 0.2f) * 1.25f));
+  } else if (CUSTOM_POINT_LIGHT_SPECULAR_SCOPE >= 0.5f && CUSTOM_POINT_LIGHT_SPECULAR_SCOPE < 1.5f) {
+    return 1.f;  // Smooth World without captured G-buffer 1: keep vanilla
+  }
+
+  float mask = 1.f - metallic;
+  if (CUSTOM_POINT_LIGHT_SPECULAR_SCOPE < 0.5f) {
+    const float3 world_normal = gbuffer0.xyz - 0.5f;
+    const float len_sq = dot(world_normal, world_normal);
+    const float up = len_sq > 1e-6f ? world_normal.y * rsqrt(len_sq) : 0.f;
+    mask *= smoothstep(0.55f, 0.85f, up);
+  } else if (CUSTOM_POINT_LIGHT_SPECULAR_SCOPE < 1.5f) {
+    const float cutoff = max(CUSTOM_SSR_MAX_ROUGHNESS, 0.05f);
+    mask *= 1.f - smoothstep(cutoff * 0.75f, cutoff, roughness);
+  }
+  return lerp(1.f, CUSTOM_POINT_LIGHT_SPECULAR, saturate(mask));
+}
+
 #endif  // SRC_GAMES_FFXIV_POINT_LIGHT_COMMON_HLSLI_

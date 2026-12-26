@@ -40,6 +40,15 @@ Before a release, `## Unreleased` is renamed to the version.
   shaded pillars).
 - **Fast Rough Rays** (Screen Space Reflections, off by default): faster reflections on rough
   surfaces through a shorter search; distant reflections on rough floors fade out earlier.
+- **Multi-Bounce AO** (Ambient Occlusion, 0–100%, off by default): Jimenez et al. (2016)
+  multi-bounce diffuse AO in the background composite, so bright and colored corners on terrain,
+  buildings and props stay lighter and richer instead of turning gray. Specular occlusion stays
+  scalar; characters are not affected.
+- **Point Light Specular** (Lighting, 0–100%, 100 = vanilla; Scope: *Floors* / *Smooth World* /
+  *World (Non-Metallic)*): scales only the specular highlight of local point, spot and area lights
+  (`o1`) on non-metallic world surfaces, so artificial glossy blobs on floors can be toned down or
+  removed in favor of real SSR reflections while keeping diffuse light, shadows, sun specular,
+  characters and metallic surfaces untouched.
 
 ### Fixed
 - Sky Occlusion works again with BetterShadows' higher shadow map resolutions (its cascade atlas

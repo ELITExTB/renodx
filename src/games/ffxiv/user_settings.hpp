@@ -1379,6 +1379,19 @@ inline renodx::utils::settings::Settings settings = {
         .format = "%.1f",
         .is_visible = []() { return IsAoModeAdvanced(ao_full::kModeCortao); },
     },
+    new renodx::utils::settings::Setting{
+        .key = "AOMultiBounce",
+        .binding = &shader_injection.custom_ao_multi_bounce,
+        .default_value = 0.f,
+        .label = "Multi-Bounce AO",
+        .section = "Ambient Occlusion",
+        .tooltip = "Jimenez et al. (2016) multi-bounce diffuse AO in the background composite: uses each\n"
+                   "surface's color so bright and saturated corners stay lighter and richer instead of\n"
+                   "turning muddy gray. Specular occlusion stays scalar. World only (terrain, buildings,\n"
+                   "props; not characters). Almost free (~0 ms). 0 = off (vanilla), 100 = full.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
     SkyOcclusionToggleSetting(ao_full::kModeVanilla),
     SkyOcclusionToggleSetting(ao_full::kModeGtvbao),
     SkyOcclusionToggleSetting(ao_full::kModeCortao),
@@ -1454,6 +1467,34 @@ inline renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
         .is_visible = []() { return brdf_diffuse == 2.f && IsAdvancedMode(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "PointLightSpecular",
+        .binding = &shader_injection.custom_point_light_specular,
+        .default_value = 100.f,
+        .label = "Point Light Specular",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Specular highlight intensity of local point, spot and area lights (100 = vanilla, 0 = off).\n"
+                   "Reduces artificial glossy blobs on floors and walls from room/fireplace lights so real\n"
+                   "SSR reflections show through cleanly, while keeping diffuse lighting, shadows, sun\n"
+                   "specular, characters and metallic surfaces untouched.",
+        .max = 100.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "PointLightSpecularScope",
+        .binding = &shader_injection.custom_point_light_specular_scope,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Point Light Specular Scope",
+        .section = "Lighting (Experimental)",
+        .tooltip = "Which non-metallic world surfaces Point Light Specular affects (characters and metals\n"
+                   "always keep full specular):\n"
+                   "Floors: upward-facing world surfaces only (walls, pillars and furniture keep their shine).\n"
+                   "Smooth World: world surfaces within SSR's Max Roughness range (including wet surfaces).\n"
+                   "World (Non-Metallic): all non-metallic world surfaces.",
+        .labels = {"Floors", "Smooth World", "World (Non-Metallic)"},
+        .is_enabled = []() { return shader_injection.custom_point_light_specular < 1.f; },
     },
     new renodx::utils::settings::Setting{
         .key = "SSSEnable",
@@ -1834,7 +1875,7 @@ inline renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Global illumination after Therrien et al. (visibility bitmask), own implementation. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon (MIT). Menu layout after Rat's Endfield mod (MIT).",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Multi-bounce AO after Jimenez et al. (2016). Global illumination after Therrien et al. (visibility bitmask), own implementation. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon (MIT). Menu layout after Rat's Endfield mod (MIT).",
         .section = "About",
     },
 };
@@ -1874,6 +1915,7 @@ inline void OnPresetOff() {
       {"AOMode", 0.f},
       {"BRDFDiffuse", 0.f},
       {"BRDFLightsOff", 0.f},
+      {"PointLightSpecular", 100.f},
       {"SSSEnable", 0.f},
       {"SSSPointLightsMask", 0.f},
       {"GIEnable", 0.f},
@@ -1882,6 +1924,7 @@ inline void OnPresetOff() {
       {"SSRDebug", 0.f},
       {"AOResolution", 0.f},
       {"AOResolutionVanilla", 0.f},
+      {"AOMultiBounce", 0.f},
       {"AODebug", 0.f},
       {"AOSkyOcclusionOn", 0.f},
       {"AOSkyOcclusionOnGTVBAO", 0.f},

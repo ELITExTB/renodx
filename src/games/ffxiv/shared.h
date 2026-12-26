@@ -143,6 +143,10 @@ struct ShaderInjectData {
   float custom_prism_gamut_guard;           // 1 = gamut expansion guard on
   float custom_prism_anchor_in;             // 0.18 = neutral
   float custom_prism_anchor_out;
+  float custom_ao_multi_bounce;  // 0..1, Jimenez et al. 2016 multi-bounce diffuse AO in the background composite
+  float custom_point_light_specular;  // 0..1, specular intensity of deferred point/spot/area lights (1 = vanilla)
+  float custom_point_light_specular_scope;  // 0 = floors, 1 = smooth world (SSR roughness), 2 = world (non-metallic)
+  float custom_pad_2;
 };
 
 #ifdef __cplusplus
@@ -209,8 +213,11 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_AO_BACKFACE_BOOST   shader_injection.custom_ao_backface_boost
 #define CUSTOM_AO_SLOPE_COMP       shader_injection.custom_ao_slope_compensation
 #define CUSTOM_AO_THICKNESS_MODE   shader_injection.custom_ao_thickness_mode
+#define CUSTOM_AO_MULTI_BOUNCE     shader_injection.custom_ao_multi_bounce
 #define CUSTOM_BRDF_DIFFUSE        shader_injection.custom_brdf_diffuse
 #define CUSTOM_BRDF_TERMINATOR     shader_injection.custom_brdf_smooth_terminator
+#define CUSTOM_POINT_LIGHT_SPECULAR       shader_injection.custom_point_light_specular
+#define CUSTOM_POINT_LIGHT_SPECULAR_SCOPE shader_injection.custom_point_light_specular_scope
 #define CUSTOM_SSS                 shader_injection.custom_sss
 #define CUSTOM_SSS_LENGTH          shader_injection.custom_sss_length
 #define CUSTOM_SSS_THICKNESS       shader_injection.custom_sss_thickness

@@ -104,9 +104,10 @@ bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index
 // Bounce light into the game's light buffer before the background composite (gi.hpp); the
 // composite's pipeline state is restored before its own draw.
 // A/B test of the mod's copy of the background composite (Composite_0x3ED01E99; composite.hpp binds
-// its ambient probes and the screen space reflections). SSR needs the copy too.
+// its ambient probes and the screen space reflections). SSR and Multi-Bounce AO need the copy too.
 bool ReplaceComposite(reshade::api::command_list*) {
-  return user_settings::replace_composite != 0.f || ssr::Enabled();
+  return user_settings::replace_composite != 0.f || ssr::Enabled()
+         || shader_injection.custom_ao_multi_bounce > 0.f;
 }
 
 // The copy only replaces the draw when its probes (and the SSR views) are bound: else the game's own
@@ -298,7 +299,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .on_replace = &CompositeReady,
          .on_draw = &OnBackgroundCompositeDraw,
          .on_drawn = &composite::OnDrawn,
-     }},  // Background composite: GI and SSR passes before it; the mod's copy with SSR (or the A/B test)
+     }},  // Background composite: GI and SSR passes before it; the mod's copy with SSR, Multi-Bounce AO or the A/B test
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
