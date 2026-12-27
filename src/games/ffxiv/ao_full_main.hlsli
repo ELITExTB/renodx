@@ -290,9 +290,12 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     return;
   }
 
-  uint2 bent_size;
-  u_bent.GetDimensions(bent_size.x, bent_size.y);
-  const bool write_bent = bent_size.x != 0u;
+  bool write_bent = false;
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG >= 5.5f) {
+    uint2 bent_size;
+    u_bent.GetDimensions(bent_size.x, bent_size.y);
+    write_bent = bent_size.x != 0u;
+  }
 
   // Depth edges (XeGTAO) for the spatial denoiser.
   float center_z = LinearDepth(pixel);
@@ -358,6 +361,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 #endif
 
   float3 bent_sum = 0.f.xxx;
+  float3 full_bent_sum = 0.f.xxx;
+  bool any_occluded = false;
 
   [loop]
   for (uint slice = 0u; slice < slice_count; ++slice) {
@@ -488,9 +493,15 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     const float slice_weight = lerp(projected_length, 1.f, 0.05f);
     visibility += slice_weight * open_vb.x;
     if (write_bent) {
-      // Factor 2 on ortho_dir compensates the 1/2 azimuthal average of (v_perp . e_phi) e_phi so an
-      // unoccluded surface recovers the exact geometric normal at every viewing angle.
+      // Factor 2 on ortho_dir approximates the azimuthal average; also accumulate the unoccluded
+      // slice sum so screen-edge perspective distortion and FastACos bias cancel out cleanly.
       bent_sum += projected_length * (2.f * open_vb.y * ortho_dir + open_vb.z * view_vec);
+      full_bent_sum += projected_length * (AO_PI * sin_n_s * ortho_dir + AO_PI_HALF * cos_n_s * view_vec);
+#if AO_AUTO_THICKNESS
+      if (occluded != 0u || (foliage_enabled && leaf_once != 0u)) any_occluded = true;
+#else
+      if (occluded != 0u) any_occluded = true;
+#endif
     }
   }
 
@@ -508,8 +519,15 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 #endif
   u_ao[pixel] = saturate(max(0.03f, visibility)).xx;
   if (write_bent) {
-    const float bent_len_sq = dot(bent_sum, bent_sum);
-    float3 bent_dir = (bent_len_sq > 1e-6f ? bent_sum * rsqrt(bent_len_sq) : normal);
+    float3 bent_dir = normal;
+    if (any_occluded) {
+      // Cancel screen-edge azimuthal projection skew proportionally to openness so fully open
+      // surfaces recover exact normal at every FOV while smoothly transitioning into occluded corners.
+      const float3 expected_full = normal * (float(slice_count) * AO_PI_HALF);
+      const float3 corrected = bent_sum - (full_bent_sum - expected_full) * linear_visibility;
+      const float bent_len_sq = dot(corrected, corrected);
+      if (bent_len_sq > 1e-6f) bent_dir = corrected * rsqrt(bent_len_sq);
+    }
     // Convert from GT-VBAO view space (+z forward) to Composite/CORTAO view space (-z forward).
     bent_dir.z = -bent_dir.z;
     u_bent[pixel] = float4(bent_dir * 0.5f + 0.5f, linear_visibility);

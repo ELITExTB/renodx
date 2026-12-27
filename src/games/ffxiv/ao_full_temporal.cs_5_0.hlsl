@@ -28,6 +28,7 @@ Texture2D<float> g_SkyOcclusionT : register(t23);    // mod: half res sky occlus
 Texture2D<float4> g_HistoryT : register(t24);        // mod: previous full res result (unbound: none)
 Texture2D<float4> g_CurrentBentT : register(t25);    // mod: full res denoised bent normal (unbound: off)
 Texture2D<float4> g_HistoryBentT : register(t26);    // mod: previous full res bent normal (unbound: none)
+StructuredBuffer<float4> g_BentViewToPrev : register(t27);  // mod: 3 rows of m_ViewToViewPrevMatrix (current -> prev view)
 RWTexture2D<float4> u_result : register(u0);         // mod: full res result, see above
 RWTexture2D<float4> u_bent_result : register(u1);    // mod: full res bent normal result (optional)
 
@@ -109,34 +110,48 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   u_result[p] = float4(result, history_weight, 0.f);
 
-  uint2 bent_size;
-  g_CurrentBentT.GetDimensions(bent_size.x, bent_size.y);
-  if (bent_size.x != 0u) {
-    const float4 cur = g_CurrentBentT.Load(int3(p, 0));
-    uint2 bent_history_size;
-    g_HistoryBentT.GetDimensions(bent_history_size.x, bent_history_size.y);
-    float4 bent_out;
-    if (use_history && bent_history_size.x != 0u) {
-      const float4 hist = g_HistoryBentT.SampleLevel(g_HistoryS_s, prev_uv, 0);
-      float4 bsum = 0.f.xxxx, bsum_sq = 0.f.xxxx;
-      [unroll] for (int y = -1; y <= 1; ++y) {
-        [unroll] for (int x = -1; x <= 1; ++x) {
-          const float4 v = LoadBent(p + int2(x, y));
-          bsum += v;
-          bsum_sq += v * v;
+  [branch]
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG >= 5.5f) {
+    uint2 bent_size;
+    g_CurrentBentT.GetDimensions(bent_size.x, bent_size.y);
+    if (bent_size.x != 0u) {
+      const float4 cur = g_CurrentBentT.Load(int3(p, 0));
+      uint2 bent_history_size;
+      g_HistoryBentT.GetDimensions(bent_history_size.x, bent_history_size.y);
+      uint cam_rows, cam_stride;
+      g_BentViewToPrev.GetDimensions(cam_rows, cam_stride);
+      float4 bent_out;
+      if (use_history && bent_history_size.x != 0u && cam_rows >= 3u) {
+        const float4 hist = g_HistoryBentT.SampleLevel(g_HistoryS_s, prev_uv, 0);
+        // Rotate previous-frame bent normal from previous view space into current view space via
+        // transpose(m_ViewToViewPrevMatrix's 3x3 rotation) before variance clamping.
+        float3 hist_dir = hist.xyz * 2.f - 1.f;
+        hist_dir = hist_dir.x * g_BentViewToPrev[0].xyz
+                   + hist_dir.y * g_BentViewToPrev[1].xyz
+                   + hist_dir.z * g_BentViewToPrev[2].xyz;
+        const float hist_len_sq = dot(hist_dir, hist_dir);
+        hist_dir = (hist_len_sq > 1e-6f ? hist_dir * rsqrt(hist_len_sq) : (cur.xyz * 2.f - 1.f));
+        const float4 hist_reprojected = float4(hist_dir * 0.5f + 0.5f, hist.w);
+        float4 bsum = 0.f.xxxx, bsum_sq = 0.f.xxxx;
+        [unroll] for (int y = -1; y <= 1; ++y) {
+          [unroll] for (int x = -1; x <= 1; ++x) {
+            const float4 v = LoadBent(p + int2(x, y));
+            bsum += v;
+            bsum_sq += v * v;
+          }
         }
+        const float4 bmean = bsum / 9.f;
+        const float4 bsigma = sqrt(max(bsum_sq / 9.f - bmean * bmean, 3e-7f));
+        const float4 bclamped = clamp(hist_reprojected, bmean - bsigma * temporal_gamma, bmean + bsigma * temporal_gamma);
+        bent_out = lerp(cur, bclamped, temporal_blend);
+      } else {
+        bent_out = (4.f * cur + LoadBent(p + int2(-1, -1)) + LoadBent(p + int2(-1, 1))
+                    + LoadBent(p + int2(1, 1)) + LoadBent(p + int2(1, -1))) * 0.125f;
       }
-      const float4 bmean = bsum / 9.f;
-      const float4 bsigma = sqrt(max(bsum_sq / 9.f - bmean * bmean, 3e-7f));
-      const float4 bclamped = clamp(hist, bmean - bsigma * temporal_gamma, bmean + bsigma * temporal_gamma);
-      bent_out = lerp(cur, bclamped, temporal_blend);
-    } else {
-      bent_out = (4.f * cur + LoadBent(p + int2(-1, -1)) + LoadBent(p + int2(-1, 1))
-                  + LoadBent(p + int2(1, 1)) + LoadBent(p + int2(1, -1))) * 0.125f;
+      const float3 out_raw = bent_out.xyz * 2.f - 1.f;
+      const float out_len_sq = dot(out_raw, out_raw);
+      const float3 out_dir = (out_len_sq > 1e-6f ? out_raw * rsqrt(out_len_sq) : (cur.xyz * 2.f - 1.f));
+      u_bent_result[p] = float4(out_dir * 0.5f + 0.5f, saturate(bent_out.w));
     }
-    const float3 out_raw = bent_out.xyz * 2.f - 1.f;
-    const float out_len_sq = dot(out_raw, out_raw);
-    const float3 out_dir = (out_len_sq > 1e-6f ? out_raw * rsqrt(out_len_sq) : (cur.xyz * 2.f - 1.f));
-    u_bent_result[p] = float4(out_dir * 0.5f + 0.5f, saturate(bent_out.w));
   }
 }

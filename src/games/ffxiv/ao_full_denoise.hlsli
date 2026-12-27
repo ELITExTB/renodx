@@ -66,21 +66,24 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   u_ao[p] = sum / max(weight, 1e-4f);
 
-  uint2 bent_size;
-  g_SourceBentT.GetDimensions(bent_size.x, bent_size.y);
-  if (bent_size.x != 0u) {
-    // Filter direction unweighted by openness (.w) so open neighbors do not overpower and flatten
-    // strongly bent normals inside occluded corners; filter openness (.w) with the same weights.
-    const float4 center = g_SourceBentT.Load(int3(p, 0));
-    const float4 bent_sum = blur_beta * center
-                            + edges_c.x * LoadBent(p + int2(-1, 0)) + edges_c.y * LoadBent(p + int2(1, 0))
-                            + edges_c.z * LoadBent(p + int2(0, -1)) + edges_c.w * LoadBent(p + int2(0, 1))
-                            + weight_tl * LoadBent(p + int2(-1, -1)) + weight_tr * LoadBent(p + int2(1, -1))
-                            + weight_bl * LoadBent(p + int2(-1, 1)) + weight_br * LoadBent(p + int2(1, 1));
-    const float4 bent_avg = bent_sum / max(weight, 1e-4f);
-    const float3 dir_raw = bent_avg.xyz * 2.f - 1.f;
-    const float dir_len_sq = dot(dir_raw, dir_raw);
-    const float3 bent_dir = (dir_len_sq > 1e-6f ? dir_raw * rsqrt(dir_len_sq) : (center.xyz * 2.f - 1.f));
-    u_bent[p] = float4(bent_dir * 0.5f + 0.5f, saturate(bent_avg.w));
+  [branch]
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG >= 5.5f) {
+    uint2 bent_size;
+    g_SourceBentT.GetDimensions(bent_size.x, bent_size.y);
+    if (bent_size.x != 0u) {
+      // Filter direction unweighted by openness (.w) so open neighbors do not overpower and flatten
+      // strongly bent normals inside occluded corners; filter openness (.w) with the same weights.
+      const float4 center = g_SourceBentT.Load(int3(p, 0));
+      const float4 bent_sum = blur_beta * center
+                              + edges_c.x * LoadBent(p + int2(-1, 0)) + edges_c.y * LoadBent(p + int2(1, 0))
+                              + edges_c.z * LoadBent(p + int2(0, -1)) + edges_c.w * LoadBent(p + int2(0, 1))
+                              + weight_tl * LoadBent(p + int2(-1, -1)) + weight_tr * LoadBent(p + int2(1, -1))
+                              + weight_bl * LoadBent(p + int2(-1, 1)) + weight_br * LoadBent(p + int2(1, 1));
+      const float4 bent_avg = bent_sum / max(weight, 1e-4f);
+      const float3 dir_raw = bent_avg.xyz * 2.f - 1.f;
+      const float dir_len_sq = dot(dir_raw, dir_raw);
+      const float3 bent_dir = (dir_len_sq > 1e-6f ? dir_raw * rsqrt(dir_len_sq) : (center.xyz * 2.f - 1.f));
+      u_bent[p] = float4(bent_dir * 0.5f + 0.5f, saturate(bent_avg.w));
+    }
   }
 }

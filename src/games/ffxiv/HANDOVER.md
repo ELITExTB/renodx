@@ -342,7 +342,9 @@ Design reviewed by Gemini (one round), all points checked against the code befor
 - Half res texel: of the two texels per axis towards the pixel the one with the closest linear
   depth (packed mip 0), no halos at silhouettes. Strength and the far map edge fade blend the
   scalar result (`lerp(occlusion, combined, strength * fade)`), the bits stay binary.
-- Bent normal: not output by the mod; if ever needed, resolve it from `rayBits | skyBits`.
+- Bent normal (originally omitted): now resolved from `rayBits | sky_hit_bits` into dedicated
+  full-res targets when Bent Normals or Specular Occlusion are enabled (see Bent normals Stage 1
+  below).
 - Verified in game (Dec 2026, 7900 XTX, 3440x1440, range 1024 m): builds with fxc, looks right
   (gullies and the mountain flanks get the sky occlusion, flat sand stays open, no halos at the
   characters), clean log. Cost about the same as the multiplied version, maybe 2-5 fps less.

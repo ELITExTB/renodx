@@ -72,8 +72,9 @@ inline reshade::api::resource_view AoView() {
 
 inline bool OnDraw(reshade::api::command_list* cmd_list) {
   if (injection->custom_ao_debug != 0.f) {
-    auto view = AoView();
-    if (view.handle != 0u) PushView(cmd_list, 10u, view);
+    // Always bind t10 (including null when unavailable, e.g. Debug View 6 on Vanilla/Half AO) so
+    // an unrelated SRV left on t10 can never leak into the debug display.
+    PushView(cmd_list, 10u, AoView());
   }
   if (injection->custom_gi_debug != 0.f) {
     PushView(cmd_list, 11u, gi::DebugView());
@@ -82,7 +83,7 @@ inline bool OnDraw(reshade::api::command_list* cmd_list) {
 }
 
 inline void OnDrawn(reshade::api::command_list* cmd_list) {
-  if (injection->custom_ao_debug != 0.f && AoView().handle != 0u) {
+  if (injection->custom_ao_debug != 0.f) {
     PushView(cmd_list, 10u, {0u});
   }
   if (injection->custom_gi_debug != 0.f) {

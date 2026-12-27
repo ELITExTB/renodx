@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -98,7 +98,12 @@ struct State {
   Texture bent_a;
   Texture bent_b;
   std::array<Texture, 2> bent_result;
+  // Copy of g_CameraParameter.m_ViewToViewPrevMatrix (3 float4 rows from CS b0 byte 832) for
+  // rotating bent-normal history directions from previous view space into current view space.
+  Microsoft::WRL::ComPtr<ID3D11Buffer> bent_view_to_prev;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> bent_view_to_prev_srv;
   uint32_t current = 0u;
+  uint32_t last_mode = 0xFFFFFFFFu;  // tracks AO generator switches to invalidate temporal history
 
   // CORTAO occluder lookup table (device lifetime).
   reshade::api::resource cortao_lut = {0u};
@@ -118,6 +123,7 @@ struct State {
   bool bent_spatial_ready = false;
   bool bent_result_ready = false;
   bool bent_history_valid = false;
+  bool bent_camera_ready = false;
   // The game's AO temporal pass ran: the next 0x18A005E9 belongs to the scene with the AO. The
   // character preview (character window) draws 0x18A005E9 too, without the AO chain and earlier
   // in the frame: capturing that one put the preview's depth under the world's AO.
@@ -289,9 +295,12 @@ inline void DestroyBentTextures(reshade::api::device* device) {
   for (auto& result : state.bent_result) {
     DestroyTexture(device, result);
   }
+  state.bent_view_to_prev_srv.Reset();
+  state.bent_view_to_prev.Reset();
   state.bent_spatial_ready = false;
   state.bent_result_ready = false;
   state.bent_history_valid = false;
+  state.bent_camera_ready = false;
 }
 
 inline void DestroyTextures(reshade::api::device* device) {
@@ -304,6 +313,7 @@ inline void DestroyTextures(reshade::api::device* device) {
   DestroyBentTextures(device);
   state.width = 0u;
   state.height = 0u;
+  state.last_mode = 0xFFFFFFFFu;
   state.spatial_ready = false;
   state.result_ready = false;
   state.history_valid = false;
@@ -494,6 +504,7 @@ inline void Dispatch(reshade::api::command_list* cmd_list, reshade::api::pipelin
 inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   state.spatial_ready = false;
   state.bent_spatial_ready = false;
+  state.bent_camera_ready = false;
   if (!Enabled() || !PipelinesReady()) return;
   if (state.depth_srv.handle == 0u || state.normal_srv.handle == 0u) return;
 
@@ -501,7 +512,67 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   if (state.normal_resource.handle == 0u) return;
   auto normal_desc = device->get_resource_desc(state.normal_resource);
   if (!EnsureTextures(device, normal_desc.texture.width, normal_desc.texture.height)) return;
+  const uint32_t current_mode = (UseCortao() ? 2u : (UseXegtao() ? 0u : 1u));
+  if (state.last_mode != current_mode) {
+    state.history_valid = false;
+    state.bent_history_valid = false;
+    state.last_mode = current_mode;
+  }
   const bool run_bent = BentNormalsEnabled() && state.bent_a.uav.handle != 0u && !RawDebug();
+  if (run_bent) {
+    // Copy m_ViewToViewPrevMatrix (3 float4 rows at byte 832 of g_CameraParameter, bound at CS b0)
+    // so the temporal pass can rotate previous-frame bent normals into current view space.
+    auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+    Microsoft::WRL::ComPtr<ID3D11Buffer> camera;
+    UINT first_constant = 0u;
+    UINT num_constants = 0u;
+    if (Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1; SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(&context1)))) {
+      context1->CSGetConstantBuffers1(0u, 1u, &camera, &first_constant, &num_constants);
+    } else {
+      context->CSGetConstantBuffers(0u, 1u, &camera);
+    }
+    if (camera != nullptr) {
+      D3D11_BUFFER_DESC camera_desc = {};
+      camera->GetDesc(&camera_desc);
+      const UINT bound_end = (num_constants != 0u ? std::min((first_constant + num_constants) * 16u, camera_desc.ByteWidth)
+                                                  : camera_desc.ByteWidth);
+      constexpr UINT kViewToViewPrevOffset = 52u * 16u;
+      constexpr UINT kViewToViewPrevBytes = 3u * 16u;
+      const UINT src_begin = first_constant * 16u + kViewToViewPrevOffset;
+      const UINT src_end = src_begin + kViewToViewPrevBytes;
+      if (src_end <= bound_end) {
+        if (state.bent_view_to_prev_srv == nullptr) {
+          Microsoft::WRL::ComPtr<ID3D11Device> d3d_device;
+          context->GetDevice(&d3d_device);
+          const D3D11_BUFFER_DESC desc = {
+              .ByteWidth = kViewToViewPrevBytes,
+              .Usage = D3D11_USAGE_DEFAULT,
+              .BindFlags = D3D11_BIND_SHADER_RESOURCE,
+              .CPUAccessFlags = 0u,
+              .MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
+              .StructureByteStride = 16u,
+          };
+          D3D11_SHADER_RESOURCE_VIEW_DESC srv_desc = {
+              .Format = DXGI_FORMAT_UNKNOWN,
+              .ViewDimension = D3D11_SRV_DIMENSION_BUFFER,
+          };
+          srv_desc.Buffer.FirstElement = 0u;
+          srv_desc.Buffer.NumElements = 3u;
+          if (FAILED(d3d_device->CreateBuffer(&desc, nullptr, &state.bent_view_to_prev))
+              || FAILED(d3d_device->CreateShaderResourceView(state.bent_view_to_prev.Get(), &srv_desc,
+                                                             &state.bent_view_to_prev_srv))) {
+            state.bent_view_to_prev_srv.Reset();
+            state.bent_view_to_prev.Reset();
+          }
+        }
+        if (state.bent_view_to_prev_srv != nullptr) {
+          const D3D11_BOX box = {.left = src_begin, .top = 0u, .front = 0u, .right = src_end, .bottom = 1u, .back = 1u};
+          context->CopySubresourceRegion(state.bent_view_to_prev.Get(), 0u, 0u, 0u, 0u, camera.Get(), 0u, &box);
+          state.bent_camera_ready = true;
+        }
+      }
+    }
+  }
   const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   // Timed in two rows: CORTAO's main pass on its own (performance.hpp), the rest as the AO.
   std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::AMBIENT_OCCLUSION);
@@ -594,18 +665,25 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
 
   const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   const uint32_t history = state.current ^ 1u;
+  const bool use_bent_history = run_bent && state.bent_history_valid && state.bent_camera_ready
+                                && state.bent_view_to_prev_srv != nullptr;
+  const reshade::api::resource_view bent_camera_view =
+      (use_bent_history ? reshade::api::resource_view{reinterpret_cast<uint64_t>(state.bent_view_to_prev_srv.Get())}
+                        : reshade::api::resource_view{0u});
   PushSrvs(cmd_list, 22, {state.ao_a.srv, state.sky_occlusion,
                           (state.history_valid ? state.result[history].srv : reshade::api::resource_view{0u}),
                           (run_bent ? state.bent_a.srv : reshade::api::resource_view{0u}),
-                          (run_bent && state.bent_history_valid ? state.bent_result[history].srv : reshade::api::resource_view{0u})});
+                          (use_bent_history ? state.bent_result[history].srv : reshade::api::resource_view{0u}),
+                          bent_camera_view});
   PushUavs(cmd_list, 0, {state.result[state.current].uav,
                          (run_bent ? state.bent_result[state.current].uav : reshade::api::resource_view{0u})});
   Dispatch(cmd_list, state.temporal);
   PushUavs(cmd_list, 0, {{0u}, {0u}});
-  PushSrvs(cmd_list, 22, {{0u}, {0u}, {0u}, {0u}, {0u}});
+  PushSrvs(cmd_list, 22, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
 
   state.result_ready = true;
   state.bent_result_ready = run_bent;
+  state.bent_camera_ready = false;
 }
 
 // Draw 0x18A005E9 (full res view depth/normal z, right after the AO chain) binds the full res

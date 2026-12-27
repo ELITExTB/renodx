@@ -237,9 +237,12 @@ void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
   g_FullNormalT.GetDimensions(g_size.x, g_size.y);
   const uint2 pixel = group_id.xy * 16u + Deinterleave(local_index);
   if (any(pixel >= g_size)) return;
-  uint2 bent_size;
-  u_bent.GetDimensions(bent_size.x, bent_size.y);
-  g_write_bent = bent_size.x != 0u;
+  g_write_bent = false;
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG >= 5.5f) {
+    uint2 bent_size;
+    u_bent.GetDimensions(bent_size.x, bent_size.y);
+    g_write_bent = bent_size.x != 0u;
+  }
   // CORTAO is physically based: no extra contrast power like the game's XeGTAO (cConstant0[4].y,
   // which made flat ground grey). Strength 100% = the physical result.
   g_power = CUSTOM_AO_STRENGTH;

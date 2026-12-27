@@ -323,6 +323,7 @@ void main(
   const float3 geom_normal = r3.xyz;
   bool has_bent = false;
   float3 bent_normal = geom_normal;
+  float bent_openness = 1.f;
   if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f) {
     uint2 bent_size;
     g_ModBentNormalT.GetDimensions(bent_size.x, bent_size.y);
@@ -336,6 +337,7 @@ void main(
         if (b_dot_n < 0.f) {
           bent_normal = normalize(bent_normal - b_dot_n * geom_normal + 1e-3f * geom_normal);
         }
+        bent_openness = saturate(bent_sample.w);
         has_bent = true;
       }
     }
@@ -521,13 +523,33 @@ void main(
   float spec_occ = r2.w;
   [branch] if (has_bent && CUSTOM_AO_SPECULAR_OCCLUSION > 0.f) {
     const float ao = saturate(r2.w);
-    const float theta_r = lerp(0.05f, 1.57079633f, surface_roughness * surface_roughness);
-    const float theta_b = acos(sqrt(saturate(1.f - ao)));
-    const float theta_occ = acos(clamp(dot(refl_dir, bent_normal), -1.f, 1.f));
-    const float theta_unocc = acos(clamp(dot(refl_dir, geom_normal), -1.f, 1.f));
-    const float occ_area = CosineCapOverlap(theta_r, theta_b, theta_occ);
-    const float unocc_area = CosineCapOverlap(theta_r, 1.57079633f, theta_unocc);
-    const float bent_so = (unocc_area > 1e-5f ? saturate(occ_area / unocc_area) : ao);
+    float bent_so = 1.f;
+    if (ao < 0.9999f) {
+      const float theta_b = acos(sqrt(saturate(1.f - ao)));
+      // Keep the open cone inside the geometric hemisphere: angle(so_axis, N) <= pi/2 - theta_b,
+      // so ao -> 1 continuously drives so_axis -> geom_normal and guarantees bent_so -> 1 at
+      // grazing view angles.
+      const float max_tilt = max(0.f, 1.57079633f - theta_b);
+      const float cos_nb = clamp(dot(geom_normal, bent_normal), -1.f, 1.f);
+      const float tilt = acos(cos_nb);
+      float3 so_axis = bent_normal;
+      if (tilt > max_tilt && tilt > 1e-4f) {
+        const float3 tangent_dir = normalize(bent_normal - cos_nb * geom_normal);
+        float sin_m, cos_m;
+        sincos(max_tilt, sin_m, cos_m);
+        so_axis = cos_m * geom_normal + sin_m * tangent_dir;
+      }
+      const float theta_r = lerp(0.05f, 1.57079633f, surface_roughness * surface_roughness);
+      const float theta_occ = acos(clamp(dot(refl_dir, so_axis), -1.f, 1.f));
+      const float theta_unocc = acos(clamp(dot(refl_dir, geom_normal), -1.f, 1.f));
+      const float occ_area = CosineCapOverlap(theta_r, theta_b, theta_occ);
+      const float unocc_area = CosineCapOverlap(theta_r, 1.57079633f, theta_unocc);
+      bent_so = (unocc_area > 1e-5f ? saturate(occ_area / unocc_area) : ao);
+      // When the geometric cone is closed (bent_openness -> 0, e.g. CORTAO rayBits == 0xFFFF),
+      // blend cone boosting back to scalar ao so the intentional 0.03 AO floor cannot amplify
+      // mirror-smooth IBL.
+      bent_so = lerp(ao, bent_so, smoothstep(0.f, 0.08f, bent_openness));
+    }
     spec_occ = lerp(spec_occ, bent_so, saturate(CUSTOM_AO_SPECULAR_OCCLUSION));
   }
   const float4 ssr = SsrSample(int2(v0.xy));
