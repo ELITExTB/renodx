@@ -218,6 +218,26 @@ inline ID3D11ShaderResourceView* CompositeBentNormalView(reshade::api::command_l
   return reinterpret_cast<ID3D11ShaderResourceView*>(state.bent_result[state.current].srv.handle);
 }
 
+// Bent normal SRV for character/object material draws (renodx\ffxiv-materials.pak, PS t24):
+// checks that render target 0 matches the full-res AO dimensions so smaller targets (e.g. the
+// character preview window) never sample the world's bent normals.
+inline reshade::api::resource_view MaterialBentNormalView(reshade::api::command_list* cmd_list) {
+  if (!BentNormalsActive() || cmd_list->get_device() != state.device) return {0u};
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
+  context->OMGetRenderTargets(1u, &rtv, nullptr);
+  Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+  if (rtv != nullptr) {
+    rtv->GetResource(&resource);
+  }
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+  if (resource == nullptr || FAILED(resource.As(&texture))) return {0u};
+  D3D11_TEXTURE2D_DESC desc = {};
+  texture->GetDesc(&desc);
+  if (desc.Width != state.width || desc.Height != state.height) return {0u};
+  return state.bent_result[state.current].srv;
+}
+
 // ----------------------------------------------------------------------------------------------
 // Resources
 

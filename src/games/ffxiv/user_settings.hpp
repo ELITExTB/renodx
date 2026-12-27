@@ -1386,11 +1386,11 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Multi-Bounce AO",
         .section = "Ambient Occlusion",
-        .tooltip = "Jimenez et al. (2016) multi-bounce diffuse AO in the background composite: uses each\n"
-                   "surface's color so bright and saturated corners stay lighter and richer instead of\n"
-                   "turning muddy gray. Specular occlusion stays scalar. World only (terrain, buildings,\n"
-                   "props; not characters). Minimal cost (a few instructions in the composite).\n"
-                   "0 = off (vanilla), 100 = full.",
+        .tooltip = "Jimenez et al. (2016) multi-bounce diffuse AO: uses each surface's color so bright\n"
+                   "and saturated corners stay lighter and richer instead of turning muddy gray.\n"
+                   "Specular occlusion stays separate. Always covers the world (terrain, buildings,\n"
+                   "props); also covers characters and objects when renodx\\ffxiv-materials.pak is\n"
+                   "installed. 0 = off (vanilla), 100 = full.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
@@ -1400,11 +1400,12 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Bent Normals",
         .section = "Ambient Occlusion",
-        .tooltip = "Samples the world's ambient light (spherical harmonics probes) and bends rough\n"
-                   "cubemap reflections (scaled by roughness^2) along the average unoccluded direction\n"
-                   "instead of the flat surface normal, so corners, overhangs and niches pick up the\n"
-                   "color of the open light around them. World only (terrain, buildings, props; not\n"
-                   "characters). Requires CORTAO or GT-VBAO Full. 0 = off (vanilla), 100 = full.",
+        .tooltip = "Samples ambient light (spherical harmonics probes) and bends rough cubemap\n"
+                   "reflections (scaled by roughness^2) along the average unoccluded direction instead\n"
+                   "of the flat surface normal, so corners, overhangs and niches pick up the color of\n"
+                   "the open light around them. Always covers the world; also covers characters and\n"
+                   "objects when renodx\\ffxiv-materials.pak is installed. Requires CORTAO or GT-VBAO Full.\n"
+                   "0 = off (vanilla), 100 = full.",
         .max = 100.f,
         .is_enabled = &ao_full::BentNormalsSupported,
         .parse = [](float value) { return value * 0.01f; },
@@ -1415,10 +1416,11 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 0.f,
         .label = "Specular Occlusion",
         .section = "Ambient Occlusion",
-        .tooltip = "Cone-based specular occlusion (bent normal + roughness) on world cubemap reflections:\n"
+        .tooltip = "Cone-based specular occlusion (bent normal + roughness) on cubemap reflections:\n"
                    "keeps smooth reflections bright when pointing out into open space and darkens them\n"
-                   "when pointing into occluded corners or walls, reducing cubemap light leaking. World\n"
-                   "only (terrain, buildings, props; SSR hits keep their own roughness-based occlusion).\n"
+                   "when pointing into occluded corners or walls, reducing cubemap light leaking.\n"
+                   "Always covers the world (SSR hits keep their own roughness-based occlusion); also\n"
+                   "covers characters and objects when renodx\\ffxiv-materials.pak is installed.\n"
                    "Requires CORTAO or GT-VBAO Full. 0 = off (vanilla scalar AO), 100 = full.",
         .max = 100.f,
         .is_enabled = &ao_full::BentNormalsSupported,

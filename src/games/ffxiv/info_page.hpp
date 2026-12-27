@@ -18,6 +18,7 @@
 #include <include/reshade.hpp>
 
 #include "../../utils/settings.hpp"
+#include "./material_pack.hpp"
 #include "./menu.hpp"
 #include "./presets.hpp"
 #include "./shader_injection.hpp"
@@ -66,6 +67,7 @@ inline void DrawInfo(reshade::api::effect_runtime* runtime) {
   rows.emplace_back("RenoDX FFXIV", (update_check::kVersion.empty()
                                          ? "dev build " + menu::LoadedVersion(addon_module)
                                          : "v" + std::string(update_check::kVersion)));
+  rows.emplace_back("Material shaders", material_pack::StatusText());
   rows.emplace_back("ReShade", menu::LoadedVersion(reshade::internal::get_reshade_module_handle()));
   rows.emplace_back("Dalamud", menu::LoadedVersion(GetModuleHandleW(L"Dalamud.Boot.dll")));
   rows.emplace_back("DLSS", menu::LoadedVersion(GetModuleHandleW(L"nvngx_dlss.dll")));

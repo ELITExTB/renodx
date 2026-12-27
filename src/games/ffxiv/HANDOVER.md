@@ -624,13 +624,15 @@ Open, not changed:
     `ao_full_denoise.hlsli` and `ao_full_temporal.cs_5_0.hlsl`, and bound at `t23` of
     `Composite_0x3ED01E99` to steer the diffuse SH probes, bend rough cubemap reflections by
     `roughness^2`, and apply cosine-cap cone specular occlusion to cubemap IBL.
-  - **Stage 2 (characters / material shaders, open):** In the current dump, 3,998 pixel shaders read
-    both `g_AmbientParam` and `g_SamplerOcclusion` (2,486 with `g_SamplerLightDiffuse` for ingame
-    deferred rendering, 1,512 without; 32 overlap with `irises`). Rather than embedding all ~2.5k–4k
-    compiled shaders into `addon.cpp` (build time + binary bloat), consider loading precompiled
-    material shaders from an external pack/folder next to `renodx-ffxiv.addon64`. Note: character
-    shaders already compute a simple albedo-tinted AO (`pow(ao, 1 - min(0.7, albedo))`), so bent
-    normals + specular occlusion are the main gain there. Character SSR is intentionally excluded.
+  - **Stage 2 (characters / material shaders, done via external `.pak`):** All 3,997 character /
+    object pixel shaders reading `g_AmbientParam` + `g_SamplerOcclusion` (excluding `0x3ED01E99`;
+    32 overlap with `irises` and keep `CUSTOM_PUPIL_SCALE`) are translated via `asm_to_hlsl.py`
+    (fixed nested cbuffer struct offsets + `swapc` opcode), patched against `ao_bent_common.hlsli`,
+    compiled offline by `scripts/build_material_pack.py`, and packed into a single Windows-LZMS
+    compressed archive `renodx\ffxiv-materials.pak` (~22 MB). `material_pack.hpp` validates
+    (magic, version, payload CRC32, entry bounds) and loads it at `DLL_PROCESS_ATTACH`, binding
+    `ao_full::MaterialBentNormalView(cmd_list)` (RT0 dimension check) at PS `t24` (max native
+    slot is `t22`). Character SSR is intentionally excluded.
 - **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth

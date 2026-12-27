@@ -51,6 +51,7 @@
 #include "./ssr.hpp"
 #include "./irises.hpp"
 #include "./light_prepass.hpp"
+#include "./material_pack.hpp"
 #include "./menu.hpp"
 #include "./point_lights.hpp"
 #include "./pupils.hpp"
@@ -672,6 +673,18 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .on_replace = [](reshade::api::command_list*) { return pupils::Enabled(); },
       };
     }
+    // External compressed material shader pack (renodx\ffxiv-materials.pak): overrides the ~32
+    // overlapping iris shaders with combined pupil + bent-normal/SO/multi-bounce variants.
+    material_pack::Load(h_module, &shader_injection);
+    for (const auto& entry : material_pack::state.entries) {
+      custom_shaders[entry.crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = entry.crc32,
+          .code = entry.code,
+          .on_replace = (entry.is_iris ? &material_pack::OnIrisMaterialReplace : &material_pack::OnMaterialReplace),
+          .on_draw = &material_pack::OnMaterialDraw,
+          .on_drawn = &material_pack::OnMaterialDrawn,
+      };
+    }
   }
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     // The game draws the mod replaces, timed for the Performance page (game passes): the few
@@ -732,6 +745,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
   } else if (fdw_reason == DLL_PROCESS_DETACH) {
     reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
+    material_pack::Unload();
   }
 
   return TRUE;

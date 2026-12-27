@@ -11,20 +11,8 @@
 // cone-based specular occlusion on the cubemap IBL. Replaced while SSR, Multi-Bounce AO, Bent
 // Normals, Specular Occlusion or the A/B setting "Replace Composite (Debug)" is on (addon.cpp).
 
+#include "./ao_bent_common.hlsli"
 #include "./ssr_sample.hlsli"
-
-// Cosine-weighted spherical cap overlap area (divided by pi) of two cones with half-angles r1, r2
-// separated by angle d, C1-smooth between the containment (d = |r1 - r2|) and disjoint (d = r1 + r2)
-// boundaries. Used twice for specular occlusion: occluded cone vs. unoccluded hemisphere.
-float CosineCapOverlap(float r1, float r2, float d) {
-  if (d >= r1 + r2) return 0.f;
-  const float min_r = min(r1, r2);
-  const float s = sin(min_r);
-  const float area = s * s;
-  if (d <= abs(r1 - r2)) return area;
-  const float t = saturate((r1 + r2 - d) / max(2.f * min_r, 1e-4f));
-  return area * t * t * (3.f - 2.f * t);
-}
 
 struct ShaderTypeParameter
 {
@@ -321,34 +309,10 @@ void main(
   r0.x = max(r0.x, probes[probe_of_slot[0]].atten.z);
   r0.x = min(r0.x, 1.0);
   const float3 geom_normal = r3.xyz;
-  bool has_bent = false;
-  float3 bent_normal = geom_normal;
-  float bent_openness = 1.f;
-  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f) {
-    uint2 bent_size;
-    g_ModBentNormalT.GetDimensions(bent_size.x, bent_size.y);
-    if (bent_size.x != 0u) {
-      const float4 bent_sample = g_ModBentNormalT.Load(int3(min(int2(v0.xy), int2(bent_size) - 1), 0));
-      float3 raw_bent = bent_sample.xyz * 2.f - 1.f;
-      const float raw_len_sq = dot(raw_bent, raw_bent);
-      if (raw_len_sq > 1e-4f) {
-        bent_normal = raw_bent * rsqrt(raw_len_sq);
-        const float b_dot_n = dot(bent_normal, geom_normal);
-        if (b_dot_n < 0.f) {
-          bent_normal = normalize(bent_normal - b_dot_n * geom_normal + 1e-3f * geom_normal);
-        }
-        bent_openness = saturate(bent_sample.w);
-        has_bent = true;
-      }
-    }
-  }
-  float3 sh_normal = geom_normal;
-  if (has_bent && CUSTOM_AO_BENT_NORMALS > 0.f) {
-    const float3 mixed = lerp(geom_normal, bent_normal, saturate(CUSTOM_AO_BENT_NORMALS));
-    const float mixed_len_sq = dot(mixed, mixed);
-    if (mixed_len_sq > 1e-6f) sh_normal = mixed * rsqrt(mixed_len_sq);
-  }
-  const float4 diffuse_sh_n = float4(sh_normal, 1.0);
+  float3 bent_normal;
+  float bent_openness;
+  const bool has_bent = LoadBentNormal(g_ModBentNormalT, v0.xy, geom_normal, bent_normal, bent_openness);
+  const float4 diffuse_sh_n = MixBentShNormal(geom_normal, bent_normal, has_bent);
   r3.w = 1.0;
   r12.x = saturate(dot(diffuse_sh_n, probes[probe_of_slot[0]].sh[0].xyzw));
   r12.y = saturate(dot(diffuse_sh_n, probes[probe_of_slot[0]].sh[1].xyzw));
@@ -397,13 +361,7 @@ void main(
   r3.xyz = r3.xyz * -r0.yyy + -r2.xyz;
   const float3 refl_dir = normalize(r3.xyz);  // unbent reflection vector for specular occlusion below
   const float surface_roughness = r0.w;  // for rough IBL bending and SSR specular occlusion below
-  if (has_bent && CUSTOM_AO_BENT_NORMALS > 0.f) {
-    // Bend rough cubemap IBL toward the bent normal (Frostbite / UE5 dominant direction):
-    // mirror-smooth surfaces keep exact R, rough lobes pull ambient environment from open space.
-    const float3 bent_r = lerp(refl_dir, bent_normal, surface_roughness * surface_roughness * saturate(CUSTOM_AO_BENT_NORMALS));
-    const float bent_r_len_sq = dot(bent_r, bent_r);
-    if (bent_r_len_sq > 1e-6f) r3.xyz = bent_r * rsqrt(bent_r_len_sq);
-  }
+  r3.xyz = BendRoughReflection(refl_dir, bent_normal, surface_roughness, has_bent);
   r0.y = -r0.w + 1.0;
   r0.w = -r0.y * r0.y + 1.0;
   r0.w = r0.w * 6.0;
@@ -520,59 +478,16 @@ void main(
   // occlusion (r2.w: SSAO squared, sky occlusion) applies to a hit only by roughness: a traced hit
   // already knows what is in the way, a rough lobe still reaches into the occluded directions.
   // Fresnel and the specular color (r4.xzw) still apply.
-  float spec_occ = r2.w;
-  [branch] if (has_bent && CUSTOM_AO_SPECULAR_OCCLUSION > 0.f) {
-    const float ao = saturate(r2.w);
-    float bent_so = 1.f;
-    if (ao < 1.f) {
-      const float theta_b = acos(sqrt(saturate(1.f - ao)));
-      // Keep the open cone inside the geometric hemisphere: angle(so_axis, N) <= pi/2 - theta_b,
-      // so ao -> 1 continuously drives so_axis -> geom_normal and guarantees bent_so -> 1 at
-      // grazing view angles without any discontinuity.
-      const float max_tilt = max(0.f, 1.57079633f - theta_b);
-      const float cos_nb = clamp(dot(geom_normal, bent_normal), -1.f, 1.f);
-      const float tilt = acos(cos_nb);
-      float3 so_axis = bent_normal;
-      if (tilt > max_tilt && tilt > 1e-4f) {
-        const float3 tangent = bent_normal - cos_nb * geom_normal;
-        const float tangent_len_sq = dot(tangent, tangent);
-        if (tangent_len_sq > 1e-8f) {
-          float sin_m, cos_m;
-          sincos(max_tilt, sin_m, cos_m);
-          so_axis = cos_m * geom_normal + sin_m * (tangent * rsqrt(tangent_len_sq));
-        } else {
-          so_axis = geom_normal;
-        }
-      }
-      const float theta_r = lerp(0.05f, 1.57079633f, surface_roughness * surface_roughness);
-      const float theta_occ = acos(clamp(dot(refl_dir, so_axis), -1.f, 1.f));
-      const float theta_unocc = acos(clamp(dot(refl_dir, geom_normal), -1.f, 1.f));
-      const float occ_area = CosineCapOverlap(theta_r, theta_b, theta_occ);
-      const float unocc_area = CosineCapOverlap(theta_r, 1.57079633f, theta_unocc);
-      bent_so = (unocc_area > 1e-5f ? saturate(occ_area / unocc_area) : ao);
-    }
-    // When the geometric cone is closed (bent_openness -> 0, e.g. CORTAO rayBits == 0xFFFF),
-    // blend cone boosting back to scalar ao so the intentional 0.03 AO floor cannot amplify
-    // mirror-smooth IBL.
-    bent_so = lerp(ao, bent_so, smoothstep(0.f, 0.08f, bent_openness));
-    spec_occ = lerp(spec_occ, bent_so, saturate(CUSTOM_AO_SPECULAR_OCCLUSION));
-  }
+  const float spec_occ = ComputeBentSpecularOcclusion(
+      r2.w, geom_normal, refl_dir, bent_normal, bent_openness, surface_roughness, has_bent);
   const float4 ssr = SsrSample(int2(v0.xy));
   const float ssr_occlusion = lerp(1.0, r2.w, surface_roughness);
   r0.xyz = lerp(r0.xyz * spec_occ, fresnel * ssr.rgb * ssr_occlusion, ssr.a * CUSTOM_SSR_STRENGTH);
-  // Multi-bounce ambient occlusion (Jimenez et al. 2016, Practical Realtime Strategies for
-  // Accurate Indirect Occlusion): colored diffuse occlusion from the surface albedo (r8).
-  // Specular IBL occlusion above keeps scalar r2.w; max(ao, ...) avoids the cubic fit's slight
-  // dip below single-bounce AO on very dark surfaces and keeps ao = 1 exact.
+  // Multi-bounce ambient occlusion (Jimenez et al. 2016): colored diffuse occlusion from the surface
+  // albedo (r8); specular IBL occlusion above stays scalar / cone-based.
   float3 diffuse_ao = r2.www;
   [branch] if (CUSTOM_AO_MULTI_BOUNCE > 0.f) {
-    const float ao = saturate(r2.w);
-    const float3 albedo = saturate(r8.xyz);
-    const float3 a = 2.0404f * albedo - 0.3324f;
-    const float3 b = -4.7951f * albedo + 0.6417f;
-    const float3 c = 2.7552f * albedo + 0.6903f;
-    const float3 multi_bounce = saturate(max(ao, ao * (c + ao * (b + ao * a))));
-    diffuse_ao = lerp(diffuse_ao, multi_bounce, CUSTOM_AO_MULTI_BOUNCE);
+    diffuse_ao = lerp(diffuse_ao, ComputeJimenezMultiBounceAo(r2.w, r8.xyz), saturate(CUSTOM_AO_MULTI_BOUNCE));
   }
   r1.xyz = r10.xyz * diffuse_ao + r9.yzw;
   r0.xyz = r0.xyz + r11.xyz;

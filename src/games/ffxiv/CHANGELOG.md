@@ -52,8 +52,14 @@ Before a release, `## Unreleased` is renamed to the version.
   CORTAO or GT-VBAO Full): computes spatially and temporally filtered view-space bent normals
   (including CORTAO's sky occlusion) in a dedicated full-res target and uses them in the background
   composite to steer the diffuse ambient SH probes, bend rough cubemap reflections (by roughness²),
-  and apply cone-based specular occlusion to world cubemap reflections (plus a *Bent Normals* AO
-  debug view). World only for now.
+  and apply cone-based specular occlusion to cubemap reflections (plus a *Bent Normals* AO debug
+  view).
+- **External Character/Object Material Pack** (`renodx\ffxiv-materials.pak`, built with
+  `scripts/build_material_pack.py`): optional Windows-LZMS compressed pack holding all ~4,000
+  patched character/object material shaders (bent normals, specular occlusion, Jimenez multi-bounce
+  AO, preserving reactive pupils on the ~32 overlapping iris shaders) without inflating the main
+  add-on binary or build time. Loaded automatically at startup when placed next to the add-on;
+  status is shown on the Info page.
 - **Point Light Specular** (Lighting, 0–100%, 100 = vanilla; Scope: *Floors* / *Smooth World* /
   *World (Non-Metallic)*): scales only the specular highlight of local point, spot and area lights
   (`o1`) on non-metallic world surfaces (*Floors* targets upward-facing surfaces including

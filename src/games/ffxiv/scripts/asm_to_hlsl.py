@@ -25,6 +25,99 @@ import sys
 
 COMPONENTS = "xyzw"
 
+# D3D10/11 SM4/SM5 bytecode token constants (d3d11TokenizedProgramFormat.hpp).
+OPCODE_CUSTOMDATA = 0x35
+CUSTOMDATA_DCL_IMMEDIATE_CONSTANT_BUFFER = 3
+OPERAND_TYPE_IMMEDIATE32 = 4
+OPERAND_TYPE_IMMEDIATE64 = 5
+
+
+def ExtractDxbcLiterals(cso_bytes):
+  """Extracts exact 32-bit ICB rows and instruction immediate32 tuples from a DXBC SHEX/SHDR chunk.
+
+  D3DDisassemble formats float literals with %.6f, which rounds small epsilons like 1e-8 (used in
+  GGX specular denominators) to 0.000000 and causes 0/0 NaNs. Reading the raw 32-bit words directly
+  from the sibling .cso keeps every constant bit-exact.
+  """
+  magic, _, _, _, chunk_count = struct.unpack_from("<4s16sIII", cso_bytes, 0)
+  if magic != b"DXBC":
+    raise TranslateError("invalid DXBC header")
+  offsets = struct.unpack_from(f"<{chunk_count}I", cso_bytes, 32)
+  shex = None
+  for off in offsets:
+    fourcc, sz = struct.unpack_from("<4sI", cso_bytes, off)
+    if fourcc in (b"SHEX", b"SHDR"):
+      shex = cso_bytes[off + 8 : off + 8 + sz]
+      break
+  if shex is None:
+    raise TranslateError("no SHEX/SHDR chunk in DXBC")
+
+  dwords = struct.unpack_from(f"<{len(shex) // 4}I", shex, 0)
+  pos, n = 2, len(dwords)
+  icb_rows, imm_list = [], []
+
+  def ParseOperand(cur):
+    op_tok = dwords[cur]
+    cur += 1
+    num_comp = op_tok & 0x3
+    op_type = (op_tok >> 12) & 0xFF
+    index_dim = (op_tok >> 20) & 0x3
+    extended = (op_tok >> 31) & 1
+    while extended:
+      extended = (dwords[cur] >> 31) & 1
+      cur += 1
+    if op_type == OPERAND_TYPE_IMMEDIATE32:
+      cnt = 1 if num_comp == 1 else 4
+      imm_list.append(tuple(dwords[cur : cur + cnt]))
+      return cur + cnt
+    if op_type == OPERAND_TYPE_IMMEDIATE64:
+      return cur + (2 if num_comp == 1 else 8)
+    for d in range(index_dim):
+      rep = (op_tok >> (22 + d * 3)) & 0x7
+      if rep == 0:
+        cur += 1
+      elif rep == 1:
+        cur += 2
+      elif rep == 2:
+        cur = ParseOperand(cur)
+      elif rep == 3:
+        cur = ParseOperand(cur + 1)
+      elif rep == 4:
+        cur = ParseOperand(cur + 2)
+    return cur
+
+  while pos < n:
+    tok = dwords[pos]
+    opcode = tok & 0x7FF
+    if opcode == OPCODE_CUSTOMDATA:
+      custom_class = (tok >> 11) & 0x1FFFFF
+      length = dwords[pos + 1]
+      if custom_class == CUSTOMDATA_DCL_IMMEDIATE_CONSTANT_BUFFER:
+        data = dwords[pos + 2 : pos + length]
+        for i in range(0, len(data), 4):
+          row = list(data[i : i + 4])
+          icb_rows.append(row + [0] * (4 - len(row)))
+      pos += length
+      continue
+    length = (tok >> 24) & 0x7F
+    if length == 0:
+      raise TranslateError(f"zero-length DXBC opcode at dword {pos}")
+    end = pos + length
+    if (0x58 <= opcode <= 0x6E) or (0x93 <= opcode <= 0xA6):
+      pos = end
+      continue
+    cur = pos + 1
+    ext = (tok >> 31) & 1
+    while ext:
+      ext = (dwords[cur] >> 31) & 1
+      cur += 1
+    while cur < end:
+      cur = ParseOperand(cur)
+    if cur != end:
+      raise TranslateError(f"DXBC operand parse mismatch at dword {pos} (opcode 0x{opcode:x})")
+    pos = end
+  return icb_rows, imm_list
+
 
 class TranslateError(Exception):
   pass
@@ -92,17 +185,17 @@ def ParseMembers(lines, index, end_token):
   raise TranslateError("unterminated struct")
 
 
-def StructSize(children, packed):
-  """Size of a struct body: the end of its last member."""
+def StructSize(children, packed, base_offset=0):
+  """Size of a struct body: the end of its last member (fxc prints absolute cbuffer offsets)."""
   end = 0
   for member in children:
-    end = max(end, member.offset + MemberSize(member, packed))
+    end = max(end, (member.offset - base_offset) + MemberSize(member, packed))
   return end
 
 
 def ElementSize(member, packed):
   if member.type_name == "struct":
-    return member.size if member.size and not member.count else StructSize(member.children, packed)
+    return member.size if member.size and not member.count else StructSize(member.children, packed, member.offset)
   base, rows, cols = member.BaseAndShape()
   if cols == 0:
     return rows * 4
@@ -124,16 +217,17 @@ def MemberSize(member, packed):
   return ElementSize(member, packed)
 
 
-def BuildLeaves(members, base_offset, prefix, packed, leaves):
+def BuildLeaves(members, base_offset, prefix, packed, leaves, parent_offset=0):
   """dword index -> (path, accessor, base type). accessor: "" scalar, "x" vector, "_m01" matrix."""
   for member in members:
     count = member.count or 1
     stride = ElementStride(member, packed)
+    rel_offset = member.offset - parent_offset
     for element in range(count):
-      offset = base_offset + member.offset + element * stride
+      offset = base_offset + rel_offset + element * stride
       path = prefix + member.name + (f"[{element}]" if member.count else "")
       if member.type_name == "struct":
-        BuildLeaves(member.children, offset, path + ".", packed, leaves)
+        BuildLeaves(member.children, offset, path + ".", packed, leaves, member.offset)
         continue
       base, rows, cols = member.BaseAndShape()
       if cols == 0:
@@ -335,7 +429,7 @@ def VectorType(base, count):
 
 class Translator:
 
-  def __init__(self, text):
+  def __init__(self, text, cso_bytes=None):
     lines = text.replace("\r", "").split("\n")
     start = next(i for i, line in enumerate(lines) if re.match(r"\s*ps_5_0\s*$", line))
     self.reflection = Reflection(lines[:start])
@@ -351,6 +445,8 @@ class Translator:
     self.early_depth = False
     self.code = []
     self.indent = "  "
+    self.exact_icb, self.exact_imms = ExtractDxbcLiterals(cso_bytes) if cso_bytes is not None else (None, None)
+    self.imm_cursor = 0
 
   # -- operand reads ----------------------------------------------------------------------------
 
@@ -547,9 +643,15 @@ class Translator:
         self.Declare(line)
         continue
       instructions.append(line)
+    if self.exact_icb is not None:
+      if len(self.icb) != len(self.exact_icb):
+        raise TranslateError(f"DXBC ICB row count mismatch: asm={len(self.icb)} cso={len(self.exact_icb)}")
+      self.icb = self.exact_icb
     self.Setup()
     for line in instructions:
       self.Instruction(line)
+    if self.exact_imms is not None and self.imm_cursor != len(self.exact_imms):
+      raise TranslateError(f"DXBC immediate count mismatch: asm={self.imm_cursor} cso={len(self.exact_imms)}")
 
   def Instruction(self, line):
     # opcode up to the first space outside parentheses
@@ -565,6 +667,17 @@ class Translator:
         break
     opcode, rest = line[:split], line[split:].strip()
     operands = [Operand(part) for part in SplitTop(rest)] if rest else []
+    if self.exact_imms is not None:
+      for operand in operands:
+        if operand.kind == "literal":
+          if self.imm_cursor >= len(self.exact_imms):
+            raise TranslateError("DXBC immediate stream exhausted")
+          exact_words = self.exact_imms[self.imm_cursor]
+          self.imm_cursor += 1
+          if len(exact_words) != len(operand.literals):
+            raise TranslateError(f"DXBC immediate length mismatch: asm={len(operand.literals)} cso={len(exact_words)}")
+          for lit, word in zip(operand.literals, exact_words):
+            lit.bits = word
     saturate = opcode.endswith("_sat")
     base = opcode[:-4] if saturate else opcode
     base_name = re.match(r"[a-z0-9_]+?(?=_indexable|\(|$)", base).group(0)
@@ -634,6 +747,25 @@ class Translator:
       condition = Src(1, "u")
       zero = "0u" if count == 1 else f"(uint{count})0"
       self.Write(dest, f"({condition} != {zero}) ? {Src(2)} : {Src(3)}", "f", saturate)
+    elif base_name == "swapc":
+      # swapc dst0, dst1, cond, src1, src2: if cond != 0 -> (dst0 = src2, dst1 = src1),
+      # else -> (dst0 = src1, dst1 = src2). Compute both before writing to handle register aliasing.
+      dst0, dst1, cond_op, src1_op, src2_op = operands[:5]
+      self.Emit("{")
+      for idx, (dst_op, if_true, if_false) in enumerate(((dst0, src2_op, src1_op), (dst1, src1_op, src2_op))):
+        if dst_op.kind == "null":
+          continue
+        m = dst_op.swizzle
+        c = len(m)
+        cond = self.Read(cond_op, self.Components(cond_op, m), "u")
+        zero = "0u" if c == 1 else f"(uint{c})0"
+        t_val = self.Read(if_true, self.Components(if_true, m), "f")
+        f_val = self.Read(if_false, self.Components(if_false, m), "f")
+        self.Emit(f"{VectorType('float', c)} _swap{idx} = ({cond} != {zero}) ? {t_val} : {f_val};")
+      for idx, dst_op in enumerate((dst0, dst1)):
+        if dst_op.kind != "null":
+          self.Write(dst_op, f"_swap{idx}", "f", saturate)
+      self.Emit("}")
     elif base_name in ("lt", "ge", "eq", "ne", "ilt", "ige", "ieq", "ine", "ult", "uge"):
       kind = "f" if base_name in ("lt", "ge", "eq", "ne") else ("u" if base_name[0] == "u" else "i")
       op = {"lt": "<", "ge": ">=", "eq": "==", "ne": "!="}[base_name[-2:]]
@@ -799,8 +931,8 @@ class Translator:
     return "".join(out)
 
 
-def TranslateText(text, title):
-  translator = Translator(text)
+def TranslateText(text, title, cso_bytes=None):
+  translator = Translator(text, cso_bytes=cso_bytes)
   translator.Translate()
   return translator.Source(title)
 
@@ -810,6 +942,7 @@ def main():
     print(__doc__)
     return 1
   src_dir, out_dir = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+  cso_dir = src_dir.parent / "cso"
   needle = sys.argv[3] if len(sys.argv) > 3 else None
   out_dir.mkdir(parents=True, exist_ok=True)
   done, failed = 0, []
@@ -817,8 +950,10 @@ def main():
     text = path.read_text(errors="replace")
     if needle and needle not in text:
       continue
+    cso_path = cso_dir / path.name.replace(".asm", ".cso")
+    cso_bytes = cso_path.read_bytes() if cso_path.exists() else None
     try:
-      source = TranslateText(text, path.name)
+      source = TranslateText(text, path.name, cso_bytes=cso_bytes)
     except (TranslateError, KeyError, IndexError, ValueError) as error:
       failed.append(f"{path.name}: {error}")
       continue
