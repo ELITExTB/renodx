@@ -22,6 +22,9 @@
 
 #pragma once
 
+#include <d3d11.h>
+#include <wrl/client.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -92,6 +95,9 @@ struct State {
   Texture ao_b;
   Texture edges;
   std::array<Texture, 2> result;
+  Texture bent_a;
+  Texture bent_b;
+  std::array<Texture, 2> bent_result;
   uint32_t current = 0u;
 
   // CORTAO occluder lookup table (device lifetime).
@@ -109,6 +115,9 @@ struct State {
   // result[current ^ 1] holds the previous frame's result: false after (re)creation and after any
   // frame without the temporal pass (AO off, loading), so stale or undefined history isn't blended in.
   bool history_valid = false;
+  bool bent_spatial_ready = false;
+  bool bent_result_ready = false;
+  bool bent_history_valid = false;
   // The game's AO temporal pass ran: the next 0x18A005E9 belongs to the scene with the AO. The
   // character preview (character window) draws 0x18A005E9 too, without the AO chain and earlier
   // in the frame: capturing that one put the preview's depth under the world's AO.
@@ -153,14 +162,54 @@ inline bool Active() {
   return Enabled() && state.result_ready;
 }
 
-// Debug views 2+ (Raw AO, Auto Thickness, Occluder Starts): the main pass output, not denoised.
+// Bent normals are produced by CORTAO and GT-VBAO Full (not Vanilla XeGTAO).
+inline bool BentNormalsSupported() {
+  return Enabled() && !UseXegtao();
+}
+
+inline bool BentNormalsEnabled() {
+  if (!BentNormalsSupported()) return false;
+  return injection->custom_ao_bent_normals > 0.f
+         || injection->custom_ao_specular_occlusion > 0.f
+         || injection->custom_ao_debug >= 5.5f;
+}
+
+inline bool BentNormalsActive() {
+  return BentNormalsEnabled() && state.bent_result_ready;
+}
+
+// Debug views 2..5 (Raw AO, Auto Thickness, Occluder Starts, Material IDs): the main pass output,
+// not denoised. View 6 (Bent Normals) shows the denoised/temporal bent normal instead.
 inline bool RawDebug() {
-  return injection != nullptr && injection->custom_ao_debug >= 1.5f;
+  return injection != nullptr && injection->custom_ao_debug >= 1.5f && injection->custom_ao_debug < 5.5f;
 }
 
 inline reshade::api::resource_view ResultView() {
   if (RawDebug()) return state.ao_a.srv;
   return state.result[state.current].srv;
+}
+
+inline reshade::api::resource_view BentNormalView() {
+  return state.bent_result[state.current].srv;
+}
+
+// Native SRV of this frame's bent normal for Composite_0x3ED01E99 (null when off, not ready, or
+// when the composite draws a different resolution such as the character preview).
+inline ID3D11ShaderResourceView* CompositeBentNormalView(reshade::api::command_list* cmd_list) {
+  if (!BentNormalsActive() || cmd_list->get_device() != state.device) return nullptr;
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+  context->PSGetShaderResources(10u, 1u, &view);
+  Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+  if (view != nullptr) {
+    view->GetResource(&resource);
+  }
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+  if (resource == nullptr || FAILED(resource.As(&texture))) return nullptr;
+  D3D11_TEXTURE2D_DESC desc;
+  texture->GetDesc(&desc);
+  if (desc.Width != state.width || desc.Height != state.height) return nullptr;
+  return reinterpret_cast<ID3D11ShaderResourceView*>(state.bent_result[state.current].srv.handle);
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -234,6 +283,17 @@ inline bool CreatePyramid(reshade::api::device* device, uint32_t width, uint32_t
   return ok;
 }
 
+inline void DestroyBentTextures(reshade::api::device* device) {
+  DestroyTexture(device, state.bent_a);
+  DestroyTexture(device, state.bent_b);
+  for (auto& result : state.bent_result) {
+    DestroyTexture(device, result);
+  }
+  state.bent_spatial_ready = false;
+  state.bent_result_ready = false;
+  state.bent_history_valid = false;
+}
+
 inline void DestroyTextures(reshade::api::device* device) {
   DestroyPyramid(device, state.pyramid);
   DestroyPyramid(device, state.cortao_packed);
@@ -241,6 +301,7 @@ inline void DestroyTextures(reshade::api::device* device) {
   DestroyTexture(device, state.ao_b);
   DestroyTexture(device, state.edges);
   for (auto& result : state.result) DestroyTexture(device, result);
+  DestroyBentTextures(device);
   state.width = 0u;
   state.height = 0u;
   state.spatial_ready = false;
@@ -264,13 +325,27 @@ inline bool EnsureTextures(reshade::api::device* device, uint32_t width, uint32_
     state.height = height;
   }
 
+  if (BentNormalsEnabled()) {
+    if (state.bent_a.resource.handle == 0u) {
+      const bool ok = CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.bent_a)
+                      && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.bent_b)
+                      && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.bent_result[0])
+                      && CreateTexture(device, width, height, reshade::api::format::r8g8b8a8_unorm, state.bent_result[1]);
+      if (!ok) {
+        DestroyBentTextures(device);
+      }
+    }
+  } else if (state.bent_a.resource.handle != 0u) {
+    DestroyBentTextures(device);
+  }
+
   // Only the active mode's pyramid exists (switching modes in the menu recreates it once).
   const bool cortao = UseCortao();
-  Pyramid& needed = cortao ? state.cortao_packed : state.pyramid;
-  DestroyPyramid(device, cortao ? state.pyramid : state.cortao_packed);
+  Pyramid& needed = (cortao ? state.cortao_packed : state.pyramid);
+  DestroyPyramid(device, (cortao ? state.pyramid : state.cortao_packed));
   if (needed.resource.handle != 0u) return true;
   return CreatePyramid(device, width, height,
-                       cortao ? reshade::api::format::r32_float : reshade::api::format::r16g16_float, needed);
+                       (cortao ? reshade::api::format::r32_float : reshade::api::format::r16g16_float), needed);
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -418,6 +493,7 @@ inline void Dispatch(reshade::api::command_list* cmd_list, reshade::api::pipelin
 // are still bound. Runs the full res main pass and the two spatial denoise passes.
 inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   state.spatial_ready = false;
+  state.bent_spatial_ready = false;
   if (!Enabled() || !PipelinesReady()) return;
   if (state.depth_srv.handle == 0u || state.normal_srv.handle == 0u) return;
 
@@ -425,12 +501,13 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
   if (state.normal_resource.handle == 0u) return;
   auto normal_desc = device->get_resource_desc(state.normal_resource);
   if (!EnsureTextures(device, normal_desc.texture.width, normal_desc.texture.height)) return;
+  const bool run_bent = BentNormalsEnabled() && state.bent_a.uav.handle != 0u && !RawDebug();
   const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   // Timed in two rows: CORTAO's main pass on its own (performance.hpp), the rest as the AO.
   std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::AMBIENT_OCCLUSION);
 
   if (UseCortao()) {
-    // CORTAO: packed depth + normal with all mips in one pass, then the main pass (AO + edges).
+    // CORTAO: packed depth + normal with all mips in one pass, then the main pass (AO + edges + optional bent normal).
     PushSrvs(cmd_list, 20, {state.depth_srv, state.normal_srv});
     PushUavs(cmd_list, 0, {state.cortao_packed.mip_uav[0], state.cortao_packed.mip_uav[1],
                            state.cortao_packed.mip_uav[2], state.cortao_packed.mip_uav[3],
@@ -441,9 +518,10 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     scope.reset();
     scope.emplace(cmd_list, performance::AO_CORTAO_MAIN);
     PushSrvs(cmd_list, 26, {state.cortao_packed.srv, state.cortao_lut_srv, state.sky_horizons, state.sky_data});
-    PushUavs(cmd_list, 0, {state.ao_a.uav, state.edges.uav});
+    PushUavs(cmd_list, 0, {state.ao_a.uav, state.edges.uav,
+                           (run_bent ? state.bent_a.uav : reshade::api::resource_view{0u})});
     Dispatch(cmd_list, state.cortao_main[QualityIndex()], 0u, 0u, 16u);
-    PushUavs(cmd_list, 0, {{0u}, {0u}});
+    PushUavs(cmd_list, 0, {{0u}, {0u}, {0u}});
     PushSrvs(cmd_list, 26, {{0u}, {0u}, {0u}, {0u}});
     scope.reset();
     scope.emplace(cmd_list, performance::AMBIENT_OCCLUSION);
@@ -462,26 +540,33 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     PushSrvs(cmd_list, 25, {{0u}});
 
     PushSrvs(cmd_list, 20, {state.pyramid.srv, state.normal_srv});
-    PushUavs(cmd_list, 0, {state.ao_a.uav, state.edges.uav});
+    PushUavs(cmd_list, 0, {state.ao_a.uav, state.edges.uav,
+                           (run_bent ? state.bent_a.uav : reshade::api::resource_view{0u})});
     Dispatch(cmd_list, MainPipeline());
-    PushUavs(cmd_list, 0, {{0u}, {0u}});
+    PushUavs(cmd_list, 0, {{0u}, {0u}, {0u}});
   }
 
   if (!RawDebug()) {  // raw debug views: ao_a keeps the main pass output
-    PushSrvs(cmd_list, 22, {state.ao_a.srv, state.edges.srv});
-    PushUavs(cmd_list, 0, {state.ao_b.uav});
+    PushSrvs(cmd_list, 22, {state.ao_a.srv, state.edges.srv,
+                            (run_bent ? state.bent_a.srv : reshade::api::resource_view{0u})});
+    PushUavs(cmd_list, 0, {state.ao_b.uav,
+                           (run_bent ? state.bent_b.uav : reshade::api::resource_view{0u})});
     Dispatch(cmd_list, state.denoise_a);
-    PushUavs(cmd_list, 0, {{0u}});
+    PushUavs(cmd_list, 0, {{0u}, {0u}});
 
-    PushSrvs(cmd_list, 22, {state.ao_b.srv});
-    PushUavs(cmd_list, 0, {state.ao_a.uav});
+    PushSrvs(cmd_list, 22, {state.ao_b.srv, state.edges.srv,
+                            (run_bent ? state.bent_b.srv : reshade::api::resource_view{0u})});
+    PushUavs(cmd_list, 0, {state.ao_a.uav,
+                           (run_bent ? state.bent_a.uav : reshade::api::resource_view{0u})});
     Dispatch(cmd_list, state.denoise_b);
-    PushUavs(cmd_list, 0, {{0u}});
+    PushUavs(cmd_list, 0, {{0u}, {0u}});
+    PushSrvs(cmd_list, 24, {{0u}});
   }
 
   PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}, {0u}});
   scope.reset();
   state.spatial_ready = true;
+  state.bent_spatial_ready = run_bent;
 }
 
 // Behind the game's AO temporal pass (0x595895C7): its velocity (t0), depths (t3/t4), samplers
@@ -490,7 +575,9 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
 inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
   state.capture_armed = true;
   if (!state.spatial_ready) return;
+  const bool run_bent = state.bent_spatial_ready && state.bent_result[state.current].uav.handle != 0u;
   state.spatial_ready = false;
+  state.bent_spatial_ready = false;
   if (!Enabled() || !PipelinesReady()) return;
 
   auto game_output = renodx::utils::state::GetBoundResourceView(
@@ -508,12 +595,17 @@ inline void OnTemporalPassDrawn(reshade::api::command_list* cmd_list) {
   const ComputeBackup compute_backup(cmd_list);  // the game's bindings back at the end
   const uint32_t history = state.current ^ 1u;
   PushSrvs(cmd_list, 22, {state.ao_a.srv, state.sky_occlusion,
-                          state.history_valid ? state.result[history].srv : reshade::api::resource_view{0u}});
-  PushUavs(cmd_list, 0, {state.result[state.current].uav});
+                          (state.history_valid ? state.result[history].srv : reshade::api::resource_view{0u}),
+                          (run_bent ? state.bent_a.srv : reshade::api::resource_view{0u}),
+                          (run_bent && state.bent_history_valid ? state.bent_result[history].srv : reshade::api::resource_view{0u})});
+  PushUavs(cmd_list, 0, {state.result[state.current].uav,
+                         (run_bent ? state.bent_result[state.current].uav : reshade::api::resource_view{0u})});
   Dispatch(cmd_list, state.temporal);
-  PushSrvs(cmd_list, 22, {{0u}, {0u}, {0u}});
+  PushUavs(cmd_list, 0, {{0u}, {0u}});
+  PushSrvs(cmd_list, 22, {{0u}, {0u}, {0u}, {0u}, {0u}});
 
   state.result_ready = true;
+  state.bent_result_ready = run_bent;
 }
 
 // Draw 0x18A005E9 (full res view depth/normal z, right after the AO chain) binds the full res
@@ -566,12 +658,18 @@ inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, co
   state.history_valid = state.result_ready;
   state.result_ready = false;
   state.spatial_ready = false;
+  state.bent_history_valid = state.bent_result_ready;
+  state.bent_result_ready = false;
+  state.bent_spatial_ready = false;
   state.capture_armed = false;
   state.sky_occlusion = {0u};
   state.sky_horizons = {0u};
   state.sky_data = {0u};
   ++state.frame;
   std::erase_if(state.game_outputs, [](const State::GameOutput& output) { return state.frame - output.last_seen > 4u; });
+  if (!BentNormalsEnabled() && state.device != nullptr && state.bent_a.resource.handle != 0u) {
+    DestroyBentTextures(state.device);
+  }
 }
 
 inline void ForgetCaptures() {

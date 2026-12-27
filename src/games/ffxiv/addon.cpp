@@ -107,7 +107,10 @@ bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index
 // its ambient probes and the screen space reflections). SSR and Multi-Bounce AO need the copy too.
 bool ReplaceComposite(reshade::api::command_list*) {
   return user_settings::replace_composite != 0.f || ssr::Enabled()
-         || shader_injection.custom_ao_multi_bounce > 0.f;
+         || shader_injection.custom_ao_multi_bounce > 0.f
+         || (ao_full::BentNormalsActive()
+             && (shader_injection.custom_ao_bent_normals > 0.f
+                 || shader_injection.custom_ao_specular_occlusion > 0.f));
 }
 
 // The copy only replaces the draw when its probes (and the SSR views) are bound: else the game's own
@@ -142,7 +145,8 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
     const performance::Scope scope(cmd_list, performance::GI_SSR_INPUTS);
     previous_positions::Copy(context);
   }
-  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list));
+  composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list),
+                    ao_full::CompositeBentNormalView(cmd_list));
   return true;
 }
 

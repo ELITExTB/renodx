@@ -23,10 +23,12 @@ Texture2D<uint2> g_SkyHorizonsT : register(t28);      // half res, SkyHorizon (u
 Buffer<float4> g_SkyData : register(t29);
 RWTexture2D<float2> u_ao : register(u0);  // x: AO with sky occlusion, y: without (light shaders)
 RWTexture2D<float> u_edges : register(u1);
+RWTexture2D<float4> u_bent : register(u2);  // mod: view space bent normal * 0.5 + 0.5, w: linear open cone (optional)
 
 static uint2 g_size;
 static float g_power;
 static float g_center_z;
+static bool g_write_bent;
 
 cortao_half3 cortao_loadNormal(cortao_int2 pixelCoords) {
   return CortaoViewNormal(g_FullNormalT.Load(int3(pixelCoords, 0)).xyz);
@@ -87,8 +89,12 @@ float AzimuthEighths(float y, float x) {
 }
 
 // The rays the screen space left open, tested against the sky horizons: returns the combined
-// occlusion (1 - occluded rays / 16), blended in by the strength and the far map's edge fade.
-float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray_bits) {
+// occlusion (1 - occluded rays / 16), blended in by the strength and the far map's edge fade,
+// plus the sky-occluded ray bitmask and blend amount for the bent normal.
+float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray_bits,
+                   out uint sky_hit_bits, out float sky_amount) {
+  sky_hit_bits = 0u;
+  sky_amount = 0.f;
   // All rays hit in screen space: the result is the occlusion as it is.
   uint open_bits = ~ray_bits & ((1u << CORTAO_RAY_COUNT) - 1u);
   if (open_bits == 0u) return occlusion;
@@ -154,7 +160,10 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
     bin -= 8.f * floor(bin * 0.125f);
     const uint k = min((uint)bin, SKY_HORIZON_DIRECTIONS - 1u);
     const float horizon = lerp(SkyHorizon(horizons, k), SkyHorizon(horizons, (k + 1u) & 7u), frac(bin));
-    if (world.y < horizon) ++sky_hits;
+    if (world.y < horizon) {
+      ++sky_hits;
+      sky_hit_bits |= (1u << ray);
+    }
   }
   float occluded = float(countbits(ray_bits) + sky_hits);
   if (open_down > 0u) {
@@ -167,14 +176,51 @@ float SkyOcclusion(int2 pixel, float occlusion, float3x3 tangent_space, uint ray
     }
     occluded += float(open_down) * ground_occlusion * (1.f / float(SKY_HORIZON_DIRECTIONS));
   }
+  sky_amount = amount;
   const float combined = 1.f - occluded * (1.f / float(CORTAO_RAY_COUNT));
   return lerp(occlusion, combined, amount);
 }
 
 void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
                         cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
-  const float2 result = float2(SkyOcclusion(pixelCoords, occlusion, (float3x3)tangentSpaceTransform, rayBits), occlusion);
+  uint sky_hit_bits = 0u;
+  float sky_amount = 0.f;
+  const float sky_ao = SkyOcclusion(pixelCoords, occlusion, (float3x3)tangentSpaceTransform, rayBits,
+                                    sky_hit_bits, sky_amount);
+  const float2 result = float2(sky_ao, occlusion);
   u_ao[pixelCoords] = saturate(max(0.03f, pow(max(result, 1e-6f), g_power)));
+
+  if (!g_write_bent) return;
+  const float3 geom_normal = float3(tangentSpaceTransform[2]);
+  const uint full_mask = (1u << CORTAO_RAY_COUNT) - 1u;
+  // CORTAOMainPass calls normalize(0) when all 16 rays hit: guard against NaN and fall back to the
+  // geometric normal with openness 0.
+  float3 bent_view = ((rayBits & full_mask) != full_mask && all(isfinite(bentNormal))
+                      && dot(bentNormal, bentNormal) > 1e-4f)
+                         ? normalize(float3(bentNormal))
+                         : geom_normal;
+  if (sky_hit_bits != 0u && sky_amount > 0.f) {
+    const uint combined_bits = rayBits | sky_hit_bits;
+    if ((combined_bits & full_mask) != full_mask) {
+      float3 sky_bent_ts = 0.f.xxx;
+      [unroll]
+      for (uint i = 0u; i < CORTAO_RAY_COUNT; ++i) {
+        if ((combined_bits & (1u << i)) == 0u) {
+          sky_bent_ts += float3(cortao_rayDirection(i));
+        }
+      }
+      const float sky_len_sq = dot(sky_bent_ts, sky_bent_ts);
+      if (sky_len_sq > 1e-6f) {
+        const float3 sky_bent_view = mul(sky_bent_ts * rsqrt(sky_len_sq), (float3x3)tangentSpaceTransform);
+        const float3 blended = lerp(bent_view, sky_bent_view, sky_amount);
+        const float blended_len_sq = dot(blended, blended);
+        if (blended_len_sq > 1e-6f) {
+          bent_view = blended * rsqrt(blended_len_sq);
+        }
+      }
+    }
+  }
+  u_bent[pixelCoords] = float4(bent_view * 0.5f + 0.5f, saturate(sky_ao));
 }
 
 uint2 Deinterleave(uint index) {
@@ -191,6 +237,9 @@ void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
   g_FullNormalT.GetDimensions(g_size.x, g_size.y);
   const uint2 pixel = group_id.xy * 16u + Deinterleave(local_index);
   if (any(pixel >= g_size)) return;
+  uint2 bent_size;
+  u_bent.GetDimensions(bent_size.x, bent_size.y);
+  g_write_bent = bent_size.x != 0u;
   // CORTAO is physically based: no extra contrast power like the game's XeGTAO (cConstant0[4].y,
   // which made flat ground grey). Strength 100% = the physical result.
   g_power = CUSTOM_AO_STRENGTH;
@@ -210,6 +259,7 @@ void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
   }
 
   u_ao[pixel] = 1.f.xx;  // sky, overwritten by cortao_writeResult otherwise
+  if (g_write_bent) u_bent[pixel] = float4(0.5f, 0.5f, 1.f, 1.f);
   if (center_z <= 0.f) return;
 
   // Parameters (CORTAOParameters.h populateMainPassParameters) from the game's XeGTAO constants:

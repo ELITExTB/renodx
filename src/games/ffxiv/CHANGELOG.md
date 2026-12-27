@@ -48,6 +48,12 @@ Before a release, `## Unreleased` is renamed to the version.
   multi-bounce diffuse AO in the background composite, so bright and colored corners on terrain,
   buildings and props stay lighter and richer instead of turning gray. Specular occlusion stays
   scalar; characters are not affected.
+- **Bent Normals & Specular Occlusion** (Ambient Occlusion, 0–100% each, off by default; requires
+  CORTAO or GT-VBAO Full): computes spatially and temporally filtered view-space bent normals
+  (including CORTAO's sky occlusion) in a dedicated full-res target and uses them in the background
+  composite to steer the diffuse ambient SH probes, bend rough cubemap reflections (by roughness²),
+  and apply cone-based specular occlusion to world cubemap reflections (plus a *Bent Normals* AO
+  debug view). World only for now.
 - **Point Light Specular** (Lighting, 0–100%, 100 = vanilla; Scope: *Floors* / *Smooth World* /
   *World (Non-Metallic)*): scales only the specular highlight of local point, spot and area lights
   (`o1`) on non-metallic world surfaces (*Floors* targets upward-facing surfaces including

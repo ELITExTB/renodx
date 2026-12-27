@@ -26,7 +26,7 @@ namespace composite {
 
 using Microsoft::WRL::ComPtr;
 
-inline constexpr UINT PROBE_SLOT = 20u;  // t21 / t22: the screen space reflections and their tiles
+inline constexpr UINT PROBE_SLOT = 20u;  // t21 / t22: SSR + tiles, t23: AO bent normal
 inline constexpr UINT AMBIENT_SLOT = 2u;  // g_AmbientParamArray
 inline constexpr UINT HEADER_BYTES = 64u;  // probe count, sky SH scale, sky SH
 inline constexpr UINT PROBE_BYTES = 192u;  // AmbientProbe, 12 rows
@@ -41,10 +41,11 @@ struct State {
 inline State state;
 
 // Copies the probes out of the bound b2 (also when the game binds it with an offset, D3D11.1) and
-// binds the copy, then the SSR views (null: none). Without a copy the shader reads zeros (no
-// ambient probes, far too dark).
+// binds the copy, then the SSR views and optional bent normal view (null: none). Without a copy the
+// shader reads zeros (no ambient probes, far too dark).
 inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced,
-                   const std::array<ID3D11ShaderResourceView*, 2>& ssr_views) {
+                   const std::array<ID3D11ShaderResourceView*, 2>& ssr_views,
+                   ID3D11ShaderResourceView* bent_normal_view) {
   if (!replaced) {
     state = {};
     return;
@@ -98,7 +99,8 @@ inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced,
 
   const D3D11_BOX box = {.left = probes_begin, .top = 0u, .front = 0u, .right = probes_end, .bottom = 1u, .back = 1u};
   context->CopySubresourceRegion(state.probes.Get(), 0u, 0u, 0u, 0u, ambient.Get(), 0u, &box);
-  const std::array<ID3D11ShaderResourceView*, 3> views = {state.probes_srv.Get(), ssr_views[0], ssr_views[1]};
+  const std::array<ID3D11ShaderResourceView*, 4> views = {state.probes_srv.Get(), ssr_views[0], ssr_views[1],
+                                                          bent_normal_view};
   context->PSSetShaderResources(PROBE_SLOT, static_cast<UINT>(views.size()), views.data());
   state.bound = true;
 }
@@ -107,7 +109,7 @@ inline void OnDrawn(reshade::api::command_list* cmd_list) {
   if (!state.bound) return;
   state.bound = false;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  const std::array<ID3D11ShaderResourceView*, 3> views = {};
+  const std::array<ID3D11ShaderResourceView*, 4> views = {};
   context->PSSetShaderResources(PROBE_SLOT, static_cast<UINT>(views.size()), views.data());
 }
 

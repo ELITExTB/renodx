@@ -63,6 +63,9 @@ inline void PushView(reshade::api::command_list* cmd_list, uint32_t slot, reshad
 }
 
 inline reshade::api::resource_view AoView() {
+  if (injection->custom_ao_debug >= 5.5f) {
+    return (ao_full::BentNormalsActive() ? ao_full::BentNormalView() : reshade::api::resource_view{0u});
+  }
   if (ao_full::Active()) return ao_full::ResultView();
   return game_ao.srv;
 }

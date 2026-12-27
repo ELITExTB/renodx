@@ -23,7 +23,7 @@ SamplerState sInputS_s : register(s0);
 SamplerState sLutS_s : register(s1);
 Texture2D<float4> sInputT : register(t0);
 Texture2D<float4> sLutT : register(t1);
-Texture2D<float> sAODebugT : register(t10);  // bound by the addon for the AO debug view
+Texture2D<float4> sAODebugT : register(t10);  // bound by the addon for the AO / bent normal debug view
 Texture2D<float4> sGIDebugT : register(t11);  // bound by the addon for the GI debug view (half res)
 
 // Vanilla grading on an SDR encoded color, identical math to the original shader.
@@ -88,8 +88,9 @@ void main(
     sInputT.GetDimensions(screen_size.x, screen_size.y);
     if (ao_size.x != 0u) {
       int2 ao_pixel = int2(v0.xy * float2(ao_size) / float2(screen_size));
-      float ao = saturate(sAODebugT.Load(int3(ao_pixel, 0)));
-      o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(ao.xxx));
+      float4 ao_sample = sAODebugT.Load(int3(ao_pixel, 0));
+      float3 debug_rgb = (CUSTOM_AO_DEBUG >= 5.5f ? saturate(ao_sample.rgb) : saturate(ao_sample.x).xxx);
+      o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(debug_rgb));
       return;
     }
   }

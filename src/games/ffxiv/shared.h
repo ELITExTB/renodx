@@ -147,7 +147,11 @@ struct ShaderInjectData {
   float custom_ao_multi_bounce;  // 0..1, Jimenez et al. 2016 multi-bounce diffuse AO in the background composite
   float custom_point_light_specular;  // 0..1, specular intensity of deferred point/spot/area lights (1 = vanilla)
   float custom_point_light_specular_scope;  // 0 = floors, 1 = smooth world (SSR roughness), 2 = world (non-metallic)
+  float custom_ao_bent_normals;  // 0..1, bent normal blend for world ambient SH (CORTAO / GT-VBAO Full)
+  float custom_ao_specular_occlusion;  // 0..1, bent-normal + roughness specular occlusion on world IBL
+  float custom_pad_1;
   float custom_pad_2;
+  float custom_pad_3;
 };
 
 #ifdef __cplusplus
@@ -215,6 +219,8 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_AO_SLOPE_COMP       shader_injection.custom_ao_slope_compensation
 #define CUSTOM_AO_THICKNESS_MODE   shader_injection.custom_ao_thickness_mode
 #define CUSTOM_AO_MULTI_BOUNCE     shader_injection.custom_ao_multi_bounce
+#define CUSTOM_AO_BENT_NORMALS     shader_injection.custom_ao_bent_normals
+#define CUSTOM_AO_SPECULAR_OCCLUSION shader_injection.custom_ao_specular_occlusion
 #define CUSTOM_BRDF_DIFFUSE        shader_injection.custom_brdf_diffuse
 #define CUSTOM_BRDF_TERMINATOR     shader_injection.custom_brdf_smooth_terminator
 #define CUSTOM_POINT_LIGHT_SPECULAR       shader_injection.custom_point_light_specular

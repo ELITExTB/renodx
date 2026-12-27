@@ -10,12 +10,18 @@ cbuffer cConstant0 : register(b1) {
 
 Texture2D<float2> g_SourceAOT : register(t22);
 Texture2D<float> g_SourceEdgesT : register(t23);
+Texture2D<float4> g_SourceBentT : register(t24);  // optional: view space bent normal * 0.5 + 0.5, w: open cone
 RWTexture2D<float2> u_ao : register(u0);
+RWTexture2D<float4> u_bent : register(u1);
 
 static uint2 g_size;
 
 float2 LoadAO(int2 p) {
   return g_SourceAOT.Load(int3(clamp(p, int2(0, 0), int2(g_size) - 1), 0));
+}
+
+float4 LoadBent(int2 p) {
+  return g_SourceBentT.Load(int3(clamp(p, int2(0, 0), int2(g_size) - 1), 0));
 }
 
 float4 LoadEdges(int2 p) {
@@ -59,4 +65,22 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float weight = blur_beta + dot(edges_c, 1.f.xxxx) + weight_tl + weight_tr + weight_bl + weight_br;
 
   u_ao[p] = sum / max(weight, 1e-4f);
+
+  uint2 bent_size;
+  g_SourceBentT.GetDimensions(bent_size.x, bent_size.y);
+  if (bent_size.x != 0u) {
+    // Filter direction unweighted by openness (.w) so open neighbors do not overpower and flatten
+    // strongly bent normals inside occluded corners; filter openness (.w) with the same weights.
+    const float4 center = g_SourceBentT.Load(int3(p, 0));
+    const float4 bent_sum = blur_beta * center
+                            + edges_c.x * LoadBent(p + int2(-1, 0)) + edges_c.y * LoadBent(p + int2(1, 0))
+                            + edges_c.z * LoadBent(p + int2(0, -1)) + edges_c.w * LoadBent(p + int2(0, 1))
+                            + weight_tl * LoadBent(p + int2(-1, -1)) + weight_tr * LoadBent(p + int2(1, -1))
+                            + weight_bl * LoadBent(p + int2(-1, 1)) + weight_br * LoadBent(p + int2(1, 1));
+    const float4 bent_avg = bent_sum / max(weight, 1e-4f);
+    const float3 dir_raw = bent_avg.xyz * 2.f - 1.f;
+    const float dir_len_sq = dot(dir_raw, dir_raw);
+    const float3 bent_dir = (dir_len_sq > 1e-6f ? dir_raw * rsqrt(dir_len_sq) : (center.xyz * 2.f - 1.f));
+    u_bent[p] = float4(bent_dir * 0.5f + 0.5f, saturate(bent_avg.w));
+  }
 }

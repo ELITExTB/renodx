@@ -26,7 +26,10 @@ Texture2D<float4> g_PrvDepthBufferT : register(t4);
 Texture2D<float2> g_CurrentAOT : register(t22);      // mod: full res denoised AO (x with, y without sky)
 Texture2D<float> g_SkyOcclusionT : register(t23);    // mod: half res sky occlusion, or unbound (sky_occlusion.hpp)
 Texture2D<float4> g_HistoryT : register(t24);        // mod: previous full res result (unbound: none)
+Texture2D<float4> g_CurrentBentT : register(t25);    // mod: full res denoised bent normal (unbound: off)
+Texture2D<float4> g_HistoryBentT : register(t26);    // mod: previous full res bent normal (unbound: none)
 RWTexture2D<float4> u_result : register(u0);         // mod: full res result, see above
+RWTexture2D<float4> u_bent_result : register(u1);    // mod: full res bent normal result (optional)
 
 static uint2 g_size;
 static uint2 g_sky_size;
@@ -36,6 +39,10 @@ float2 LoadAO(int2 p) {
   float2 ao = g_CurrentAOT.Load(texel);
   if (g_sky_size.x != 0u) ao.x *= g_SkyOcclusionT.Load(int3((uint2(texel.xy) * g_sky_size) / g_size, 0));
   return ao;
+}
+
+float4 LoadBent(int2 p) {
+  return g_CurrentBentT.Load(int3(clamp(p, int2(0, 0), int2(g_size) - 1), 0));
 }
 
 [numthreads(8, 8, 1)]
@@ -62,6 +69,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   float2 result;
   float history_weight;
+  float temporal_blend = 0.f;
+  float temporal_gamma = 0.f;
+  bool use_history = false;
   uint2 history_size;
   g_HistoryT.GetDimensions(history_size.x, history_size.y);  // 0 when unbound
   if (history_size.x != 0u && valid * inside * motion_weight > 0.f) {
@@ -88,6 +98,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     history_weight = saturate(1.f / (2.f - confidence));
     float blend = saturate(exp2(log2(max(cConstant1[1].x * confidence, 1e-20f)) * cConstant1[1].y));
     result = lerp(ao, clamped, blend);
+    temporal_blend = blend;
+    temporal_gamma = gamma;
+    use_history = true;
   } else {
     result = (4.f * ao + LoadAO(p + int2(-1, -1)) + LoadAO(p + int2(-1, 1))
               + LoadAO(p + int2(1, 1)) + LoadAO(p + int2(1, -1))) * 0.125f;
@@ -95,4 +108,35 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   }
 
   u_result[p] = float4(result, history_weight, 0.f);
+
+  uint2 bent_size;
+  g_CurrentBentT.GetDimensions(bent_size.x, bent_size.y);
+  if (bent_size.x != 0u) {
+    const float4 cur = g_CurrentBentT.Load(int3(p, 0));
+    uint2 bent_history_size;
+    g_HistoryBentT.GetDimensions(bent_history_size.x, bent_history_size.y);
+    float4 bent_out;
+    if (use_history && bent_history_size.x != 0u) {
+      const float4 hist = g_HistoryBentT.SampleLevel(g_HistoryS_s, prev_uv, 0);
+      float4 bsum = 0.f.xxxx, bsum_sq = 0.f.xxxx;
+      [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+          const float4 v = LoadBent(p + int2(x, y));
+          bsum += v;
+          bsum_sq += v * v;
+        }
+      }
+      const float4 bmean = bsum / 9.f;
+      const float4 bsigma = sqrt(max(bsum_sq / 9.f - bmean * bmean, 3e-7f));
+      const float4 bclamped = clamp(hist, bmean - bsigma * temporal_gamma, bmean + bsigma * temporal_gamma);
+      bent_out = lerp(cur, bclamped, temporal_blend);
+    } else {
+      bent_out = (4.f * cur + LoadBent(p + int2(-1, -1)) + LoadBent(p + int2(-1, 1))
+                  + LoadBent(p + int2(1, 1)) + LoadBent(p + int2(1, -1))) * 0.125f;
+    }
+    const float3 out_raw = bent_out.xyz * 2.f - 1.f;
+    const float out_len_sq = dot(out_raw, out_raw);
+    const float3 out_dir = (out_len_sq > 1e-6f ? out_raw * rsqrt(out_len_sq) : (cur.xyz * 2.f - 1.f));
+    u_bent_result[p] = float4(out_dir * 0.5f + 0.5f, saturate(bent_out.w));
+  }
 }

@@ -1394,6 +1394,36 @@ inline renodx::utils::settings::Settings settings = {
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
+    new renodx::utils::settings::Setting{
+        .key = "AOBentNormals",
+        .binding = &shader_injection.custom_ao_bent_normals,
+        .default_value = 0.f,
+        .label = "Bent Normals",
+        .section = "Ambient Occlusion",
+        .tooltip = "Samples the world's ambient light (spherical harmonics probes) and bends rough\n"
+                   "cubemap reflections (scaled by roughness^2) along the average unoccluded direction\n"
+                   "instead of the flat surface normal, so corners, overhangs and niches pick up the\n"
+                   "color of the open light around them. World only (terrain, buildings, props; not\n"
+                   "characters). Requires CORTAO or GT-VBAO Full. 0 = off (vanilla), 100 = full.",
+        .max = 100.f,
+        .is_enabled = &ao_full::BentNormalsSupported,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "AOSpecularOcclusion",
+        .binding = &shader_injection.custom_ao_specular_occlusion,
+        .default_value = 0.f,
+        .label = "Specular Occlusion",
+        .section = "Ambient Occlusion",
+        .tooltip = "Cone-based specular occlusion (bent normal + roughness) on world cubemap reflections:\n"
+                   "keeps smooth reflections bright when pointing out into open space and darkens them\n"
+                   "when pointing into occluded corners or walls, reducing cubemap light leaking. World\n"
+                   "only (terrain, buildings, props; SSR hits keep their own roughness-based occlusion).\n"
+                   "Requires CORTAO or GT-VBAO Full. 0 = off (vanilla scalar AO), 100 = full.",
+        .max = 100.f,
+        .is_enabled = &ao_full::BentNormalsSupported,
+        .parse = [](float value) { return value * 0.01f; },
+    },
     SkyOcclusionToggleSetting(ao_full::kModeVanilla),
     SkyOcclusionToggleSetting(ao_full::kModeGtvbao),
     SkyOcclusionToggleSetting(ao_full::kModeCortao),
@@ -1418,8 +1448,9 @@ inline renodx::utils::settings::Settings settings = {
                    "Raw AO (Full): the main pass alone, without denoiser, temporal pass and sky occlusion.\n"
                    "Auto Thickness (Full, GT-VBAO Auto): mean occluder thickness per pixel (bright: up to the cap).\n"
                    "Occluder Starts (Full, GT-VBAO Auto): share of samples that start a new occluder.\n"
-                   "Material IDs (Full, GT-VBAO): the G-buffer's material category, black 0 to white 7 in 8 steps.",
-        .labels = {"Off", "AO", "Raw AO", "Auto Thickness", "Occluder Starts", "Material IDs"},
+                   "Material IDs (Full, GT-VBAO): the G-buffer's material category, black 0 to white 7 in 8 steps.\n"
+                   "Bent Normals (Full, CORTAO / GT-VBAO): filtered view-space bent normal as RGB.",
+        .labels = {"Off", "AO", "Raw AO", "Auto Thickness", "Occluder Starts", "Material IDs", "Bent Normals"},
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
@@ -1930,6 +1961,8 @@ inline void OnPresetOff() {
       {"AOResolution", 0.f},
       {"AOResolutionVanilla", 0.f},
       {"AOMultiBounce", 0.f},
+      {"AOBentNormals", 0.f},
+      {"AOSpecularOcclusion", 0.f},
       {"AODebug", 0.f},
       {"AOSkyOcclusionOn", 0.f},
       {"AOSkyOcclusionOnGTVBAO", 0.f},

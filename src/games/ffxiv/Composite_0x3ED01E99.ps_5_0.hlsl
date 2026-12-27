@@ -5,12 +5,26 @@
 // Translated from the Dec 2026 dump's disassembly with scripts/asm_to_hlsl.py (3Dmigoto breaks its
 // dynamically indexed cbuffer loop); the probe selection and the material index rewritten by hand
 // with int variables (see there). Changes to the game's result: screen space reflections replace
-// the cubemap reflection where their rays hit (ssr_sample.hlsli, ssr.hpp), and multi-bounce AO
-// (Jimenez et al. 2016) colors and lifts the diffuse SH ambient occlusion from the surface albedo.
-// Replaced while SSR, Multi-Bounce AO or the A/B setting "Replace Composite (Debug)" is on
-// (addon.cpp); with SSR and Multi-Bounce AO off, it looks vanilla.
+// the cubemap reflection where their rays hit (ssr_sample.hlsli, ssr.hpp), multi-bounce AO
+// (Jimenez et al. 2016) colors and lifts the diffuse SH ambient occlusion from the surface albedo,
+// and full-res bent normals (ao_full.hpp, t23) optionally steer the diffuse ambient SH and compute
+// cone-based specular occlusion on the cubemap IBL. Replaced while SSR, Multi-Bounce AO, Bent
+// Normals, Specular Occlusion or the A/B setting "Replace Composite (Debug)" is on (addon.cpp).
 
 #include "./ssr_sample.hlsli"
+
+// Cosine-weighted spherical cap overlap area (divided by pi) of two cones with half-angles r1, r2
+// separated by angle d, C1-smooth between the containment (d = |r1 - r2|) and disjoint (d = r1 + r2)
+// boundaries. Used twice for specular occlusion: occluded cone vs. unoccluded hemisphere.
+float CosineCapOverlap(float r1, float r2, float d) {
+  if (d >= r1 + r2) return 0.f;
+  const float min_r = min(r1, r2);
+  const float s = sin(min_r);
+  const float area = s * s;
+  if (d <= abs(r1 - r2)) return area;
+  const float t = saturate((r1 + r2 - d) / max(2.f * min_r, 1e-4f));
+  return area * t * t * (3.f - 2.f * t);
+}
 
 struct ShaderTypeParameter
 {
@@ -91,6 +105,7 @@ cbuffer g_AmbientParamArray : register(b2)
 }
 
 StructuredBuffer<AmbientProbe> probes : register(t20);
+Texture2D<float4> g_ModBentNormalT : register(t23);  // mod: full res view space bent normal * 0.5 + 0.5, w: open cone
 
 cbuffer g_BGAmbientParameter : register(b3)
 {
@@ -305,10 +320,37 @@ void main(
   r0.x = r0.x * abs(r0.x);
   r0.x = max(r0.x, probes[probe_of_slot[0]].atten.z);
   r0.x = min(r0.x, 1.0);
+  const float3 geom_normal = r3.xyz;
+  bool has_bent = false;
+  float3 bent_normal = geom_normal;
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f) {
+    uint2 bent_size;
+    g_ModBentNormalT.GetDimensions(bent_size.x, bent_size.y);
+    if (bent_size.x != 0u) {
+      const float4 bent_sample = g_ModBentNormalT.Load(int3(min(int2(v0.xy), int2(bent_size) - 1), 0));
+      float3 raw_bent = bent_sample.xyz * 2.f - 1.f;
+      const float raw_len_sq = dot(raw_bent, raw_bent);
+      if (raw_len_sq > 1e-4f) {
+        bent_normal = raw_bent * rsqrt(raw_len_sq);
+        const float b_dot_n = dot(bent_normal, geom_normal);
+        if (b_dot_n < 0.f) {
+          bent_normal = normalize(bent_normal - b_dot_n * geom_normal + 1e-3f * geom_normal);
+        }
+        has_bent = true;
+      }
+    }
+  }
+  float3 sh_normal = geom_normal;
+  if (has_bent && CUSTOM_AO_BENT_NORMALS > 0.f) {
+    const float3 mixed = lerp(geom_normal, bent_normal, saturate(CUSTOM_AO_BENT_NORMALS));
+    const float mixed_len_sq = dot(mixed, mixed);
+    if (mixed_len_sq > 1e-6f) sh_normal = mixed * rsqrt(mixed_len_sq);
+  }
+  const float4 diffuse_sh_n = float4(sh_normal, 1.0);
   r3.w = 1.0;
-  r12.x = saturate(dot(r3.xyzw, probes[probe_of_slot[0]].sh[0].xyzw));
-  r12.y = saturate(dot(r3.xyzw, probes[probe_of_slot[0]].sh[1].xyzw));
-  r12.z = saturate(dot(r3.xyzw, probes[probe_of_slot[0]].sh[2].xyzw));
+  r12.x = saturate(dot(diffuse_sh_n, probes[probe_of_slot[0]].sh[0].xyzw));
+  r12.y = saturate(dot(diffuse_sh_n, probes[probe_of_slot[0]].sh[1].xyzw));
+  r12.z = saturate(dot(diffuse_sh_n, probes[probe_of_slot[0]].sh[2].xyzw));
   r12.xyz = r12.xyz * probes[probe_of_slot[0]].color.www;
   r12.xyz = r0.xxx * r12.xyz;
   r13.xyz = r5.www * r12.xyz;
@@ -318,9 +360,9 @@ void main(
     r0.y = r0.y * abs(r0.y);
     r0.y = max(r0.y, probes[probe_of_slot[1]].atten.z);
     r0.y = min(r0.y, 1.0);
-    r14.x = saturate(dot(r3.xyzw, probes[probe_of_slot[1]].sh[0].xyzw));
-    r14.y = saturate(dot(r3.xyzw, probes[probe_of_slot[1]].sh[1].xyzw));
-    r14.z = saturate(dot(r3.xyzw, probes[probe_of_slot[1]].sh[2].xyzw));
+    r14.x = saturate(dot(diffuse_sh_n, probes[probe_of_slot[1]].sh[0].xyzw));
+    r14.y = saturate(dot(diffuse_sh_n, probes[probe_of_slot[1]].sh[1].xyzw));
+    r14.z = saturate(dot(diffuse_sh_n, probes[probe_of_slot[1]].sh[2].xyzw));
     r14.xyz = r14.xyz * probes[probe_of_slot[1]].color.www;
     r14.xyz = r0.yyy * r14.xyz;
     r15.xyz = r6.xxx * r14.xyz;
@@ -330,9 +372,9 @@ void main(
       r0.y = r0.y * abs(r0.y);
       r0.y = max(r0.y, probes[probe_of_slot[2]].atten.z);
       r0.y = min(r0.y, 1.0);
-      r16.x = saturate(dot(r3.xyzw, probes[probe_of_slot[2]].sh[0].xyzw));
-      r16.y = saturate(dot(r3.xyzw, probes[probe_of_slot[2]].sh[1].xyzw));
-      r16.z = saturate(dot(r3.xyzw, probes[probe_of_slot[2]].sh[2].xyzw));
+      r16.x = saturate(dot(diffuse_sh_n, probes[probe_of_slot[2]].sh[0].xyzw));
+      r16.y = saturate(dot(diffuse_sh_n, probes[probe_of_slot[2]].sh[1].xyzw));
+      r16.z = saturate(dot(diffuse_sh_n, probes[probe_of_slot[2]].sh[2].xyzw));
       r16.xyz = r16.xyz * probes[probe_of_slot[2]].color.www;
       r16.xyz = r0.yyy * r16.xyz;
       r16.xyz = r6.yyy * r16.xyz;
@@ -351,7 +393,15 @@ void main(
   r0.y = dot(-r2.xyz, r3.xyz);
   r0.y = r0.y + r0.y;
   r3.xyz = r3.xyz * -r0.yyy + -r2.xyz;
-  const float surface_roughness = r0.w;  // for the SSR's specular occlusion below
+  const float3 refl_dir = normalize(r3.xyz);  // unbent reflection vector for specular occlusion below
+  const float surface_roughness = r0.w;  // for rough IBL bending and SSR specular occlusion below
+  if (has_bent && CUSTOM_AO_BENT_NORMALS > 0.f) {
+    // Bend rough cubemap IBL toward the bent normal (Frostbite / UE5 dominant direction):
+    // mirror-smooth surfaces keep exact R, rough lobes pull ambient environment from open space.
+    const float3 bent_r = lerp(refl_dir, bent_normal, surface_roughness * surface_roughness * saturate(CUSTOM_AO_BENT_NORMALS));
+    const float bent_r_len_sq = dot(bent_r, bent_r);
+    if (bent_r_len_sq > 1e-6f) r3.xyz = bent_r * rsqrt(bent_r_len_sq);
+  }
   r0.y = -r0.w + 1.0;
   r0.w = -r0.y * r0.y + 1.0;
   r0.w = r0.w * 6.0;
@@ -468,9 +518,21 @@ void main(
   // occlusion (r2.w: SSAO squared, sky occlusion) applies to a hit only by roughness: a traced hit
   // already knows what is in the way, a rough lobe still reaches into the occluded directions.
   // Fresnel and the specular color (r4.xzw) still apply.
+  float spec_occ = r2.w;
+  [branch] if (has_bent && CUSTOM_AO_SPECULAR_OCCLUSION > 0.f) {
+    const float ao = saturate(r2.w);
+    const float theta_r = lerp(0.05f, 1.57079633f, surface_roughness * surface_roughness);
+    const float theta_b = acos(sqrt(saturate(1.f - ao)));
+    const float theta_occ = acos(clamp(dot(refl_dir, bent_normal), -1.f, 1.f));
+    const float theta_unocc = acos(clamp(dot(refl_dir, geom_normal), -1.f, 1.f));
+    const float occ_area = CosineCapOverlap(theta_r, theta_b, theta_occ);
+    const float unocc_area = CosineCapOverlap(theta_r, 1.57079633f, theta_unocc);
+    const float bent_so = (unocc_area > 1e-5f ? saturate(occ_area / unocc_area) : ao);
+    spec_occ = lerp(spec_occ, bent_so, saturate(CUSTOM_AO_SPECULAR_OCCLUSION));
+  }
   const float4 ssr = SsrSample(int2(v0.xy));
   const float ssr_occlusion = lerp(1.0, r2.w, surface_roughness);
-  r0.xyz = lerp(r0.xyz * r2.www, fresnel * ssr.rgb * ssr_occlusion, ssr.a * CUSTOM_SSR_STRENGTH);
+  r0.xyz = lerp(r0.xyz * spec_occ, fresnel * ssr.rgb * ssr_occlusion, ssr.a * CUSTOM_SSR_STRENGTH);
   // Multi-bounce ambient occlusion (Jimenez et al. 2016, Practical Realtime Strategies for
   // Accurate Indirect Occlusion): colored diffuse occlusion from the surface albedo (r8).
   // Specular IBL occlusion above keeps scalar r2.w; max(ao, ...) avoids the cubic fit's slight

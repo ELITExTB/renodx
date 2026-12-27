@@ -39,6 +39,7 @@ Texture2D<float2> g_PyramidT : register(t20);          // full res linear depth 
 Texture2D<float4> g_FullNormalT : register(t21);       // full res G-buffer: xyz world normal + 0.5, w material
 RWTexture2D<float2> u_ao : register(u0);  // x, y: AO (y: without sky occlusion, the same here)
 RWTexture2D<float> u_edges : register(u1);
+RWTexture2D<float4> u_bent : register(u2);  // mod: view space bent normal * 0.5 + 0.5, w: linear open cone (optional)
 
 static uint2 g_size;
 
@@ -66,6 +67,35 @@ float3 ViewPosition(float2 uv, float z) {
 float SliceIntegral(float h, float n, float cos_n, float sin_n) {
   float value = 0.25f * (-cos(2.f * h - n) + cos_n + 2.f * h * sin_n);
   return h >= 0.f ? value : -value;
+}
+
+// Antiderivative of cos(theta - n) * (sin(theta), cos(theta)) for the bent normal along a slice:
+// x along ortho_dir, y along view_vec.
+float2 SliceBentAntiderivative(float h, float n, float cos_n, float sin_n) {
+  float s2, c2;
+  sincos(2.f * h - n, s2, c2);
+  return float2(0.5f * h * sin_n - 0.25f * c2, 0.5f * h * cos_n + 0.25f * s2);
+}
+
+// Cosine-weighted visibility (x) and bent normal components along (ortho_dir, view_vec) (yz) over
+// the sectors set in mask, evaluated per run of consecutive set bits.
+float3 MaskVisibilityAndBent(uint mask, float n, float cos_n, float sin_n, bool want_bent) {
+  float vis = 0.f;
+  float2 bent = 0.f.xx;
+  [loop]
+  while (mask != 0u) {
+    const uint first = firstbitlow(mask);
+    const uint after = ~mask & (0xFFFFFFFFu << first);
+    const uint last = after != 0u ? firstbitlow(after) : 32u;
+    const float h0 = n - AO_PI_HALF + AO_PI * float(first) / 32.f;
+    const float h1 = n - AO_PI_HALF + AO_PI * float(last) / 32.f;
+    vis += SliceIntegral(h1, n, cos_n, sin_n) - SliceIntegral(h0, n, cos_n, sin_n);
+    if (want_bent) {
+      bent += SliceBentAntiderivative(h1, n, cos_n, sin_n) - SliceBentAntiderivative(h0, n, cos_n, sin_n);
+    }
+    mask = (last >= 32u) ? 0u : (mask & (0xFFFFFFFFu << last));
+  }
+  return float3(vis, bent);
 }
 
 uint SectorMask(float a, float b, float n) {
@@ -116,21 +146,6 @@ struct AutoContext {
   float falloff_add;
   float n;
 };
-
-// The cosine weighted integral over the sectors set in mask (runs of set bits, telescoped).
-float MaskIntegral(uint mask, float n, float cos_n, float sin_n) {
-  float sum = 0.f;
-  [loop]
-  while (mask != 0u) {
-    const uint first = firstbitlow(mask);
-    const uint after = ~mask & (0xFFFFFFFFu << first);
-    const uint last = after != 0u ? firstbitlow(after) : 32u;
-    sum += SliceIntegral(n - AO_PI_HALF + AO_PI * float(last) / 32.f, n, cos_n, sin_n)
-           - SliceIntegral(n - AO_PI_HALF + AO_PI * float(first) / 32.f, n, cos_n, sin_n);
-    mask = (last >= 32u) ? 0u : (mask & (0xFFFFFFFFu << last));
-  }
-  return sum;
-}
 
 // The foliage occluder on this side ended: its sectors count as one more foliage layer.
 void AutoFlushLeaves(inout AutoSide side, inout uint leaf_once, inout uint leaf_more) {
@@ -234,7 +249,7 @@ uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thicknes
   side.last_front_cos = front_cos;
 
   [branch]
-  if (CUSTOM_AO_DEBUG >= 2.5f) {  // debug views 3 / 4: every sample, also the ones the falloff drops
+  if (CUSTOM_AO_DEBUG >= 2.5f && CUSTOM_AO_DEBUG < 4.5f) {  // debug views 3 / 4: every sample, also the ones the falloff drops
     const float debug_thickness = min(thickness_scale * (side.skipped_run + length(sample_point - side.start)), c.max_thickness);
     debug += float3(1.f, debug_thickness / c.max_thickness, starts ? 1.f : 0.f);
   }
@@ -269,11 +284,15 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   // Debug view 5 (Material IDs): the G-buffer's material category (index >> 5, 0..7) as 0..1, to
   // find out whether foliage has a category of its own (the game's extra thin compensation is on
   // 1 and 7).
-  if (CUSTOM_AO_DEBUG >= 4.5f) {
+  if (CUSTOM_AO_DEBUG >= 4.5f && CUSTOM_AO_DEBUG < 5.5f) {
     const uint material = ((uint)(g_FullNormalT.Load(int3(pixel, 0)).w * 255.f + 0.5f)) >> 5;
     u_ao[pixel] = (float(material) / 7.f).xx;
     return;
   }
+
+  uint2 bent_size;
+  u_bent.GetDimensions(bent_size.x, bent_size.y);
+  const bool write_bent = bent_size.x != 0u;
 
   // Depth edges (XeGTAO) for the spatial denoiser.
   float center_z = LinearDepth(pixel);
@@ -289,6 +308,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   if (center_z <= 0.f) {
     u_ao[pixel] = 1.f.xx;
+    if (write_bent) u_bent[pixel] = float4(0.5f, 0.5f, 1.f, 1.f);
     return;
   }
 
@@ -337,6 +357,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const bool foliage_enabled = CUSTOM_AO_THICKNESS_MODE == 0.f;
 #endif
 
+  float3 bent_sum = 0.f.xxx;
+
   [loop]
   for (uint slice = 0u; slice < slice_count; ++slice) {
     float phi = (float(slice) + noise.x) * (AO_PI / float(slice_count));
@@ -346,6 +368,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
     float3 direction = float3(cos_phi, sin_phi, 0.f);
     float3 ortho_direction = direction - dot(direction, view_vec) * view_vec;
+    float3 ortho_dir = normalize(ortho_direction);
     float3 axis = normalize(cross(ortho_direction, view_vec));
     float3 projected_normal = normal - axis * dot(normal, axis);
     float sign_n = sign(dot(ortho_direction, projected_normal));
@@ -451,38 +474,44 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     // none when fully occluded, 2 when fully open).
 #if AO_AUTO_THICKNESS
     // Not solid: full; behind one foliage occluder: a half; behind more: a quarter.
-    float open = MaskIntegral(~occluded, n, cos_n_s, sin_n_s);
+    float3 open_vb = MaskVisibilityAndBent(~occluded, n, cos_n_s, sin_n_s, write_bent);
     if (foliage_enabled && leaf_once != 0u) {
-      open -= 0.5f * MaskIntegral(leaf_once & ~occluded, n, cos_n_s, sin_n_s);
-      if (leaf_more != 0u) open -= 0.25f * MaskIntegral(leaf_more & ~occluded, n, cos_n_s, sin_n_s);
+      open_vb -= 0.5f * MaskVisibilityAndBent(leaf_once & ~occluded, n, cos_n_s, sin_n_s, write_bent);
+      if (leaf_more != 0u) {
+        open_vb -= 0.25f * MaskVisibilityAndBent(leaf_more & ~occluded, n, cos_n_s, sin_n_s, write_bent);
+      }
     }
 #else
-    float open = 0.f;
-    uint open_bits = ~occluded;
-    [loop]
-    while (open_bits != 0u) {
-      const uint first = firstbitlow(open_bits);
-      const uint closed_after = occluded & (0xFFFFFFFFu << first);
-      const uint last = closed_after != 0u ? firstbitlow(closed_after) : 32u;
-      open += SliceIntegral(n - AO_PI_HALF + AO_PI * float(last) / 32.f, n, cos_n_s, sin_n_s)
-              - SliceIntegral(n - AO_PI_HALF + AO_PI * float(first) / 32.f, n, cos_n_s, sin_n_s);
-      open_bits = (last >= 32u) ? 0u : (open_bits & (0xFFFFFFFFu << last));
-    }
+    float3 open_vb = MaskVisibilityAndBent(~occluded, n, cos_n_s, sin_n_s, write_bent);
 #endif
 
-    visibility += lerp(projected_length, 1.f, 0.05f) * open;
+    const float slice_weight = lerp(projected_length, 1.f, 0.05f);
+    visibility += slice_weight * open_vb.x;
+    if (write_bent) {
+      // Factor 2 on ortho_dir compensates the 1/2 azimuthal average of (v_perp . e_phi) e_phi so an
+      // unoccluded surface recovers the exact geometric normal at every viewing angle.
+      bent_sum += projected_length * (2.f * open_vb.y * ortho_dir + open_vb.z * view_vec);
+    }
   }
 
   visibility /= float(slice_count);
+  const float linear_visibility = saturate(visibility);
   visibility = pow(max(visibility, 1e-6f), cConstant0[4].y * CUSTOM_AO_STRENGTH);
   // Debug views 3 / 4 (Auto): mean thickness relative to the cap (thin dark, walls bright), share of
   // samples starting an occluder (flat floors and walls dark, edges bright).
 #if AO_AUTO_THICKNESS
-  if (CUSTOM_AO_DEBUG >= 2.5f) {
+  if (CUSTOM_AO_DEBUG >= 2.5f && CUSTOM_AO_DEBUG < 4.5f) {
     const float value = CUSTOM_AO_DEBUG < 3.5f ? debug_sums.y : debug_sums.z;
     u_ao[pixel] = (value / max(debug_sums.x, 1.f)).xx;
     return;
   }
 #endif
   u_ao[pixel] = saturate(max(0.03f, visibility)).xx;
+  if (write_bent) {
+    const float bent_len_sq = dot(bent_sum, bent_sum);
+    float3 bent_dir = (bent_len_sq > 1e-6f ? bent_sum * rsqrt(bent_len_sq) : normal);
+    // Convert from GT-VBAO view space (+z forward) to Composite/CORTAO view space (-z forward).
+    bent_dir.z = -bent_dir.z;
+    u_bent[pixel] = float4(bent_dir * 0.5f + 0.5f, linear_visibility);
+  }
 }
