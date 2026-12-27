@@ -642,14 +642,6 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     }
   }
   if (fdw_reason == DLL_PROCESS_ATTACH) {
-    for (const auto& [crc32, code] : point_lights::kShaders) {
-      custom_shaders[crc32] = renodx::mods::shader::CustomShader{
-          .crc32 = crc32,
-          .code = code,
-          .on_replace = &light_prepass::OnPointLightReplace,
-          .on_draw = &light_prepass::OnPointLightDraw,
-      };
-    }
     for (const auto& sun : point_lights::kSuns) {
       custom_shaders[sun.crc32] = renodx::mods::shader::CustomShader{
           .crc32 = sun.crc32,
@@ -673,14 +665,38 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .on_replace = [](reshade::api::command_list*) { return pupils::Enabled(); },
       };
     }
+    // External compressed point/spot/area light pack (renodx\ffxiv-point-lights.pak): validates
+    // zero hash collisions before mutating custom_shaders.
+    light_prepass::LoadPack(h_module);
+    bool point_light_hashes_valid = true;
+    for (const auto& entry : light_prepass::point_light_pack.entries) {
+      if (custom_shaders.contains(entry.crc32)) {
+        point_light_hashes_valid = false;
+        break;
+      }
+    }
+    if (!point_light_hashes_valid) {
+      light_prepass::UnloadPack("conflicting pack hash (sun only)");
+      reshade::log::message(reshade::log::level::warning,
+                            "ffxiv: renodx\\ffxiv-point-lights.pak collides with an existing mod shader; ignoring pack");
+    }
+    for (const auto& entry : light_prepass::point_light_pack.entries) {
+      custom_shaders[entry.crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = entry.crc32,
+          .code = entry.code,
+          .on_replace = &light_prepass::OnPointLightReplace,
+          .on_draw = &light_prepass::OnPointLightDraw,
+      };
+    }
     // External compressed material shader pack (renodx\ffxiv-materials.pak): overrides the ~32
     // overlapping iris shaders with combined pupil + bent-normal/SO/multi-bounce variants.
     // Validate against existing mod hashes before mutating custom_shaders so a corrupt pack can
     // never overwrite unrelated mod passes or leave partial registrations behind.
     material_pack::Load(h_module, &shader_injection);
-    bool pack_hashes_valid = true;
-    for (const auto& entry : material_pack::state.entries) {
+    bool material_hashes_valid = true;
+    for (const auto& entry : material_pack::pack.entries) {
       if (!custom_shaders.contains(entry.crc32)) continue;
+      const bool is_iris = (entry.flags & material_pack::kFlagIris) != 0u;
       bool is_embedded_iris = false;
       for (const auto& [iris_crc32, iris_code] : irises::kShaders) {
         if (iris_crc32 == entry.crc32) {
@@ -688,27 +704,29 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           break;
         }
       }
-      if (!entry.is_iris || !is_embedded_iris) {
-        pack_hashes_valid = false;
+      if (!is_iris || !is_embedded_iris) {
+        material_hashes_valid = false;
         break;
       }
     }
-    if (!pack_hashes_valid) {
+    if (!material_hashes_valid) {
       material_pack::Unload("conflicting pack hash (world only)");
       reshade::log::message(reshade::log::level::warning,
                             "ffxiv: renodx\\ffxiv-materials.pak collides with an existing mod shader; ignoring pack");
     }
-    for (const auto& entry : material_pack::state.entries) {
+    for (const auto& entry : material_pack::pack.entries) {
+      const bool is_iris = (entry.flags & material_pack::kFlagIris) != 0u;
+      const bool has_multi_bounce = (entry.flags & material_pack::kFlagMultiBounce) != 0u;
       bool (*on_replace)(reshade::api::command_list*) = nullptr;
       bool (*on_draw)(reshade::api::command_list*) = nullptr;
-      if (entry.is_iris) {
-        on_replace = (entry.has_multi_bounce ? &material_pack::OnReplace<true, true>
-                                             : &material_pack::OnReplace<true, false>);
-        on_draw = (entry.has_multi_bounce ? &material_pack::OnDraw<true, true> : &material_pack::OnDraw<true, false>);
+      if (is_iris) {
+        on_replace = (has_multi_bounce ? &material_pack::OnReplace<true, true>
+                                       : &material_pack::OnReplace<true, false>);
+        on_draw = (has_multi_bounce ? &material_pack::OnDraw<true, true> : &material_pack::OnDraw<true, false>);
       } else {
-        on_replace = (entry.has_multi_bounce ? &material_pack::OnReplace<false, true>
-                                             : &material_pack::OnReplace<false, false>);
-        on_draw = (entry.has_multi_bounce ? &material_pack::OnDraw<false, true> : &material_pack::OnDraw<false, false>);
+        on_replace = (has_multi_bounce ? &material_pack::OnReplace<false, true>
+                                       : &material_pack::OnReplace<false, false>);
+        on_draw = (has_multi_bounce ? &material_pack::OnDraw<false, true> : &material_pack::OnDraw<false, false>);
       }
       custom_shaders[entry.crc32] = renodx::mods::shader::CustomShader{
           .crc32 = entry.crc32,
@@ -752,8 +770,10 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         time_draws(sun.crc32, performance::SUN_LIGHT);
       }
     }
-    for (const auto& [crc32, code] : point_lights::kShaders) {
-      if (auto* shader = find_shader(crc32)) performance::TimeSpans(shader, performance::POINT_LIGHTS);
+    for (const auto& entry : light_prepass::point_light_pack.entries) {
+      if (auto* shader = find_shader(entry.crc32)) {
+        performance::TimeSpans(shader, performance::POINT_LIGHTS);
+      }
     }
   }
   renodx::mods::shader::Use(fdw_reason, custom_shaders, &shader_injection);
@@ -778,6 +798,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
   } else if (fdw_reason == DLL_PROCESS_DETACH) {
     reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
+    light_prepass::UnloadPack();
     material_pack::Unload();
   }
 

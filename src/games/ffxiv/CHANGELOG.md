@@ -54,12 +54,15 @@ Before a release, `## Unreleased` is renamed to the version.
   composite to steer the diffuse ambient SH probes, bend rough cubemap reflections (by roughness²),
   and apply cone-based specular occlusion to cubemap reflections (plus a *Bent Normals* AO debug
   view).
-- **External Character/Object Material Pack** (`renodx\ffxiv-materials.pak`, built with
-  `scripts/build_material_pack.py`): optional Windows-LZMS compressed pack holding all ~4,000
-  patched character/object material shaders (bent normals, specular occlusion, Jimenez multi-bounce
-  AO, preserving reactive pupils on the ~32 overlapping iris shaders) without inflating the main
-  add-on binary or build time. Loaded automatically at startup when placed next to the add-on;
-  status is shown on the Info page.
+- **External Shader Packs** (`shader_pack.hpp`, `scripts/shader_pack.py`, RXMP v2 LZMS archives
+  placed in `renodx\` next to the add-on; status shown on the Info page):
+  - `renodx\ffxiv-materials.pak` (`scripts/build_material_pack.py`): all 3,997 patched
+    character/object material shaders (bent normals, specular occlusion, Jimenez multi-bounce AO,
+    preserving reactive pupils on the 32 overlapping iris shaders).
+  - `renodx\ffxiv-point-lights.pak` (`scripts/build_point_light_pack.py`): all 1,572 local
+    point/spot/area light shaders moved out of the embedded binary (~35 MB → ~8.9 MB compressed),
+    shrinking `renodx-ffxiv.addon64` from ~41 MB to ~6 MB and cutting clean build times dramatically
+    while keeping the 8 shadowless sun variants embedded.
 - **Point Light Specular** (Lighting, 0–100%, 100 = vanilla; Scope: *Floors* / *Smooth World* /
   *World (Non-Metallic)*): scales only the specular highlight of local point, spot and area lights
   (`o1`) on non-metallic world surfaces (*Floors* targets upward-facing surfaces including

@@ -1514,7 +1514,8 @@ inline renodx::utils::settings::Settings settings = {
                    "Reduces artificial glossy blobs on non-metallic world surfaces from room/fireplace lights\n"
                    "so real SSR reflections show through cleanly, while keeping diffuse lighting, shadows, sun\n"
                    "specular, characters/monsters, semi-transparent draws and metallic surfaces protected\n"
-                   "(metal protection scales linearly with metallic; full at metallic = 1).",
+                   "(metal protection scales linearly with metallic; full at metallic = 1).\n"
+                   "Requires renodx\\ffxiv-point-lights.pak alongside the add-on.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },
@@ -1590,7 +1591,7 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Contact Shadows: Point Lights",
         .section = "Lighting (Experimental)",
         .tooltip = "Also trace contact shadows for lamps, torches, spot and area lights (interiors, night).\n"
-                   "Costs more where many lights overlap.",
+                   "Costs more where many lights overlap. Requires renodx\\ffxiv-point-lights.pak.",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },

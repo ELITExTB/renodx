@@ -1,10 +1,10 @@
 /*
- * The light pre-pass lights the mod replaces (point_lights.hpp: diffuse BRDF, contact shadows, sky
- * occlusion) and the material G-buffers they need (not all of them bind them): captured at the sun
- * draw, which comes first in the light pre-pass, and pushed to t20/t21. Every sun variant captures
- * (the shadowless ones from point_lights::kSuns bind them at t3 or t5); kGBuffer1Slot is its
- * G-buffer 1 register (G-buffer 2 follows). Dropped at present: stale views would show whatever the
- * game reuses those textures for.
+ * The light pre-pass lights the mod replaces (external renodx\ffxiv-point-lights.pak for local
+ * lights, embedded point_lights::kSuns for the 8 shadowless sun variants) and the material
+ * G-buffers they need (not all of them bind them): captured at the sun draw, which comes first in
+ * the light pre-pass, and pushed to t20/t21. Every sun variant captures (the shadowless ones from
+ * point_lights::kSuns bind them at t3 or t5); kGBuffer1Slot is its G-buffer 1 register (G-buffer 2
+ * follows). Dropped at present: stale views would show whatever the game reuses those textures for.
  */
 
 #pragma once
@@ -12,22 +12,39 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <string>
+#include <utility>
 
 #include <include/reshade.hpp>
 
 #include "../../utils/state.hpp"
+#include "./shader_pack.hpp"
 #include "./shared.h"
 #include "./sky_occlusion.hpp"
 
 namespace light_prepass {
 
 inline ShaderInjectData* injection = nullptr;
+inline shader_pack::Pack point_light_pack;
 
 struct GBuffers {
   reshade::api::resource_view gbuffer1 = {0u};
   reshade::api::resource_view gbuffer2 = {0u};
 };
 inline GBuffers gbuffers;
+
+inline const std::string& PackStatusText() {
+  return point_light_pack.StatusText();
+}
+
+inline void UnloadPack(std::string status_text = "not installed (sun only)") {
+  shader_pack::Unload(&point_light_pack, std::move(status_text));
+}
+
+inline void LoadPack(HMODULE addon_module) {
+  shader_pack::Load(&point_light_pack, addon_module, L"ffxiv-point-lights.pak", "ffxiv-point-lights.pak",
+                    0u, "sun only");
+}
 
 template <uint32_t kGBuffer1Slot>
 bool OnSunLightDraw(reshade::api::command_list* cmd_list) {

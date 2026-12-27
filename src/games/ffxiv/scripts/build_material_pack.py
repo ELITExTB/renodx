@@ -1,31 +1,26 @@
 #!/usr/bin/env python3
 """Builds the external compressed material shader pack (renodx/ffxiv-materials.pak).
 
-Translates every character/object material pixel shader reading both g_AmbientParam and
-g_SamplerOcclusion (excluding Composite_0x3ED01E99) straight from the fxc disassembly via
-asm_to_hlsl.py, patches it for:
+Disassembles every CRC32-verified character/object material pixel shader reading both g_AmbientParam
+and g_SamplerOcclusion (excluding Composite_0x3ED01E99) in memory via d3dcompiler_47.dll, translates
+it with bit-exact DXBC literals via asm_to_hlsl.py, patches it for:
   - Full-res bent normals (t24) steering diffuse L1 SH probes and bending rough cubemap IBL
   - Cone-based specular occlusion (CosineCapOverlap) on cubemap IBL
   - Jimenez et al. (2016) multi-bounce diffuse AO (on shaders with colored diffuse AO)
   - Reactive pupils (CUSTOM_PUPIL_SCALE) preserved on the ~32 overlapping iris shaders
 compiles all variants in parallel with fxc.exe, and packs the DXBC bytecodes into a single
-Windows-LZMS compressed archive read at startup by material_pack.hpp.
+Windows-LZMS compressed RXMP v2 archive read at startup by material_pack.hpp / shader_pack.hpp.
 
 Usage:
-  python build_material_pack.py <asm folder> <output pak> [--dry-run] [--fxc <path>] [--cache <dir>] [--jobs <N>]
+  python build_material_pack.py <cso or asm folder> <output pak> [--dry-run] [--fxc <path>] [--cache <dir>] [--jobs <N>] [--allow-removals]
 """
 
 import argparse
 import concurrent.futures
 import csv
-import ctypes
-import hashlib
 import os
 import pathlib
 import re
-import shutil
-import struct
-import subprocess
 import sys
 import time
 import zlib
@@ -35,17 +30,11 @@ GAME_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import asm_to_hlsl
 import generate_from_asm
+import shader_pack
 
-PAK_MAGIC = b"RXMP"
-PAK_VERSION = 2
-PAK_ALGO_LZMS = 5  # COMPRESS_ALGORITHM_LZMS (Windows cabinet.dll)
 PAK_FLAG_IRIS = 1
 PAK_FLAG_MULTIBOUNCE = 2
 PAK_KNOWN_FLAGS = PAK_FLAG_IRIS | PAK_FLAG_MULTIBOUNCE
-PAK_MAX_ENTRIES = 65536
-PAK_MIN_DXBC_BYTES = 32
-PAK_MAX_PACK_BYTES = 256 * 1024 * 1024
-PAK_MAX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 
 PAT_SH = re.compile(
     r"(?P<indent>  )(?P<out>r\d+)\.x = saturate\(dot\((?P<vec>r\d+)\.xyzw, g_AmbientParam\.param\.sh\.param\[0\]\.xyzw\)\);\n"
@@ -77,12 +66,6 @@ PAT_AO_SQUARE = re.compile(
     r"  (?P<ao>r\d+\.[xyzw]) = (?P=ao) \* (?P=ao) \+ -1\.0;\n"
     r"(?:[^\n]*\n){0,4}"
     r"  (?P<ao_out>r\d+\.[xyzw]) = saturate\([^;\n]*\b(?P=ao)\b[^;\n]*\);")
-
-
-def IsMaterialShader(asm_text: str, hash_str: str) -> bool:
-  if hash_str == "0x3ED01E99":
-    return False
-  return "g_AmbientParam" in asm_text and "g_SamplerOcclusion" in asm_text
 
 
 def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
@@ -243,7 +226,6 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
   if spec_match_span is None:
     raise ValueError(f"no specular use of {ao_splat} before overwrite")
 
-  # Assemble edits as (start, end, replacement) and apply in reverse offset order
   edits: list[tuple[int, int, str]] = []
 
   bent_init = (
@@ -258,25 +240,22 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
       f"  const float4 _mod_bent_r = float4(BendRoughReflection({r_reg}.xyz, _mod_refl_dir, _mod_bent_normal, _mod_roughness, _mod_has_bent), 1.f);\n"
   )
 
-  # Insert bent_init before first_pos, and refl_bend before first_r_pos (combined if identical)
   if first_pos == first_r_pos:
     edits.append((first_r_pos, first_r_pos, bent_init + refl_bend))
   else:
     edits.append((first_pos, first_pos, bent_init))
     edits.append((first_r_pos, first_r_pos, refl_bend))
 
-  # Replace diffuse SH lookup vector with MixBentShNormal(...)
   sh_out = sh_diff.group("out")
-  sh_replacement = (
+  edits.append((
+      sh_diff.start(),
+      sh_diff.end(),
       "  const float4 _mod_diffuse_sh_n = MixBentShNormal(_mod_geom_normal, _mod_bent_normal, _mod_has_bent);\n"
       f"  {sh_out}.x = saturate(dot(_mod_diffuse_sh_n, g_AmbientParam.param.sh.param[0].xyzw));\n"
       f"  {sh_out}.y = saturate(dot(_mod_diffuse_sh_n, g_AmbientParam.param.sh.param[1].xyzw));\n"
-      f"  {sh_out}.z = saturate(dot(_mod_diffuse_sh_n, g_AmbientParam.param.sh.param[2].xyzw));"
-  )
-  edits.append((sh_diff.start(), sh_diff.end(), sh_replacement))
+      f"  {sh_out}.z = saturate(dot(_mod_diffuse_sh_n, g_AmbientParam.param.sh.param[2].xyzw));",
+  ))
 
-  # Use _mod_bent_r exclusively for IBL reflection lookups (SH, optional skySh, and InverseViewMatrix),
-  # leaving r_reg intact for any later direct-light / sheen uses of the geometric reflection vector.
   refl_out = sh_refl.group("out")
   edits.append((
       sh_refl.start(),
@@ -309,7 +288,6 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
       f"  {inv_w}.z = dot(g_CameraParameter.m_InverseViewMatrix._m20_m21_m22, _mod_bent_r.xyz);",
   ))
 
-  # Insert multi-bounce diffuse AO upgrade right after exp2(...)
   if has_multibounce and ao_insert_pos is not None:
     edits.append((
         ao_insert_pos,
@@ -317,17 +295,16 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
         f"\n  {ao_tmp} = ComputeMaterialDiffuseAo({ao_tmp}, {ao_scalar}, {ao_albedo});",
     ))
 
-  # Replace specular IBL scalar AO multiply with cone-based specular occlusion
   spec_start, spec_end, spec_line = spec_match_span
   patched_spec_line = splat_pat.sub("_mod_spec_occ.xxx", spec_line, count=1)
-  spec_replacement = (
+  edits.append((
+      spec_start,
+      spec_end,
       f"  const float _mod_spec_occ = ComputeBentSpecularOcclusion({ao_scalar}, _mod_geom_normal, _mod_refl_dir, "
       "_mod_bent_normal, _mod_bent_openness, _mod_roughness, _mod_has_bent);\n"
-      + patched_spec_line
-  )
-  edits.append((spec_start, spec_end, spec_replacement))
+      + patched_spec_line,
+  ))
 
-  # Verify all non-empty replacement spans are strictly disjoint before applying in reverse order.
   ordered = sorted(edits, key=lambda e: (e[0], e[1]))
   prev_end = -1
   for start, end, _ in ordered:
@@ -337,141 +314,11 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
   for start, end, repl in reversed(ordered):
     hlsl = hlsl[:start] + repl + hlsl[end:]
 
-  # Prepend header include + bent normal texture declaration at t24 (max native material slot is t22)
   preamble = (
       '#include "ao_bent_common.hlsli"\n'
       "Texture2D<float4> g_ModBentNormalT : register(t24);\n\n"
   )
   return preamble + hlsl, is_iris, has_multibounce
-
-
-def FindFxc() -> str | None:
-  found = shutil.which("fxc.exe") or shutil.which("fxc")
-  if found:
-    return found
-  sdk_root = pathlib.Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
-  if sdk_root.exists():
-    for candidate in sorted(sdk_root.glob("10.*/x64/fxc.exe"), reverse=True):
-      return str(candidate)
-  return None
-
-
-def CompressLzms(raw: bytes) -> bytes:
-  cab = ctypes.windll.cabinet
-  comp = ctypes.c_void_p()
-  if not cab.CreateCompressor(PAK_ALGO_LZMS, None, ctypes.byref(comp)):
-    raise RuntimeError("cabinet.dll CreateCompressor(LZMS) failed")
-  try:
-    needed = ctypes.c_size_t(0)
-    cab.Compress(comp, raw, len(raw), None, 0, ctypes.byref(needed))
-    if needed.value == 0:
-      raise RuntimeError("cabinet.dll Compress size query returned 0")
-    buf = ctypes.create_string_buffer(needed.value)
-    written = ctypes.c_size_t(0)
-    if not cab.Compress(comp, raw, len(raw), buf, needed.value, ctypes.byref(written)):
-      raise RuntimeError("cabinet.dll Compress(LZMS) failed")
-    return buf.raw[:written.value]
-  finally:
-    cab.CloseCompressor(comp)
-
-
-class _ID3DBlobVtbl(ctypes.Structure):
-  _fields_ = [
-      ("QueryInterface", ctypes.c_void_p),
-      ("AddRef", ctypes.c_void_p),
-      ("Release", ctypes.CFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)),
-      ("GetBufferPointer", ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)),
-      ("GetBufferSize", ctypes.CFUNCTYPE(ctypes.c_size_t, ctypes.c_void_p)),
-  ]
-
-
-class _ID3DBlob(ctypes.Structure):
-  _fields_ = [("lpVtbl", ctypes.POINTER(_ID3DBlobVtbl))]
-
-
-_D3DCOMPILER_DLL = None
-
-
-def DisassembleDxbc(cso_bytes: bytes) -> str:
-  """Disassembles CRC-verified DXBC bytes in memory via d3dcompiler_47.dll (D3DDisassemble)."""
-  global _D3DCOMPILER_DLL
-  if _D3DCOMPILER_DLL is None:
-    _D3DCOMPILER_DLL = ctypes.WinDLL("d3dcompiler_47.dll")
-    _D3DCOMPILER_DLL.D3DDisassemble.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_size_t,
-        ctypes.c_uint,
-        ctypes.c_char_p,
-        ctypes.POINTER(ctypes.POINTER(_ID3DBlob)),
-    ]
-    _D3DCOMPILER_DLL.D3DDisassemble.restype = ctypes.c_long
-  blob = ctypes.POINTER(_ID3DBlob)()
-  hr = _D3DCOMPILER_DLL.D3DDisassemble(cso_bytes, len(cso_bytes), 0, None, ctypes.byref(blob))
-  if hr != 0 or not blob:
-    raise RuntimeError(f"D3DDisassemble failed with HRESULT 0x{hr & 0xFFFFFFFF:08X}")
-  try:
-    vt = blob.contents.lpVtbl.contents
-    ptr = vt.GetBufferPointer(blob)
-    sz = vt.GetBufferSize(blob)
-    return ctypes.string_at(ptr, sz).decode("utf-8", errors="replace").rstrip("\x00")
-  finally:
-    blob.contents.lpVtbl.contents.Release(blob)
-
-
-def ReadExistingPakHashes(pak_path: pathlib.Path) -> set[int] | None:
-  """Reads hash set from an existing .pak baseline (v1 or v2).
-
-  Returns None ONLY when pak_path does not exist. Any existing file that fails full header, CRC32,
-  size-limit, contiguous-offset, or DXBC container validation raises ValueError so a damaged
-  baseline can never silently disable the hash-removal guard.
-  """
-  if not pak_path.exists():
-    return None
-  if not pak_path.is_file():
-    raise ValueError(f"existing pack path is not a regular file: {pak_path}")
-  file_size = pak_path.stat().st_size
-  if file_size < 32 or file_size > PAK_MAX_PACK_BYTES:
-    raise ValueError(f"existing pack has invalid file size ({file_size} bytes)")
-  raw = pak_path.read_bytes()
-  magic, ver, cnt, algo, usz, csz, crc, flg = struct.unpack_from("<4sIIIIIII", raw, 0)
-  comp = raw[32:]
-  if (magic != PAK_MAGIC or ver not in (1, PAK_VERSION) or algo != PAK_ALGO_LZMS or flg != 0
-      or cnt == 0 or cnt > PAK_MAX_ENTRIES
-      or usz > PAK_MAX_UNCOMPRESSED_BYTES or usz < cnt * (16 + PAK_MIN_DXBC_BYTES)
-      or len(comp) != csz):
-    raise ValueError("existing pack header failed validation")
-  if (zlib.crc32(comp) & 0xFFFFFFFF) != crc:
-    raise ValueError("existing pack CRC32 mismatch")
-  cab = ctypes.windll.cabinet
-  decomp = ctypes.c_void_p()
-  if not cab.CreateDecompressor(PAK_ALGO_LZMS, None, ctypes.byref(decomp)):
-    raise ValueError("cabinet.dll CreateDecompressor failed while reading existing pack")
-  try:
-    buf = ctypes.create_string_buffer(usz)
-    out = ctypes.c_size_t(0)
-    if not cab.Decompress(decomp, comp, len(comp), buf, usz, ctypes.byref(out)) or out.value != usz:
-      raise ValueError("existing pack LZMS decompression failed")
-    data = buf.raw
-  finally:
-    cab.CloseDecompressor(decomp)
-
-  table_bytes = cnt * 16
-  blob_bytes = usz - table_bytes
-  hashes: set[int] = set()
-  expected_offset = 0
-  for i in range(cnt):
-    h, off, sz, ef = struct.unpack_from("<IIII", data, i * 16)
-    if (h == 0 or h in hashes or (ef & ~PAK_KNOWN_FLAGS) != 0
-        or off != expected_offset or sz < PAK_MIN_DXBC_BYTES or sz > blob_bytes - off):
-      raise ValueError(f"existing pack entry {i} failed index validation")
-    dxbc = data[table_bytes + off : table_bytes + off + sz]
-    if dxbc[:4] != b"DXBC" or struct.unpack_from("<I", dxbc, 24)[0] != sz:
-      raise ValueError(f"existing pack entry {i} (0x{h:08X}) failed DXBC container check")
-    hashes.add(h)
-    expected_offset += sz
-  if expected_offset != blob_bytes:
-    raise ValueError("existing pack payload does not match entry table coverage")
-  return hashes
 
 
 def ProcessOne(args: tuple[str, str, str | None, str | None, str, bool]) -> tuple[str, int, bytes | None, str | None]:
@@ -485,7 +332,7 @@ def ProcessOne(args: tuple[str, str, str | None, str | None, str, bool]) -> tupl
   if actual_crc != expected_crc:
     return (hash_str, 0, None, f"CSO CRC32 mismatch: file={hash_str} actual=0x{actual_crc:08X}")
   try:
-    asm_text = DisassembleDxbc(cso_bytes)
+    asm_text = shader_pack.DisassembleDxbc(cso_bytes)
     hlsl = asm_to_hlsl.TranslateText(asm_text, cso_path_in.name, cso_bytes=cso_bytes)
     patched, is_iris, has_multibounce = PatchMaterialHlsl(hlsl, asm_text)
   except Exception as e:
@@ -495,31 +342,14 @@ def ProcessOne(args: tuple[str, str, str | None, str | None, str, bool]) -> tupl
   if dry_run:
     return (hash_str, flags, b"", None)
 
-  key = hashlib.sha256((include_hash + patched).encode("utf-8")).hexdigest()[:20]
-  cache_dir = pathlib.Path(cache_dir_str)
-  cso_path = cache_dir / f"{hash_str}_{key}.cso"
-  if cso_path.exists():
-    return (hash_str, flags, cso_path.read_bytes(), None)
-
-  hlsl_path = cache_dir / f"{hash_str}_{key}.hlsl"
-  hlsl_path.write_text(patched, encoding="utf-8")
-  try:
-    proc = subprocess.run(
-        [fxc_path, "/nologo", "/T", "ps_5_0", "/E", "main", "/O3", "/I", str(GAME_DIR), "/Fo", str(cso_path), str(hlsl_path)],
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0 or not cso_path.exists():
-      err = (proc.stderr or proc.stdout or "").strip().splitlines()
-      return (hash_str, flags, None, f"fxc: {'; '.join(err[:3])}")
-    return (hash_str, flags, cso_path.read_bytes(), None)
-  finally:
-    hlsl_path.unlink(missing_ok=True)
+  blob, err = shader_pack.CompileCachedPs50(
+      fxc_path, pathlib.Path(cache_dir_str), GAME_DIR, hash_str, include_hash, patched)
+  return (hash_str, flags, blob, err)
 
 
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("asm_dir", type=pathlib.Path, help="Folder containing 0x????????.ps_5_0.asm files")
+  parser.add_argument("source_dir", type=pathlib.Path, help="Dump cso/ or asm/ folder")
   parser.add_argument("output_pak", type=pathlib.Path, help="Output .pak path (e.g. renodx/ffxiv-materials.pak)")
   parser.add_argument("--dry-run", action="store_true", help="Translate and patch all shaders without running fxc")
   parser.add_argument("--fxc", type=str, default=None, help="Path to fxc.exe")
@@ -531,12 +361,12 @@ def main() -> int:
 
   fxc_path = None
   if not args.dry_run:
-    fxc_path = args.fxc or FindFxc()
+    fxc_path = args.fxc or shader_pack.FindFxc()
     if not fxc_path:
       print("error: fxc.exe not found (pass --fxc)", file=sys.stderr)
       return 1
 
-  cso_dir = args.asm_dir if args.asm_dir.name.lower() == "cso" else (args.asm_dir.parent / "cso")
+  cso_dir = args.source_dir if args.source_dir.name.lower() == "cso" else (args.source_dir.parent / "cso")
   if not cso_dir.is_dir():
     print(f"error: DXBC cso folder not found at {cso_dir}", file=sys.stderr)
     return 1
@@ -589,7 +419,7 @@ def main() -> int:
     return 1
 
   try:
-    existing_hashes = ReadExistingPakHashes(args.output_pak)
+    existing_hashes = shader_pack.ReadExistingPakHashes(args.output_pak, PAK_KNOWN_FLAGS)
   except ValueError as e:
     if not args.allow_removals:
       print(f"aborted: existing baseline {args.output_pak} is invalid ({e}); "
@@ -606,20 +436,12 @@ def main() -> int:
         print(f"  0x{h:08X}", file=sys.stderr)
       return 1
 
-  # Hash shared headers included by the generated shaders so cache invalidates automatically on edits.
-  header_hasher = hashlib.sha256()
-  for dep in (GAME_DIR / "ao_bent_common.hlsli", GAME_DIR / "shared.h"):
-    header_hasher.update(dep.read_bytes())
-  include_hash = header_hasher.hexdigest()
-
+  include_hash = shader_pack.HashDependencies([GAME_DIR / "ao_bent_common.hlsli", GAME_DIR / "shared.h"])
   cache_dir = args.cache or (GAME_DIR / ".material_pack_cache")
   if not args.dry_run:
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-  work = [
-      (h, p, fxc_path, str(cache_dir), include_hash, args.dry_run)
-      for h, p in candidates
-  ]
+  work = [(h, p, fxc_path, str(cache_dir), include_hash, args.dry_run) for h, p in candidates]
   results: list[tuple[int, int, bytes]] = []
   errors: list[str] = []
   iris_count = 0
@@ -648,39 +470,11 @@ def main() -> int:
           f"in {time.perf_counter() - t0:.1f}s")
     return 0
 
-  results.sort(key=lambda item: item[0])
-  table = bytearray()
-  blobs = bytearray()
-  offset = 0
-  for crc32, flags, blob in results:
-    table += struct.pack("<IIII", crc32, offset, len(blob), flags)
-    blobs += blob
-    offset += len(blob)
-
-  uncompressed = bytes(table) + bytes(blobs)
-  print(f"Compressing {len(uncompressed) / 1e6:.2f} MB with Windows LZMS...", flush=True)
-  compressed = CompressLzms(uncompressed)
-  payload_crc = zlib.crc32(compressed) & 0xFFFFFFFF
-
-  header = struct.pack(
-      "<4sIIIIIII",
-      PAK_MAGIC,
-      PAK_VERSION,
-      len(results),
-      PAK_ALGO_LZMS,
-      len(uncompressed),
-      len(compressed),
-      payload_crc,
-      0,
-  )
-  args.output_pak.parent.mkdir(parents=True, exist_ok=True)
-  tmp_pak = args.output_pak.with_suffix(args.output_pak.suffix + ".tmp")
-  tmp_pak.write_bytes(header + compressed)
-  tmp_pak.replace(args.output_pak)
-
+  print("Compressing with Windows LZMS...", flush=True)
+  uncomp_bytes, total_bytes = shader_pack.WritePak(args.output_pak, results)
   print(f"Wrote {args.output_pak}: {len(results)} shaders ({iris_count} iris), "
-        f"{len(uncompressed) / 1e6:.2f} MB -> {(len(header) + len(compressed)) / 1e6:.2f} MB "
-        f"({100.0 * len(compressed) / len(uncompressed):.1f}%) in {time.perf_counter() - t0:.1f}s")
+        f"{uncomp_bytes / 1e6:.2f} MB -> {total_bytes / 1e6:.2f} MB "
+        f"({100.0 * (total_bytes - 32) / uncomp_bytes:.1f}%) in {time.perf_counter() - t0:.1f}s")
   return 0
 
 

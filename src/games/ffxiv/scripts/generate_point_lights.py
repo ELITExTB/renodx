@@ -1,30 +1,15 @@
 #!/usr/bin/env python3
-"""Generates the light pre-pass light wrappers in point_lights/ and point_lights.hpp.
-
-FFXIV draws every point, spot and area light of the light pre-pass with its own pixel shader
-permutation (1640 as of 7.x). The mod wraps each of them: the original shader becomes LightMain(),
-and a new main() scales its output by the diffuse BRDF (point_light_common.hlsli) and by the
-contact shadows (screen_space_shadows.hlsli).
+"""Generates the embedded shadowless sun wrappers in point_lights/Sun_*.hlsl and point_lights.hpp,
+and provides the shared Generate() / IsLightShader() / IsShadowlessSun() wrapper logic imported by
+scripts/build_point_light_pack.py (which builds renodx/ffxiv-point-lights.pak for all 1,572 local
+point/spot/area lights directly from CRC32-verified .cso binaries).
 
 Usage after a game patch:
-  1. Dump the game's shaders with the RenoDX DevKit and decompile them with 3Dmigoto
-     (cmd_Decompiler.exe -D *.cso), so the folder holds 0x????????.ps_5_0.hlsl files.
-     3Dmigoto fails on about half of the light shaders. Translate their disassembly (the DevKit's
-     .asm dump) with asm_to_hlsl.py: python asm_to_hlsl.py <asm folder> <out folder> g_LightParam
-  2. python generate_point_lights.py [--allow-removals] <decompiled folder> [<translated folder> ...]
-     Writes point_lights/Light_0x????????.ps_5_0.hlsl and point_lights.hpp next to this folder.
-     A hash in several folders is taken from the first one that generates cleanly. If existing
-     light or sun hashes would be dropped (e.g. partial dump folder), the script aborts before
-     modifying anything unless --allow-removals is passed.
-  3. Build the ffxiv target. A shader that fails to compile usually means 3Dmigoto produced a
-     new decompile quirk; extend FixDecompile() below.
-
-Selection (a light pre-pass light shader):
-  - reads g_LightParam, writes two targets (LightDiffuse, LightSpecular),
-  - samples the depth and G-buffer 0,
-  - is not one of the sun shaders (cloud shadow / directional shadow / underwater / fake specular
-    params, those are hand ported in the game folder),
-  - scales by m_DiffuseColor.
+  1. Embedded shadowless suns (8 wrapped + 6 capture-only):
+       python generate_point_lights.py [--allow-removals] <decompiled folder> [<translated folder> ...]
+     Writes point_lights/Sun_0x????????.ps_5_0.hlsl and point_lights.hpp (kSuns only).
+  2. External local point/spot/area lights pack:
+       python build_point_light_pack.py <cso folder> <output pak>
 """
 
 import pathlib
@@ -216,7 +201,6 @@ def main() -> int:
       sources.setdefault(path.name.upper(), []).append(path)
 
   hand_ported = {re.search(r"0x[0-9A-F]{8}", p.name).group(0) for p in GAME_DIR.glob("*_0x*.ps_5_0.hlsl")}
-  hashes = []
   suns = []  # (crc, G-buffer 1 register, wrapped)
   pending_writes: dict[str, str] = {}  # file name -> HLSL source, written only if generation succeeds
   skipped = []
@@ -226,71 +210,57 @@ def main() -> int:
     generated = False
     for path in sources[name]:
       src = path.read_text(errors="replace")
-      sun = IsShadowlessSun(src) and crc not in hand_ported
-      if not sun and not IsLightShader(src):
+      if not (IsShadowlessSun(src) and crc not in hand_ported):
         continue
       matched = True
-      out = Generate(src, sun)
+      out = Generate(src, sun=True)
       if out is None:
         continue
-      if sun:
-        slot = re.search(r"g_SamplerGBuffer1_T\s*:\s*register\(t(\d+)\)", FixDecompile(src)).group(1)
-        if slot not in ("3", "5"):  # addon.cpp instantiates OnSunLightDraw<3u> / <5u> only
-          raise SystemExit(f"{crc}: G-buffer 1 at t{slot}, add OnSunLightDraw<{slot}u> to addon.cpp")
-        # Without m_DiffuseColor the variant only draws the fake specular lights (no sun light, o0 = 0):
-        # nothing to wrap, only its G-buffers are captured for the point lights.
-        wrapped = "m_DiffuseColor.xyz" in src.split("void main")[1]
-        if wrapped:
-          pending_writes[f"Sun_{crc}.ps_5_0.hlsl"] = out
-        suns.append((crc, slot, wrapped))
-      else:
-        pending_writes[f"Light_{crc}.ps_5_0.hlsl"] = out
-        hashes.append(crc)
+      slot = re.search(r"g_SamplerGBuffer1_T\s*:\s*register\(t(\d+)\)", FixDecompile(src)).group(1)
+      if slot not in ("3", "5"):  # addon.cpp instantiates OnSunLightDraw<3u> / <5u> only
+        raise SystemExit(f"{crc}: G-buffer 1 at t{slot}, add OnSunLightDraw<{slot}u> to addon.cpp")
+      # Without m_DiffuseColor the variant only draws the fake specular lights (no sun light, o0 = 0):
+      # nothing to wrap, only its G-buffers are captured for the point lights.
+      wrapped = "m_DiffuseColor.xyz" in src.split("void main")[1]
+      if wrapped:
+        pending_writes[f"Sun_{crc}.ps_5_0.hlsl"] = out
+      suns.append((crc, slot, wrapped))
       generated = True
       break
     if matched and not generated:
       skipped.append(crc)
 
-  if not hashes or skipped:
+  if not suns or skipped:
     if skipped:
-      print(f"aborted before writing: {len(skipped)} matched shader(s) failed Generate(): {', '.join(skipped)}",
+      print(f"aborted before writing: {len(skipped)} matched sun shader(s) failed Generate(): {', '.join(skipped)}",
             file=sys.stderr)
     else:
-      print("aborted before writing: no light shaders matched (wrong input folder or incompatible dump format)",
+      print("aborted before writing: no shadowless sun shaders matched (wrong input folder or incompatible dump format)",
             file=sys.stderr)
     return 1
 
-  # Check whether any existing light or sun hash (including capture-only suns in point_lights.hpp)
-  # or wrapper file would be dropped; abort before touching the filesystem unless --allow-removals.
   current = set(pending_writes)
-  existing_lights: set[str] = set()
   existing_suns: set[str] = set()
   if HEADER.exists():
     header_text = HEADER.read_text(errors="replace")
-    kshaders_match = re.search(r"kShaders\[\]\s*=\s*\{(.*?)\};", header_text, re.S)
-    if kshaders_match:
-      existing_lights.update(re.findall(r"\{(0x[0-9A-Fa-f]{8}),", kshaders_match.group(1)))
     ksuns_match = re.search(r"kSuns\[\]\s*=\s*\{(.*?)\};", header_text, re.S)
     if ksuns_match:
       existing_suns.update(re.findall(r"\{(0x[0-9A-Fa-f]{8}),", ksuns_match.group(1)))
   removed_files: list[str] = []
   if OUT_DIR.exists():
-    for old in sorted(OUT_DIR.glob("*_0x*.ps_5_0.hlsl")):
-      m = re.match(r"(Light|Sun)_(0x[0-9A-Fa-f]{8})\.ps_5_0\.hlsl$", old.name)
+    for old in sorted(OUT_DIR.glob("Sun_0x*.ps_5_0.hlsl")):
+      m = re.match(r"Sun_(0x[0-9A-Fa-f]{8})\.ps_5_0\.hlsl$", old.name)
       if m:
-        (existing_lights if m.group(1) == "Light" else existing_suns).add(m.group(2))
+        existing_suns.add(m.group(1))
       if old.name not in current:
         removed_files.append(old.name)
-  dropped_lights = sorted(existing_lights - set(hashes))
   dropped_suns = sorted(existing_suns - {crc for crc, _, _ in suns})
-  if (dropped_lights or dropped_suns or removed_files) and not allow_removals:
-    print("aborted before writing: existing entries would be removed (pass --allow-removals to accept):",
+  if (dropped_suns or removed_files) and not allow_removals:
+    print("aborted before writing: existing sun entries would be removed (pass --allow-removals to accept):",
           file=sys.stderr)
-    if dropped_lights:
-      print(f"  dropped light hashes ({len(dropped_lights)}): {', '.join(dropped_lights)}", file=sys.stderr)
     if dropped_suns:
       print(f"  dropped sun hashes ({len(dropped_suns)}): {', '.join(dropped_suns)}", file=sys.stderr)
-    if removed_files and not dropped_lights and not dropped_suns:
+    if removed_files and not dropped_suns:
       print(f"  removed wrapper files ({len(removed_files)}): {', '.join(removed_files)}", file=sys.stderr)
     return 1
 
@@ -299,29 +269,26 @@ def main() -> int:
     (OUT_DIR / filename).write_text(content)
 
   removed = 0
-  # By file name: a variant that moved between Light_ and Sun_ leaves its old file behind otherwise.
-  for old in OUT_DIR.glob("*_0x*.ps_5_0.hlsl"):
+  for old in OUT_DIR.glob("Sun_0x*.ps_5_0.hlsl"):
     if old.name not in current:
       old.unlink()
       removed += 1
 
-  entries = "".join(f"    {{{h}, __{h}}},\n" for h in hashes)
   sun_entries = "".join(f"    {{{h}, {f'__{h}' if wrapped else '{}'}, {slot}u}},\n" for h, slot, wrapped in suns)
   HEADER.write_text(
-      "// Generated by scripts/generate_point_lights.py: light pre-pass point/spot/plane light shaders with\n"
-      f"// the diffuse BRDF and contact shadow wrapper (see point_lights/*.hlsl). {len(hashes)} variants.\n"
-      "#pragma once\n\n#include <cstdint>\n#include <span>\n#include <utility>\n\n"
+      "// Generated by scripts/generate_point_lights.py: shadowless sun variants (point_lights/Sun_*.hlsl).\n"
+      "// Local point/spot/area light shaders (1,572 variants) are compiled offline into the external\n"
+      "// compressed pack renodx\\ffxiv-point-lights.pak by scripts/build_point_light_pack.py.\n"
+      "#pragma once\n\n#include <cstdint>\n#include <span>\n\n"
       "namespace point_lights {\n"
-      "inline const std::pair<uint32_t, std::span<const uint8_t>> kShaders[] = {\n"
-      f"{entries}}};\n\n"
       "// Sun variants without the directional shadow map: hash, code (Sun_*.hlsl, empty: fake specular only,\n"
       "// not replaced), G-buffer 1 register.\n"
       "struct SunShader {\n  uint32_t crc32;\n  std::span<const uint8_t> code;\n  uint32_t gbuffer1_slot;\n};\n"
       "inline const SunShader kSuns[] = {\n"
       f"{sun_entries}}};\n}}  // namespace point_lights\n")
 
-  print(f"{len(hashes)} light and {sum(w for _, _, w in suns)} sun shaders generated "
-        f"({len(suns)} sun variants captured), {removed} old ones removed")
+  print(f"{sum(w for _, _, w in suns)} sun shaders generated ({len(suns)} sun variants captured), "
+        f"{removed} old ones removed")
   return 0
 
 

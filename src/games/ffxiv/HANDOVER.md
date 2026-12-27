@@ -216,15 +216,18 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   specular lights), `0xEEB01C17` (2), `SunLightFakeSpecular_0xEFF706B6` (1), `SunLight_0xABA675C4`
   (semi transparent), underwater `0x5FA9D33C`, `0x0E4B9506`, `0x71EEC21F`, `0x6A2EEAD2`.
   The fake specular lights share `sun_fake_specular.hlsli` (`SUN_FAKE_SPECULAR_COUNT`).
-- **Generated wrappers** (`point_lights/`, `point_lights.hpp`, `scripts/generate_point_lights.py`):
-  - `Light_*.hlsl`: 1573 light pre-pass lights (point/spot/plane). The original becomes
-    `LightMain()`, `main()` scales by `PointLightBrdfScale` and the contact shadows. Replaced only
-    while a BRDF other than Lambert or point light contact shadows are on (`OnPointLightReplace`).
-    Material G-buffers are captured at the sun draw and pushed to t20/t21.
-  - `Sun_*.hlsl`: 7 sun variants without the directional shadow map (fake specular or underwater),
-    always replaced.
-  - 6 more "sun" variants only draw the fake specular lights (no `m_DiffuseColor`); not replaced,
-    they only capture the G-buffers (`kSuns` entries with empty code).
+- **Generated wrappers & external shader packs** (`shader_pack.hpp`, `scripts/shader_pack.py`,
+  `point_lights/Sun_*.hlsl`, `point_lights.hpp`, `scripts/generate_point_lights.py`,
+  `scripts/build_point_light_pack.py`):
+  - Local point/spot/area lights (1,572 variants): disassembled in memory from CRC32-verified
+    `.cso` binaries, wrapped via `generate_point_lights.Generate()`, and packed into
+    `renodx\ffxiv-point-lights.pak` (~8.9 MB LZMS, loaded by `light_prepass.hpp` via
+    `shader_pack.hpp`). Replaced only when BRDF != Lambert, Point Light Specular < 100%, point
+    light contact shadows, or sky occlusion are active (`OnPointLightReplace`). Material G-buffers
+    are captured at the sun draw and pushed to t20/t21.
+  - `point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
+    shadowless sun variants kept embedded (~0.2 MB) so sun lighting and G-buffer capture always
+    work even without packs.
 - Coverage check (Nov 2026 dump, 1710 pixel shaders with `g_LightParam`): every light shader is
   replaced. The 116 others aren't lights: 104 local light shadow masks (`g_OmniShadowParam`, write
   o0.x only), 8 sun shadow masks (`g_DirectionalShadowParameter`, `g_SamplerShadow`, o0.x only), 4
@@ -631,10 +634,12 @@ Open, not changed:
     bytes (`d3dcompiler_47.dll`), translated via `asm_to_hlsl.py` (bit-exact DXBC `SHEX` literals,
     fixed nested cbuffer struct offsets, `swapc`), patched against `ao_bent_common.hlsli`, compiled
     offline by `scripts/build_material_pack.py`, and packed into a single Windows-LZMS compressed
-    `RXMP` v2 archive `renodx\ffxiv-materials.pak` (~33 MB). `material_pack.hpp` links `Cabinet.lib` directly (no `LoadLibrary` inside `DllMain`), validates
-    magic/version/CRC32/entry count/contiguous coverage/DXBC headers/flags/hash collisions before
-    touching `custom_shaders`, and binds `ao_full::MaterialBentNormalView(cmd_list)` at PS `t24`
-    (max native slot is `t22`). Character SSR is intentionally excluded.
+    `RXMP` v2 archive `renodx\ffxiv-materials.pak` (~33 MB). `shader_pack.hpp` (shared by both
+    `material_pack.hpp` and `light_prepass.hpp`) links `Cabinet.lib` directly (no `LoadLibrary`
+    inside `DllMain`) and validates magic/version/CRC32/entry count/contiguous coverage/DXBC
+    headers/flags before callers check hash collisions and touch `custom_shaders`;
+    `material_pack.hpp` binds `ao_full::MaterialBentNormalView(cmd_list)` at PS `t24` (max native
+    slot is `t22`). Character SSR is intentionally excluded.
 - **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth

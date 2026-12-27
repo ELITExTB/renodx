@@ -150,8 +150,9 @@ Vanilla keeps its own Resolution and Sky Occlusion settings (strength, radius an
 
 ### Lighting (Experimental)
 
-The mod replaces the game's light shaders (sun and all point, spot and area lights of the deferred
-pass) to change their diffuse shading and add contact shadows.
+The mod replaces the game's light shaders (sun embedded; the 1,572 local point, spot and area
+lights via `renodx\ffxiv-point-lights.pak` alongside the add-on) to change their diffuse shading,
+tone down artificial local specular highlights, and add contact shadows.
 
 | Setting | Default | What it does |
 |---|---|---|
