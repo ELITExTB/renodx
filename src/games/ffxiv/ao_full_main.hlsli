@@ -362,6 +362,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   float3 bent_sum = 0.f.xxx;
   float3 full_bent_sum = 0.f.xxx;
+  float bent_open_vis_sum = 0.f;
+  float bent_full_vis_sum = 0.f;
   bool any_occluded = false;
 
   [loop]
@@ -494,9 +496,12 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     visibility += slice_weight * open_vb.x;
     if (write_bent) {
       // Factor 2 on ortho_dir approximates the azimuthal average; also accumulate the unoccluded
-      // slice sum so screen-edge perspective distortion and FastACos bias cancel out cleanly.
+      // slice sum and pure slice visibility ratio (excluding the far-distance AO floor) so
+      // screen-edge perspective distortion and FastACos bias cancel out cleanly.
       bent_sum += projected_length * (2.f * open_vb.y * ortho_dir + open_vb.z * view_vec);
       full_bent_sum += projected_length * (AO_PI * sin_n_s * ortho_dir + AO_PI_HALF * cos_n_s * view_vec);
+      bent_open_vis_sum += projected_length * open_vb.x;
+      bent_full_vis_sum += projected_length * (cos_n_s + n * sin_n_s);
 #if AO_AUTO_THICKNESS
       if (occluded != 0u || (foliage_enabled && leaf_once != 0u)) any_occluded = true;
 #else
@@ -506,7 +511,6 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   }
 
   visibility /= float(slice_count);
-  const float linear_visibility = saturate(visibility);
   visibility = pow(max(visibility, 1e-6f), cConstant0[4].y * CUSTOM_AO_STRENGTH);
   // Debug views 3 / 4 (Auto): mean thickness relative to the cap (thin dark, walls bright), share of
   // samples starting an occluder (flat floors and walls dark, edges bright).
@@ -520,16 +524,18 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   u_ao[pixel] = saturate(max(0.03f, visibility)).xx;
   if (write_bent) {
     float3 bent_dir = normal;
-    if (any_occluded) {
-      // Cancel screen-edge azimuthal projection skew proportionally to openness so fully open
-      // surfaces recover exact normal at every FOV while smoothly transitioning into occluded corners.
+    const float bent_open_ratio = (bent_full_vis_sum > 1e-6f ? saturate(bent_open_vis_sum / bent_full_vis_sum) : 0.f);
+    if (any_occluded && dot(bent_sum, bent_sum) > 1e-6f) {
+      // Cancel screen-edge azimuthal projection skew proportionally to pure slice openness so
+      // fully/uniformly open surfaces recover exact normal at every FOV while fully occluded
+      // pixels keep the geometric normal fallback.
       const float3 expected_full = normal * (float(slice_count) * AO_PI_HALF);
-      const float3 corrected = bent_sum - (full_bent_sum - expected_full) * linear_visibility;
+      const float3 corrected = bent_sum - (full_bent_sum - expected_full) * bent_open_ratio;
       const float bent_len_sq = dot(corrected, corrected);
       if (bent_len_sq > 1e-6f) bent_dir = corrected * rsqrt(bent_len_sq);
     }
     // Convert from GT-VBAO view space (+z forward) to Composite/CORTAO view space (-z forward).
     bent_dir.z = -bent_dir.z;
-    u_bent[pixel] = float4(bent_dir * 0.5f + 0.5f, linear_visibility);
+    u_bent[pixel] = float4(bent_dir * 0.5f + 0.5f, bent_open_ratio);
   }
 }
