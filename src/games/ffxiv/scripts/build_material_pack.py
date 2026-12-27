@@ -40,6 +40,7 @@ PAK_MAGIC = b"RXMP"
 PAK_VERSION = 1
 PAK_ALGO_LZMS = 5  # COMPRESS_ALGORITHM_LZMS (Windows cabinet.dll)
 PAK_FLAG_IRIS = 1
+PAK_FLAG_MULTIBOUNCE = 2
 
 PAT_SH = re.compile(
     r"(?P<indent>  )(?P<out>r\d+)\.x = saturate\(dot\((?P<vec>r\d+)\.xyzw, g_AmbientParam\.param\.sh\.param\[0\]\.xyzw\)\);\n"
@@ -103,6 +104,10 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
   if not cube_matches:
     raise ValueError("no g_SamplerReflectionArray_T.SampleLevel found")
   mip_expr = cube_matches[0].group("mip")
+  inv_w = inv_m.group("w")
+  # Verify InverseViewMatrix output feeds the cubemap lookup (directly or via normalization).
+  if inv_w not in hlsl[inv_m.end():cube_matches[0].start()]:
+    raise ValueError(f"InverseViewMatrix output {inv_w} does not feed cubemap sample")
 
   first_r_pos = min(inv_m.start(), sh_refl.start())
   mip_pat = re.compile(rf"  {re.escape(mip_expr)} = {re.escape(mip_expr)} \* 6\.0;")
@@ -113,10 +118,10 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
   first_pos = min(first_r_pos, sh_diff.start())
   if first_pos < sh_diff.start():
     between = hlsl[first_pos:sh_diff.start()]
-    if re.search(rf"  {re.escape(n_reg)}\.[xyz]*[xyz][xyzw]* =", between):
+    if re.search(rf"  {re.escape(n_reg)}\.[xyzw]*[xyz][xyzw]* =", between):
       raise ValueError(f"{n_reg}.xyz overwritten between reflection and diffuse SH")
 
-  # Locate AO block (standard colored diffuse AO or toon variant)
+  # Locate AO block (standard colored diffuse AO or fallback without colored diffuse AO)
   ao_matches = list(PAT_AO_COLORED.finditer(hlsl))
   has_multibounce = False
   if len(ao_matches) == 1:
@@ -124,6 +129,11 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
     ao_scalar = ao_m.group("ao")
     ao_albedo = ao_m.group("alb")
     ao_tmp = ao_m.group("tmp")
+    logao = ao_m.group("logao")
+    logao3 = ao_m.group("logao3") or ao_m.group("logao3b")
+    log_reg, log_comp = logao.split(".")
+    if logao3 != f"{log_reg}.{log_comp * 3}":
+      raise ValueError(f"colored AO log2 splat mismatch: {logao} vs {logao3}")
     ao_insert_pos = ao_m.end()
     scan_start = ao_m.end()
     has_multibounce = True
@@ -171,7 +181,7 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
   refl_bend = (
       f"  const float3 _mod_refl_dir = normalize({r_reg}.xyz);\n"
       f"  const float _mod_roughness = 1.f - sqrt(saturate(1.f - {mip_expr} * (1.f / 6.f)));\n"
-      "  const float4 _mod_bent_r = float4(BendRoughReflection(_mod_refl_dir, _mod_bent_normal, _mod_roughness, _mod_has_bent), 1.f);\n"
+      f"  const float4 _mod_bent_r = float4(BendRoughReflection({r_reg}.xyz, _mod_refl_dir, _mod_bent_normal, _mod_roughness, _mod_has_bent), 1.f);\n"
   )
 
   # Insert bent_init before first_pos, and refl_bend before first_r_pos (combined if identical)
@@ -201,8 +211,9 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
       f"  {refl_out}.y = saturate(dot(_mod_bent_r, g_AmbientParam.param.sh.param[1].xyzw));\n"
       f"  {refl_out}.z = saturate(dot(_mod_bent_r, g_AmbientParam.param.sh.param[2].xyzw));",
   ))
-  r_write_m = re.search(rf"^\s*{re.escape(r_reg)}\.[xyz]+\s*=", hlsl[first_r_pos:], re.MULTILINE)
+  r_write_m = re.search(rf"^\s*{re.escape(r_reg)}\.[xyzw]*[xyz][xyzw]*\s*=", hlsl[first_r_pos:], re.MULTILINE)
   sky_scan_end = first_r_pos + r_write_m.start() if r_write_m else len(hlsl)
+  sky_replaced = 0
   for sky_m in PAT_SKY_SH.finditer(hlsl, first_r_pos, sky_scan_end):
     if sky_m.group("vec") == r_reg:
       sky_out = sky_m.group("out")
@@ -213,7 +224,9 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
           f"  {sky_out}.y = saturate(dot(_mod_bent_r, g_AmbientParam.skySh.param[1].xyzw));\n"
           f"  {sky_out}.z = saturate(dot(_mod_bent_r, g_AmbientParam.skySh.param[2].xyzw));",
       ))
-  inv_w = inv_m.group("w")
+      sky_replaced += 1
+  if "g_AmbientParam.skySh.param" in hlsl and sky_replaced != 1:
+    raise ValueError(f"expected 1 skySh block using {r_reg}, replaced {sky_replaced}")
   edits.append((
       inv_m.start(),
       inv_m.end(),
@@ -240,8 +253,14 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
   )
   edits.append((spec_start, spec_end, spec_replacement))
 
-  # Sort edits in reverse order (tie-break: keep insertion order when start==end)
-  for start, end, repl in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
+  # Verify all non-empty replacement spans are strictly disjoint before applying in reverse order.
+  ordered = sorted(edits, key=lambda e: (e[0], e[1]))
+  prev_end = -1
+  for start, end, _ in ordered:
+    if start < prev_end:
+      raise ValueError(f"overlapping patch edits at {start} < {prev_end}")
+    prev_end = max(prev_end, end)
+  for start, end, repl in reversed(ordered):
     hlsl = hlsl[:start] + repl + hlsl[end:]
 
   # Prepend header include + bent normal texture declaration at t24 (max native material slot is t22)
@@ -282,6 +301,33 @@ def CompressLzms(raw: bytes) -> bytes:
     cab.CloseCompressor(comp)
 
 
+def ReadExistingPakHashes(pak_path: pathlib.Path) -> set[int] | None:
+  if not pak_path.is_file():
+    return None
+  raw = pak_path.read_bytes()
+  if len(raw) < 32:
+    return None
+  magic, ver, cnt, algo, usz, csz, crc, _ = struct.unpack_from("<4sIIIIIII", raw, 0)
+  comp = raw[32:]
+  if magic != PAK_MAGIC or ver != PAK_VERSION or algo != PAK_ALGO_LZMS or len(comp) != csz:
+    return None
+  if (zlib.crc32(comp) & 0xFFFFFFFF) != crc or cnt == 0 or cnt * 16 > usz:
+    return None
+  cab = ctypes.windll.cabinet
+  decomp = ctypes.c_void_p()
+  if not cab.CreateDecompressor(PAK_ALGO_LZMS, None, ctypes.byref(decomp)):
+    return None
+  try:
+    buf = ctypes.create_string_buffer(usz)
+    out = ctypes.c_size_t(0)
+    if not cab.Decompress(decomp, comp, len(comp), buf, usz, ctypes.byref(out)) or out.value != usz:
+      return None
+    data = buf.raw
+    return {struct.unpack_from("<I", data, i * 16)[0] for i in range(cnt)}
+  finally:
+    cab.CloseDecompressor(decomp)
+
+
 def ProcessOne(args: tuple[str, str, str, str | None, str | None, str, bool]) -> tuple[str, int, bytes | None, str | None]:
   hash_str, asm_path_str, cso_path_str, fxc_path, cache_dir_str, include_hash, dry_run = args
   asm_path = pathlib.Path(asm_path_str)
@@ -289,13 +335,18 @@ def ProcessOne(args: tuple[str, str, str, str | None, str | None, str, bool]) ->
   asm_text = asm_path.read_text(errors="replace")
   if not cso_path_in.exists():
     return (hash_str, 0, None, f"missing sibling DXBC binary {cso_path_in}")
+  cso_bytes = cso_path_in.read_bytes()
+  expected_crc = int(hash_str, 16)
+  actual_crc = zlib.crc32(cso_bytes) & 0xFFFFFFFF
+  if actual_crc != expected_crc:
+    return (hash_str, 0, None, f"CSO CRC32 mismatch: file={hash_str} actual=0x{actual_crc:08X}")
   try:
-    hlsl = asm_to_hlsl.TranslateText(asm_text, asm_path.name, cso_bytes=cso_path_in.read_bytes())
-    patched, is_iris, _ = PatchMaterialHlsl(hlsl, asm_text)
+    hlsl = asm_to_hlsl.TranslateText(asm_text, asm_path.name, cso_bytes=cso_bytes)
+    patched, is_iris, has_multibounce = PatchMaterialHlsl(hlsl, asm_text)
   except Exception as e:
     return (hash_str, 0, None, f"patch: {e}")
 
-  flags = PAK_FLAG_IRIS if is_iris else 0
+  flags = (PAK_FLAG_IRIS if is_iris else 0) | (PAK_FLAG_MULTIBOUNCE if has_multibounce else 0)
   if dry_run:
     return (hash_str, flags, b"", None)
 
@@ -329,6 +380,8 @@ def main() -> int:
   parser.add_argument("--fxc", type=str, default=None, help="Path to fxc.exe")
   parser.add_argument("--cache", type=pathlib.Path, default=None, help="Cache directory for compiled .cso files")
   parser.add_argument("--jobs", type=int, default=os.cpu_count() or 8, help="Parallel worker processes")
+  parser.add_argument("--allow-removals", action="store_true",
+                      help="Allow replacing an existing .pak even when hashes from the previous pack are missing")
   args = parser.parse_args()
 
   fxc_path = None
@@ -338,8 +391,15 @@ def main() -> int:
       print("error: fxc.exe not found (pass --fxc)", file=sys.stderr)
       return 1
 
+  cso_dir = args.asm_dir.parent / "cso"
+  if not cso_dir.is_dir():
+    print(f"error: sibling DXBC folder not found at {cso_dir} (required for bit-exact float literals)", file=sys.stderr)
+    return 1
+
   t0 = time.perf_counter()
   candidates = []
+  discovery_errors: list[str] = []
+  seen_hashes: set[str] = set()
   index_csv = args.asm_dir.parent / "shaders_index.csv"
   if index_csv.exists():
     with open(index_csv, newline="", encoding="utf-8", errors="replace") as f:
@@ -349,9 +409,19 @@ def main() -> int:
           hash_str = row["hash"].upper().replace("0X", "0x")
           if hash_str == "0x3ED01E99":
             continue
+          if hash_str in seen_hashes:
+            discovery_errors.append(f"{hash_str}: duplicate entry in shaders_index.csv")
+            continue
+          seen_hashes.add(hash_str)
           asm_path = args.asm_dir / f"{hash_str}.ps_5_0.asm"
-          if asm_path.exists():
-            candidates.append((hash_str, str(asm_path)))
+          cso_path = cso_dir / f"{hash_str}.ps_5_0.cso"
+          if not asm_path.exists():
+            discovery_errors.append(f"{hash_str}: indexed in shaders_index.csv but missing {asm_path}")
+            continue
+          if not cso_path.exists():
+            discovery_errors.append(f"{hash_str}: indexed in shaders_index.csv but missing {cso_path}")
+            continue
+          candidates.append((hash_str, str(asm_path)))
     candidates.sort(key=lambda item: item[0])
   else:
     for path in sorted(args.asm_dir.glob("0x*.ps_5_0.asm"), key=lambda p: p.name.upper()):
@@ -362,22 +432,42 @@ def main() -> int:
       with open(path, "r", encoding="utf-8", errors="replace") as f:
         head = f.read(16384)
       if IsMaterialShader(head, hash_str):
+        if hash_str in seen_hashes:
+          discovery_errors.append(f"{hash_str}: duplicate ASM file")
+          continue
+        seen_hashes.add(hash_str)
+        cso_path = cso_dir / f"{hash_str}.ps_5_0.cso"
+        if not cso_path.exists():
+          discovery_errors.append(f"{hash_str}: missing sibling {cso_path}")
+          continue
         candidates.append((hash_str, str(path)))
+
+  if discovery_errors:
+    print(f"aborted: {len(discovery_errors)} dump consistency error(s):", file=sys.stderr)
+    for line in discovery_errors[:20]:
+      print("  " + line, file=sys.stderr)
+    return 1
 
   if not candidates:
     print("error: no material shaders found in asm_dir", file=sys.stderr)
     return 1
+
+  existing_hashes = ReadExistingPakHashes(args.output_pak)
+  if existing_hashes is not None:
+    new_hashes = {int(h, 16) for h, _ in candidates}
+    removed = sorted(existing_hashes - new_hashes)
+    if removed and not args.allow_removals:
+      print(f"aborted: {len(removed)} hash(es) from existing {args.output_pak.name} are missing in this dump "
+            f"(pass --allow-removals to accept a new full baseline):", file=sys.stderr)
+      for h in removed[:20]:
+        print(f"  0x{h:08X}", file=sys.stderr)
+      return 1
 
   # Hash shared headers included by the generated shaders so cache invalidates automatically on edits.
   header_hasher = hashlib.sha256()
   for dep in (GAME_DIR / "ao_bent_common.hlsli", GAME_DIR / "shared.h"):
     header_hasher.update(dep.read_bytes())
   include_hash = header_hasher.hexdigest()
-
-  cso_dir = args.asm_dir.parent / "cso"
-  if not cso_dir.is_dir():
-    print(f"error: sibling DXBC folder not found at {cso_dir} (required for bit-exact float literals)", file=sys.stderr)
-    return 1
 
   cache_dir = args.cache or (GAME_DIR / ".material_pack_cache")
   if not args.dry_run:

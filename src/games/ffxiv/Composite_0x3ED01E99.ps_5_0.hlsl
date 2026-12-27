@@ -361,7 +361,7 @@ void main(
   r3.xyz = r3.xyz * -r0.yyy + -r2.xyz;
   const float3 refl_dir = normalize(r3.xyz);  // unbent reflection vector for specular occlusion below
   const float surface_roughness = r0.w;  // for rough IBL bending and SSR specular occlusion below
-  r3.xyz = BendRoughReflection(refl_dir, bent_normal, surface_roughness, has_bent);
+  r3.xyz = BendRoughReflection(r3.xyz, refl_dir, bent_normal, surface_roughness, has_bent);
   r0.y = -r0.w + 1.0;
   r0.w = -r0.y * r0.y + 1.0;
   r0.w = r0.w * 6.0;

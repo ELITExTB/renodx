@@ -1389,8 +1389,9 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Jimenez et al. (2016) multi-bounce diffuse AO: uses each surface's color so bright\n"
                    "and saturated corners stay lighter and richer instead of turning muddy gray.\n"
                    "Specular occlusion stays separate. Always covers the world (terrain, buildings,\n"
-                   "props); also covers characters and objects when renodx\\ffxiv-materials.pak is\n"
-                   "installed. 0 = off (vanilla), 100 = full.",
+                   "props); when renodx\\ffxiv-materials.pak is installed, also blends characters and\n"
+                   "objects from the game's built-in colored-AO power curve toward Jimenez multi-bounce\n"
+                   "(which can read slightly darker on mid-albedo shadows). 0 = off (vanilla), 100 = full.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
     },

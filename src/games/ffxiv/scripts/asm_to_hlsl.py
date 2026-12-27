@@ -39,24 +39,41 @@ def ExtractDxbcLiterals(cso_bytes):
   GGX specular denominators) to 0.000000 and causes 0/0 NaNs. Reading the raw 32-bit words directly
   from the sibling .cso keeps every constant bit-exact.
   """
-  magic, _, _, _, chunk_count = struct.unpack_from("<4s16sIII", cso_bytes, 0)
+  if len(cso_bytes) < 32:
+    raise TranslateError("DXBC buffer smaller than header")
+  magic, _, _, total_size, chunk_count = struct.unpack_from("<4s16sIII", cso_bytes, 0)
   if magic != b"DXBC":
     raise TranslateError("invalid DXBC header")
+  if total_size < 32 or total_size > len(cso_bytes):
+    raise TranslateError("invalid DXBC total size")
+  if 32 + chunk_count * 4 > total_size:
+    raise TranslateError("DXBC chunk table out of bounds")
   offsets = struct.unpack_from(f"<{chunk_count}I", cso_bytes, 32)
   shex = None
   for off in offsets:
+    if off + 8 > total_size:
+      raise TranslateError("DXBC chunk header out of bounds")
     fourcc, sz = struct.unpack_from("<4sI", cso_bytes, off)
+    if off + 8 + sz > total_size:
+      raise TranslateError("DXBC chunk payload out of bounds")
     if fourcc in (b"SHEX", b"SHDR"):
+      if sz < 8 or (sz % 4) != 0:
+        raise TranslateError("invalid SHEX/SHDR chunk size")
       shex = cso_bytes[off + 8 : off + 8 + sz]
       break
   if shex is None:
     raise TranslateError("no SHEX/SHDR chunk in DXBC")
 
   dwords = struct.unpack_from(f"<{len(shex) // 4}I", shex, 0)
-  pos, n = 2, len(dwords)
+  n = dwords[1]
+  if n < 2 or n > len(dwords):
+    raise TranslateError("invalid SHEX/SHDR program length")
+  pos = 2
   icb_rows, imm_list = [], []
 
-  def ParseOperand(cur):
+  def ParseOperand(cur, end):
+    if cur >= end:
+      raise TranslateError("DXBC operand past instruction end")
     op_tok = dwords[cur]
     cur += 1
     num_comp = op_tok & 0x3
@@ -64,14 +81,31 @@ def ExtractDxbcLiterals(cso_bytes):
     index_dim = (op_tok >> 20) & 0x3
     extended = (op_tok >> 31) & 1
     while extended:
+      if cur >= end:
+        raise TranslateError("DXBC extended operand token past instruction end")
       extended = (dwords[cur] >> 31) & 1
       cur += 1
     if op_type == OPERAND_TYPE_IMMEDIATE32:
-      cnt = 1 if num_comp == 1 else 4
+      if num_comp == 1:
+        cnt = 1
+      elif num_comp == 2:
+        cnt = 4
+      else:
+        raise TranslateError(f"unsupported DXBC immediate32 component count {num_comp}")
+      if cur + cnt > end:
+        raise TranslateError("DXBC immediate32 past instruction end")
       imm_list.append(tuple(dwords[cur : cur + cnt]))
       return cur + cnt
     if op_type == OPERAND_TYPE_IMMEDIATE64:
-      return cur + (2 if num_comp == 1 else 8)
+      if num_comp == 1:
+        cnt = 2
+      elif num_comp == 2:
+        cnt = 8
+      else:
+        raise TranslateError(f"unsupported DXBC immediate64 component count {num_comp}")
+      if cur + cnt > end:
+        raise TranslateError("DXBC immediate64 past instruction end")
+      return cur + cnt
     for d in range(index_dim):
       rep = (op_tok >> (22 + d * 3)) & 0x7
       if rep == 0:
@@ -79,44 +113,73 @@ def ExtractDxbcLiterals(cso_bytes):
       elif rep == 1:
         cur += 2
       elif rep == 2:
-        cur = ParseOperand(cur)
+        cur = ParseOperand(cur, end)
       elif rep == 3:
-        cur = ParseOperand(cur + 1)
+        cur = ParseOperand(cur + 1, end)
       elif rep == 4:
-        cur = ParseOperand(cur + 2)
+        cur = ParseOperand(cur + 2, end)
+      else:
+        raise TranslateError(f"unknown DXBC index representation {rep}")
+      if cur > end:
+        raise TranslateError("DXBC index past instruction end")
     return cur
 
   while pos < n:
     tok = dwords[pos]
     opcode = tok & 0x7FF
     if opcode == OPCODE_CUSTOMDATA:
+      if pos + 2 > n:
+        raise TranslateError(f"truncated DXBC CUSTOMDATA at dword {pos}")
       custom_class = (tok >> 11) & 0x1FFFFF
       length = dwords[pos + 1]
+      if length < 2 or pos + length > n:
+        raise TranslateError(f"invalid DXBC CUSTOMDATA length {length} at dword {pos}")
       if custom_class == CUSTOMDATA_DCL_IMMEDIATE_CONSTANT_BUFFER:
+        data_len = length - 2
+        if (data_len % 4) != 0:
+          raise TranslateError(f"truncated DXBC ICB block ({data_len} dwords)")
         data = dwords[pos + 2 : pos + length]
-        for i in range(0, len(data), 4):
-          row = list(data[i : i + 4])
-          icb_rows.append(row + [0] * (4 - len(row)))
+        for i in range(0, data_len, 4):
+          icb_rows.append(list(data[i : i + 4]))
       pos += length
       continue
     length = (tok >> 24) & 0x7F
-    if length == 0:
-      raise TranslateError(f"zero-length DXBC opcode at dword {pos}")
+    if length == 0 or pos + length > n:
+      raise TranslateError(f"invalid DXBC opcode length {length} at dword {pos}")
     end = pos + length
-    if (0x58 <= opcode <= 0x6E) or (0x93 <= opcode <= 0xA6):
+    # Actual SM4/SM5 declaration ranges (D3D12TokenizedProgramFormat.hpp):
+    #   0x58..0x6A: DCL_RESOURCE .. DCL_GLOBAL_FLAGS
+    #   0x8F..0xA2: DCL_STREAM .. DCL_RESOURCE_STRUCTURED
+    if (0x58 <= opcode <= 0x6A) or (0x8F <= opcode <= 0xA2):
       pos = end
       continue
     cur = pos + 1
     ext = (tok >> 31) & 1
     while ext:
+      if cur >= end:
+        raise TranslateError(f"DXBC extended opcode token past instruction end at dword {pos}")
       ext = (dwords[cur] >> 31) & 1
       cur += 1
     while cur < end:
-      cur = ParseOperand(cur)
+      cur = ParseOperand(cur, end)
     if cur != end:
       raise TranslateError(f"DXBC operand parse mismatch at dword {pos} (opcode 0x{opcode:x})")
     pos = end
   return icb_rows, imm_list
+
+
+def ExactWordMatchesAsmLiteral(lit, exact_word):
+  """Verifies an exact DXBC 32-bit word is consistent with the D3DDisassemble text literal."""
+  if not lit.is_float:
+    return lit.bits == exact_word
+  exact_val = struct.unpack("<f", struct.pack("<I", exact_word))[0]
+  asm_val = struct.unpack("<f", struct.pack("<I", lit.bits))[0]
+  if not math.isfinite(exact_val) or not math.isfinite(asm_val):
+    return lit.bits == exact_word
+  # D3DDisassemble prints floats with %.6f (or %g/%e for large magnitudes); allow 1.5e-6 absolute
+  # or 1.5e-5 relative tolerance so genuine rounding passes while swapped constants fail loudly.
+  tol = max(1.5e-6, abs(exact_val) * 1.5e-5)
+  return abs(exact_val - asm_val) <= tol
 
 
 class TranslateError(Exception):
@@ -139,7 +202,7 @@ class Member:
     self.type_name = type_name  # "float3", "row_major float3x4" without prefix, "struct"
     self.name = name
     self.count = count  # array length, 0 = no array
-    self.offset = offset  # relative to the parent
+    self.offset = offset  # absolute byte offset in the cbuffer/struct (as printed by fxc)
     self.children = children or []
     self.struct_name = struct_name
     self.row_major = row_major
@@ -438,6 +501,7 @@ class Translator:
     self.cb_names = {}  # register -> cbuffer name
     self.dynamic_cbs = set()
     self.icb = []
+    self.icb_lits = []
     self.textures = {}  # register -> (name, hlsl type)
     self.samplers = {}
     self.structured = {}  # register -> (name, leaves)
@@ -636,8 +700,9 @@ class Translator:
           text += lines[index]
           index += 1
         for row in re.findall(r"\{\s*([^{}]+?)\s*\}", text[text.index("{") + 1:]):
-          values = [Literal(part).bits for part in row.split(",")]
-          self.icb.append(values + [0] * (4 - len(values)))
+          lits = [Literal(part) for part in row.split(",")]
+          self.icb.append([lit.bits for lit in lits] + [0] * (4 - len(lits)))
+          self.icb_lits.append(lits)
         continue
       if line.startswith("dcl_"):
         self.Declare(line)
@@ -646,6 +711,10 @@ class Translator:
     if self.exact_icb is not None:
       if len(self.icb) != len(self.exact_icb):
         raise TranslateError(f"DXBC ICB row count mismatch: asm={len(self.icb)} cso={len(self.exact_icb)}")
+      for row_idx, (asm_lits, exact_row) in enumerate(zip(self.icb_lits, self.exact_icb)):
+        for comp_idx, lit in enumerate(asm_lits):
+          if not ExactWordMatchesAsmLiteral(lit, exact_row[comp_idx]):
+            raise TranslateError(f"DXBC ICB mismatch at row {row_idx}[{comp_idx}] (ASM/CSO pair differs)")
       self.icb = self.exact_icb
     self.Setup()
     for line in instructions:
@@ -677,6 +746,8 @@ class Translator:
           if len(exact_words) != len(operand.literals):
             raise TranslateError(f"DXBC immediate length mismatch: asm={len(operand.literals)} cso={len(exact_words)}")
           for lit, word in zip(operand.literals, exact_words):
+            if not ExactWordMatchesAsmLiteral(lit, word):
+              raise TranslateError(f"DXBC immediate mismatch against ASM literal '{lit.text}' (ASM/CSO pair differs)")
             lit.bits = word
     saturate = opcode.endswith("_sat")
     base = opcode[:-4] if saturate else opcode

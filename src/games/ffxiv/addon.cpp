@@ -675,14 +675,47 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     }
     // External compressed material shader pack (renodx\ffxiv-materials.pak): overrides the ~32
     // overlapping iris shaders with combined pupil + bent-normal/SO/multi-bounce variants.
+    // Validate against existing mod hashes before mutating custom_shaders so a corrupt pack can
+    // never overwrite unrelated mod passes or leave partial registrations behind.
     material_pack::Load(h_module, &shader_injection);
+    bool pack_hashes_valid = true;
     for (const auto& entry : material_pack::state.entries) {
+      if (!custom_shaders.contains(entry.crc32)) continue;
+      bool is_embedded_iris = false;
+      for (const auto& [iris_crc32, iris_code] : irises::kShaders) {
+        if (iris_crc32 == entry.crc32) {
+          is_embedded_iris = true;
+          break;
+        }
+      }
+      if (!entry.is_iris || !is_embedded_iris) {
+        pack_hashes_valid = false;
+        break;
+      }
+    }
+    if (!pack_hashes_valid) {
+      material_pack::Unload("conflicting pack hash (world only)");
+      reshade::log::message(reshade::log::level::warning,
+                            "ffxiv: renodx\\ffxiv-materials.pak collides with an existing mod shader; ignoring pack");
+    }
+    for (const auto& entry : material_pack::state.entries) {
+      bool (*on_replace)(reshade::api::command_list*) = nullptr;
+      bool (*on_draw)(reshade::api::command_list*) = nullptr;
+      if (entry.is_iris) {
+        on_replace = (entry.has_multi_bounce ? &material_pack::OnReplace<true, true>
+                                             : &material_pack::OnReplace<true, false>);
+        on_draw = (entry.has_multi_bounce ? &material_pack::OnDraw<true, true> : &material_pack::OnDraw<true, false>);
+      } else {
+        on_replace = (entry.has_multi_bounce ? &material_pack::OnReplace<false, true>
+                                             : &material_pack::OnReplace<false, false>);
+        on_draw = (entry.has_multi_bounce ? &material_pack::OnDraw<false, true> : &material_pack::OnDraw<false, false>);
+      }
       custom_shaders[entry.crc32] = renodx::mods::shader::CustomShader{
           .crc32 = entry.crc32,
           .code = entry.code,
-          .on_replace = (entry.is_iris ? &material_pack::OnIrisMaterialReplace : &material_pack::OnMaterialReplace),
-          .on_draw = &material_pack::OnMaterialDraw,
-          .on_drawn = &material_pack::OnMaterialDrawn,
+          .on_replace = on_replace,
+          .on_draw = on_draw,
+          .on_drawn = &material_pack::OnDrawn,
       };
     }
   }

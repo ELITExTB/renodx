@@ -626,13 +626,15 @@ Open, not changed:
     `roughness^2`, and apply cosine-cap cone specular occlusion to cubemap IBL.
   - **Stage 2 (characters / material shaders, done via external `.pak`):** All 3,997 character /
     object pixel shaders reading `g_AmbientParam` + `g_SamplerOcclusion` (excluding `0x3ED01E99`;
-    32 overlap with `irises` and keep `CUSTOM_PUPIL_SCALE`) are translated via `asm_to_hlsl.py`
-    (fixed nested cbuffer struct offsets + `swapc` opcode), patched against `ao_bent_common.hlsli`,
-    compiled offline by `scripts/build_material_pack.py`, and packed into a single Windows-LZMS
-    compressed archive `renodx\ffxiv-materials.pak` (~22 MB). `material_pack.hpp` validates
-    (magic, version, payload CRC32, entry bounds) and loads it at `DLL_PROCESS_ATTACH`, binding
-    `ao_full::MaterialBentNormalView(cmd_list)` (RT0 dimension check) at PS `t24` (max native
-    slot is `t22`). Character SSR is intentionally excluded.
+    32 overlap with `irises` and keep `CUSTOM_PUPIL_SCALE`, 3,885 carry the Jimenez multi-bounce
+    flag and 112 fallback variants omit it) are translated via `asm_to_hlsl.py` (bit-exact DXBC
+    `SHEX` literals from sibling `.cso`, fixed nested cbuffer struct offsets, `swapc`), patched
+    against `ao_bent_common.hlsli`, compiled offline by `scripts/build_material_pack.py`, and
+    packed into a single Windows-LZMS compressed archive `renodx\ffxiv-materials.pak` (~33 MB).
+    `material_pack.hpp` links `Cabinet.lib` directly (no `LoadLibrary` inside `DllMain`), validates
+    magic/version/CRC32/entry count/contiguous coverage/DXBC headers/flags/hash collisions before
+    touching `custom_shaders`, and binds `ao_full::MaterialBentNormalView(cmd_list)` at PS `t24`
+    (max native slot is `t22`). Character SSR is intentionally excluded.
 - **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
