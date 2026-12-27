@@ -105,56 +105,83 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
     raise ValueError(f"expected 1 InverseViewMatrix transform for {r_reg}, found {len(inv_matches)}")
   inv_m = inv_matches[0]
 
-  cube_matches = list(PAT_CUBE_SAMPLE.finditer(hlsl))
+  # Capture every g_SamplerReflectionArray_T.SampleLevel(...) regardless of argument shape so an
+  # unexpected swizzle or operand form can never silently slip past validation.
+  cube_matches = []
+  for call_m in re.finditer(r"g_SamplerReflectionArray_T\.SampleLevel\(", hlsl):
+    cm = PAT_CUBE_SAMPLE.match(hlsl, call_m.start())
+    if cm is None:
+      line_start = hlsl.rfind("\n", 0, call_m.start()) + 1
+      line_end = hlsl.find("\n", call_m.start())
+      bad_line = hlsl[line_start : (len(hlsl) if line_end == -1 else line_end)].strip()
+      raise ValueError(f"unexpected cubemap sample syntax: {bad_line}")
+    cube_matches.append(cm)
   if not cube_matches:
     raise ValueError("no g_SamplerReflectionArray_T.SampleLevel found")
   mip_expr = cube_matches[0].group("mip")
   inv_w = inv_m.group("w")
+
+  def LastComponentWrite(region: str, reg: str, comp: str) -> re.Match[str] | None:
+    writes = list(re.finditer(
+        rf"^\s*({re.escape(reg)}\.[xyzw]*{comp}[xyzw]*)\s*=\s*([^;\n]+);$",
+        region,
+        re.MULTILINE,
+    ))
+    return writes[-1] if writes else None
+
   # Verify every cubemap sample uses the same mip and its coordinate register traces directly from
-  # inv_w.xyz (either directly or through standard dot/rsqrt normalization without unrelated writes).
+  # inv_w.xyz (either directly or through an unbroken dot -> rsqrt -> mul normalization chain).
   for cm in cube_matches:
     if cm.group("mip") != mip_expr:
       raise ValueError(f"cubemap mip mismatch: {mip_expr} vs {cm.group('mip')}")
     coord = cm.group("coord")
     if cm.start() <= inv_m.end():
-      raise ValueError(f"cubemap sample before InverseViewMatrix transform")
+      raise ValueError("cubemap sample before InverseViewMatrix transform")
     between_inv_cube = hlsl[inv_m.end():cm.start()]
-    inv_overwrite = re.search(rf"^\s*{re.escape(inv_w)}\.[xyzw]*[xyz][xyzw]*\s*=", between_inv_cube, re.MULTILINE)
-    if coord == inv_w:
-      if inv_overwrite:
-        # Allow in-place normalization `inv_w.xyz = rsq * inv_w.xyz` (or reversed), reject anything else.
-        norm_ok = re.search(
-            rf"^\s*{re.escape(inv_w)}\.xyz\s*=\s*(?:r\d+\.[xyzw]{{3}}\s*\*\s*{re.escape(inv_w)}\.xyz|{re.escape(inv_w)}\.xyz\s*\*\s*r\d+\.[xyzw]{{3}});$",
-            inv_overwrite.group(0).strip() + between_inv_cube[inv_overwrite.end():between_inv_cube.find("\n", inv_overwrite.end())],
-        )
-        if not norm_ok:
-          raise ValueError(f"InverseViewMatrix output {inv_w}.xyz overwritten before cubemap sample")
-    else:
-      coord_writes = list(re.finditer(
-          rf"^\s*({re.escape(coord)}\.[xyzw]*[xyz][xyzw]*)\s*=\s*([^;\n]+);$",
-          between_inv_cube,
-          re.MULTILINE,
-      ))
-      if not coord_writes:
-        raise ValueError(f"cubemap coord {coord}.xyz is not derived from InverseViewMatrix output {inv_w}.xyz")
-      last_w = coord_writes[-1]
-      if inv_overwrite and inv_overwrite.start() < last_w.start():
-        raise ValueError(f"InverseViewMatrix output {inv_w}.xyz overwritten before normalizing into {coord}.xyz")
-      norm_rhs = re.fullmatch(
-          rf"(?:(?P<s1>r\d+\.[xyzw]{{3}})\s*\*\s*{re.escape(inv_w)}\.xyz|{re.escape(inv_w)}\.xyz\s*\*\s*(?P<s2>r\d+\.[xyzw]{{3}}))",
-          last_w.group(2).strip(),
-      )
-      if last_w.group(1) != f"{coord}.xyz" or not norm_rhs:
-        raise ValueError(f"cubemap coord {coord} assignment '{last_w.group(0).strip()}' does not normalize {inv_w}.xyz")
-      rsq_splat = norm_rhs.group("s1") or norm_rhs.group("s2")
-      rsq_reg, rsq_comp = rsq_splat.split(".")
-      if rsq_comp != rsq_comp[0] * 3:
-        raise ValueError(f"unexpected non-scalar rsqrt splat {rsq_splat}")
-      rsq_scalar = f"{rsq_reg}.{rsq_comp[0]}"
-      before_norm = between_inv_cube[:last_w.start()]
-      if (f"{rsq_scalar} = rsqrt(" not in before_norm
-          or f"dot({inv_w}.xyz, {inv_w}.xyz)" not in before_norm):
-        raise ValueError(f"missing dot/rsqrt normalization chain from {inv_w}.xyz to {coord}.xyz")
+    inv_writes = list(re.finditer(
+        rf"^\s*({re.escape(inv_w)}\.[xyzw]*[xyz][xyzw]*)\s*=\s*([^;\n]+);$",
+        between_inv_cube,
+        re.MULTILINE,
+    ))
+    coord_writes = inv_writes if coord == inv_w else list(re.finditer(
+        rf"^\s*({re.escape(coord)}\.[xyzw]*[xyz][xyzw]*)\s*=\s*([^;\n]+);$",
+        between_inv_cube,
+        re.MULTILINE,
+    ))
+    if coord == inv_w and not coord_writes:
+      continue
+    if not coord_writes:
+      raise ValueError(f"cubemap coord {coord}.xyz is not derived from InverseViewMatrix output {inv_w}.xyz")
+    if coord == inv_w and len(coord_writes) != 1:
+      raise ValueError(f"InverseViewMatrix output {inv_w}.xyz written {len(coord_writes)} times before cubemap sample")
+    last_w = coord_writes[-1]
+    if coord != inv_w and any(w.start() < last_w.start() for w in inv_writes):
+      raise ValueError(f"InverseViewMatrix output {inv_w}.xyz overwritten before normalizing into {coord}.xyz")
+    norm_rhs = re.fullmatch(
+        rf"(?:(?P<s1>r\d+\.[xyzw]{{3}})\s*\*\s*{re.escape(inv_w)}\.xyz|{re.escape(inv_w)}\.xyz\s*\*\s*(?P<s2>r\d+\.[xyzw]{{3}}))",
+        last_w.group(2).strip(),
+    )
+    if last_w.group(1) != f"{coord}.xyz" or not norm_rhs:
+      raise ValueError(f"cubemap coord {coord} assignment '{last_w.group(0).strip()}' does not normalize {inv_w}.xyz")
+    rsq_splat = norm_rhs.group("s1") or norm_rhs.group("s2")
+    rsq_reg, rsq_comp3 = rsq_splat.split(".")
+    if rsq_comp3 != rsq_comp3[0] * 3:
+      raise ValueError(f"unexpected non-scalar rsqrt splat {rsq_splat}")
+    rsq_comp = rsq_comp3[0]
+    rsq_scalar = f"{rsq_reg}.{rsq_comp}"
+    before_norm = between_inv_cube[:last_w.start()]
+    rsq_w = LastComponentWrite(before_norm, rsq_reg, rsq_comp)
+    if rsq_w is None or rsq_w.group(1) != rsq_scalar:
+      raise ValueError(f"missing rsqrt write for {rsq_scalar} before normalizing {inv_w}.xyz")
+    rsq_rhs = re.fullmatch(r"rsqrt\((r\d+\.[xyzw])\)", rsq_w.group(2).strip())
+    if rsq_rhs is None:
+      raise ValueError(f"last write to {rsq_scalar} is '{rsq_w.group(0).strip()}', expected rsqrt(...)")
+    dot_scalar = rsq_rhs.group(1)
+    dot_reg, dot_comp = dot_scalar.split(".")
+    dot_w = LastComponentWrite(before_norm[:rsq_w.start()], dot_reg, dot_comp)
+    if (dot_w is None or dot_w.group(1) != dot_scalar
+        or dot_w.group(2).strip() != f"dot({inv_w}.xyz, {inv_w}.xyz)"):
+      raise ValueError(f"last write to {dot_scalar} before rsqrt is not dot({inv_w}.xyz, {inv_w}.xyz)")
 
   first_r_pos = min(inv_m.start(), sh_refl.start())
   mip_pat = re.compile(rf"  {re.escape(mip_expr)} = {re.escape(mip_expr)} \* 6\.0;")
