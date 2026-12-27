@@ -54,10 +54,11 @@ float4 MixBentShNormal(float3 geom_normal, float3 bent_normal, bool has_bent) {
 }
 
 // Bends rough cubemap IBL reflection direction toward the bent normal (scaled by roughness^2),
-// keeping mirror-smooth reflections and the inactive path bit-exact to raw_refl.
+// keeping mirror-smooth reflections (roughness == 0) and the inactive path bit-exact to raw_refl.
 float3 BendRoughReflection(float3 raw_refl, float3 refl_dir, float3 bent_normal, float roughness, bool has_bent) {
-  if (!has_bent || CUSTOM_AO_BENT_NORMALS <= 0.f) return raw_refl;
-  const float3 bent_r = lerp(refl_dir, bent_normal, roughness * roughness * saturate(CUSTOM_AO_BENT_NORMALS));
+  const float bend_weight = roughness * roughness * saturate(CUSTOM_AO_BENT_NORMALS);
+  if (!has_bent || bend_weight <= 0.f) return raw_refl;
+  const float3 bent_r = lerp(refl_dir, bent_normal, bend_weight);
   const float bent_r_len_sq = dot(bent_r, bent_r);
   return (bent_r_len_sq > 1e-6f ? bent_r * rsqrt(bent_r_len_sq) : raw_refl);
 }

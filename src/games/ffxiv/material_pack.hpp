@@ -39,7 +39,7 @@ namespace material_pack {
 inline constexpr uint32_t kBentNormalSlot = 24u;  // highest native material PS SRV slot is t22
 inline constexpr std::array<char, 4> kMagic = {'R', 'X', 'M', 'P'};
 inline constexpr std::array<char, 4> kDxbcMagic = {'D', 'X', 'B', 'C'};
-inline constexpr uint32_t kVersion = 1u;
+inline constexpr uint32_t kVersion = 2u;
 inline constexpr uint32_t kAlgoLzms = COMPRESS_ALGORITHM_LZMS;
 inline constexpr uint32_t kFlagIris = 1u;
 inline constexpr uint32_t kFlagMultiBounce = 2u;
@@ -136,6 +136,12 @@ inline void Load(HMODULE addon_module, ShaderInjectData* data) {
     }
     const uint64_t min_uncompressed_bytes =
         static_cast<uint64_t>(header.entry_count) * (sizeof(PackEntry) + kMinDxbcBytes);
+    if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) == 0 && header.version == 1u) {
+      state.status = "outdated pack v1 — update ffxiv-materials.pak (world only)";
+      reshade::log::message(reshade::log::level::warning,
+                            "ffxiv: renodx\\ffxiv-materials.pak is format v1 (expected v2); update the pack");
+      return;
+    }
     if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) != 0 || header.version != kVersion
         || header.compressed_algo != kAlgoLzms || header.flags != 0u
         || header.entry_count == 0u || header.entry_count > kMaxEntryCount

@@ -37,10 +37,15 @@ import asm_to_hlsl
 import generate_from_asm
 
 PAK_MAGIC = b"RXMP"
-PAK_VERSION = 1
+PAK_VERSION = 2
 PAK_ALGO_LZMS = 5  # COMPRESS_ALGORITHM_LZMS (Windows cabinet.dll)
 PAK_FLAG_IRIS = 1
 PAK_FLAG_MULTIBOUNCE = 2
+PAK_KNOWN_FLAGS = PAK_FLAG_IRIS | PAK_FLAG_MULTIBOUNCE
+PAK_MAX_ENTRIES = 65536
+PAK_MIN_DXBC_BYTES = 32
+PAK_MAX_PACK_BYTES = 256 * 1024 * 1024
+PAK_MAX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 
 PAT_SH = re.compile(
     r"(?P<indent>  )(?P<out>r\d+)\.x = saturate\(dot\((?P<vec>r\d+)\.xyzw, g_AmbientParam\.param\.sh\.param\[0\]\.xyzw\)\);\n"
@@ -58,7 +63,7 @@ PAT_INV_VIEW_R = re.compile(
     r"  (?P=w)\.z = dot\(g_CameraParameter\.m_InverseViewMatrix\._m20_m21_m22, (?P=r)\.xyz\);")
 
 PAT_CUBE_SAMPLE = re.compile(
-    r"g_SamplerReflectionArray_T\.SampleLevel\(g_SamplerReflectionArray_S_s, r\d+\.xyzw, (?P<mip>r\d+\.[xyzw])\)\.xyzw;")
+    r"g_SamplerReflectionArray_T\.SampleLevel\(g_SamplerReflectionArray_S_s, (?P<coord>r\d+)\.xyzw, (?P<mip>r\d+\.[xyzw])\)\.xyzw;")
 
 PAT_AO_COLORED = re.compile(
     r"  (?P<tmp>r\d+\.[xyzw]{3}) = min\((?P<alb>r\d+\.[xyzw]{3}), \(float3\)\(0\.699999988\)\);\n"
@@ -105,9 +110,51 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
     raise ValueError("no g_SamplerReflectionArray_T.SampleLevel found")
   mip_expr = cube_matches[0].group("mip")
   inv_w = inv_m.group("w")
-  # Verify InverseViewMatrix output feeds the cubemap lookup (directly or via normalization).
-  if inv_w not in hlsl[inv_m.end():cube_matches[0].start()]:
-    raise ValueError(f"InverseViewMatrix output {inv_w} does not feed cubemap sample")
+  # Verify every cubemap sample uses the same mip and its coordinate register traces directly from
+  # inv_w.xyz (either directly or through standard dot/rsqrt normalization without unrelated writes).
+  for cm in cube_matches:
+    if cm.group("mip") != mip_expr:
+      raise ValueError(f"cubemap mip mismatch: {mip_expr} vs {cm.group('mip')}")
+    coord = cm.group("coord")
+    if cm.start() <= inv_m.end():
+      raise ValueError(f"cubemap sample before InverseViewMatrix transform")
+    between_inv_cube = hlsl[inv_m.end():cm.start()]
+    inv_overwrite = re.search(rf"^\s*{re.escape(inv_w)}\.[xyzw]*[xyz][xyzw]*\s*=", between_inv_cube, re.MULTILINE)
+    if coord == inv_w:
+      if inv_overwrite:
+        # Allow in-place normalization `inv_w.xyz = rsq * inv_w.xyz` (or reversed), reject anything else.
+        norm_ok = re.search(
+            rf"^\s*{re.escape(inv_w)}\.xyz\s*=\s*(?:r\d+\.[xyzw]{{3}}\s*\*\s*{re.escape(inv_w)}\.xyz|{re.escape(inv_w)}\.xyz\s*\*\s*r\d+\.[xyzw]{{3}});$",
+            inv_overwrite.group(0).strip() + between_inv_cube[inv_overwrite.end():between_inv_cube.find("\n", inv_overwrite.end())],
+        )
+        if not norm_ok:
+          raise ValueError(f"InverseViewMatrix output {inv_w}.xyz overwritten before cubemap sample")
+    else:
+      coord_writes = list(re.finditer(
+          rf"^\s*({re.escape(coord)}\.[xyzw]*[xyz][xyzw]*)\s*=\s*([^;\n]+);$",
+          between_inv_cube,
+          re.MULTILINE,
+      ))
+      if not coord_writes:
+        raise ValueError(f"cubemap coord {coord}.xyz is not derived from InverseViewMatrix output {inv_w}.xyz")
+      last_w = coord_writes[-1]
+      if inv_overwrite and inv_overwrite.start() < last_w.start():
+        raise ValueError(f"InverseViewMatrix output {inv_w}.xyz overwritten before normalizing into {coord}.xyz")
+      norm_rhs = re.fullmatch(
+          rf"(?:(?P<s1>r\d+\.[xyzw]{{3}})\s*\*\s*{re.escape(inv_w)}\.xyz|{re.escape(inv_w)}\.xyz\s*\*\s*(?P<s2>r\d+\.[xyzw]{{3}}))",
+          last_w.group(2).strip(),
+      )
+      if last_w.group(1) != f"{coord}.xyz" or not norm_rhs:
+        raise ValueError(f"cubemap coord {coord} assignment '{last_w.group(0).strip()}' does not normalize {inv_w}.xyz")
+      rsq_splat = norm_rhs.group("s1") or norm_rhs.group("s2")
+      rsq_reg, rsq_comp = rsq_splat.split(".")
+      if rsq_comp != rsq_comp[0] * 3:
+        raise ValueError(f"unexpected non-scalar rsqrt splat {rsq_splat}")
+      rsq_scalar = f"{rsq_reg}.{rsq_comp[0]}"
+      before_norm = between_inv_cube[:last_w.start()]
+      if (f"{rsq_scalar} = rsqrt(" not in before_norm
+          or f"dot({inv_w}.xyz, {inv_w}.xyz)" not in before_norm):
+        raise ValueError(f"missing dot/rsqrt normalization chain from {inv_w}.xyz to {coord}.xyz")
 
   first_r_pos = min(inv_m.start(), sh_refl.start())
   mip_pat = re.compile(rf"  {re.escape(mip_expr)} = {re.escape(mip_expr)} \* 6\.0;")
@@ -301,47 +348,118 @@ def CompressLzms(raw: bytes) -> bytes:
     cab.CloseCompressor(comp)
 
 
+class _ID3DBlobVtbl(ctypes.Structure):
+  _fields_ = [
+      ("QueryInterface", ctypes.c_void_p),
+      ("AddRef", ctypes.c_void_p),
+      ("Release", ctypes.CFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)),
+      ("GetBufferPointer", ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)),
+      ("GetBufferSize", ctypes.CFUNCTYPE(ctypes.c_size_t, ctypes.c_void_p)),
+  ]
+
+
+class _ID3DBlob(ctypes.Structure):
+  _fields_ = [("lpVtbl", ctypes.POINTER(_ID3DBlobVtbl))]
+
+
+_D3DCOMPILER_DLL = None
+
+
+def DisassembleDxbc(cso_bytes: bytes) -> str:
+  """Disassembles CRC-verified DXBC bytes in memory via d3dcompiler_47.dll (D3DDisassemble)."""
+  global _D3DCOMPILER_DLL
+  if _D3DCOMPILER_DLL is None:
+    _D3DCOMPILER_DLL = ctypes.WinDLL("d3dcompiler_47.dll")
+    _D3DCOMPILER_DLL.D3DDisassemble.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_uint,
+        ctypes.c_char_p,
+        ctypes.POINTER(ctypes.POINTER(_ID3DBlob)),
+    ]
+    _D3DCOMPILER_DLL.D3DDisassemble.restype = ctypes.c_long
+  blob = ctypes.POINTER(_ID3DBlob)()
+  hr = _D3DCOMPILER_DLL.D3DDisassemble(cso_bytes, len(cso_bytes), 0, None, ctypes.byref(blob))
+  if hr != 0 or not blob:
+    raise RuntimeError(f"D3DDisassemble failed with HRESULT 0x{hr & 0xFFFFFFFF:08X}")
+  try:
+    vt = blob.contents.lpVtbl.contents
+    ptr = vt.GetBufferPointer(blob)
+    sz = vt.GetBufferSize(blob)
+    return ctypes.string_at(ptr, sz).decode("utf-8", errors="replace").rstrip("\x00")
+  finally:
+    blob.contents.lpVtbl.contents.Release(blob)
+
+
 def ReadExistingPakHashes(pak_path: pathlib.Path) -> set[int] | None:
+  """Reads hash set from an existing .pak baseline (v1 or v2).
+
+  Returns None ONLY when pak_path does not exist. Any existing file that fails full header, CRC32,
+  size-limit, contiguous-offset, or DXBC container validation raises ValueError so a damaged
+  baseline can never silently disable the hash-removal guard.
+  """
+  if not pak_path.exists():
+    return None
   if not pak_path.is_file():
-    return None
+    raise ValueError(f"existing pack path is not a regular file: {pak_path}")
+  file_size = pak_path.stat().st_size
+  if file_size < 32 or file_size > PAK_MAX_PACK_BYTES:
+    raise ValueError(f"existing pack has invalid file size ({file_size} bytes)")
   raw = pak_path.read_bytes()
-  if len(raw) < 32:
-    return None
-  magic, ver, cnt, algo, usz, csz, crc, _ = struct.unpack_from("<4sIIIIIII", raw, 0)
+  magic, ver, cnt, algo, usz, csz, crc, flg = struct.unpack_from("<4sIIIIIII", raw, 0)
   comp = raw[32:]
-  if magic != PAK_MAGIC or ver != PAK_VERSION or algo != PAK_ALGO_LZMS or len(comp) != csz:
-    return None
-  if (zlib.crc32(comp) & 0xFFFFFFFF) != crc or cnt == 0 or cnt * 16 > usz:
-    return None
+  if (magic != PAK_MAGIC or ver not in (1, PAK_VERSION) or algo != PAK_ALGO_LZMS or flg != 0
+      or cnt == 0 or cnt > PAK_MAX_ENTRIES
+      or usz > PAK_MAX_UNCOMPRESSED_BYTES or usz < cnt * (16 + PAK_MIN_DXBC_BYTES)
+      or len(comp) != csz):
+    raise ValueError("existing pack header failed validation")
+  if (zlib.crc32(comp) & 0xFFFFFFFF) != crc:
+    raise ValueError("existing pack CRC32 mismatch")
   cab = ctypes.windll.cabinet
   decomp = ctypes.c_void_p()
   if not cab.CreateDecompressor(PAK_ALGO_LZMS, None, ctypes.byref(decomp)):
-    return None
+    raise ValueError("cabinet.dll CreateDecompressor failed while reading existing pack")
   try:
     buf = ctypes.create_string_buffer(usz)
     out = ctypes.c_size_t(0)
     if not cab.Decompress(decomp, comp, len(comp), buf, usz, ctypes.byref(out)) or out.value != usz:
-      return None
+      raise ValueError("existing pack LZMS decompression failed")
     data = buf.raw
-    return {struct.unpack_from("<I", data, i * 16)[0] for i in range(cnt)}
   finally:
     cab.CloseDecompressor(decomp)
 
+  table_bytes = cnt * 16
+  blob_bytes = usz - table_bytes
+  hashes: set[int] = set()
+  expected_offset = 0
+  for i in range(cnt):
+    h, off, sz, ef = struct.unpack_from("<IIII", data, i * 16)
+    if (h == 0 or h in hashes or (ef & ~PAK_KNOWN_FLAGS) != 0
+        or off != expected_offset or sz < PAK_MIN_DXBC_BYTES or sz > blob_bytes - off):
+      raise ValueError(f"existing pack entry {i} failed index validation")
+    dxbc = data[table_bytes + off : table_bytes + off + sz]
+    if dxbc[:4] != b"DXBC" or struct.unpack_from("<I", dxbc, 24)[0] != sz:
+      raise ValueError(f"existing pack entry {i} (0x{h:08X}) failed DXBC container check")
+    hashes.add(h)
+    expected_offset += sz
+  if expected_offset != blob_bytes:
+    raise ValueError("existing pack payload does not match entry table coverage")
+  return hashes
 
-def ProcessOne(args: tuple[str, str, str, str | None, str | None, str, bool]) -> tuple[str, int, bytes | None, str | None]:
-  hash_str, asm_path_str, cso_path_str, fxc_path, cache_dir_str, include_hash, dry_run = args
-  asm_path = pathlib.Path(asm_path_str)
+
+def ProcessOne(args: tuple[str, str, str | None, str | None, str, bool]) -> tuple[str, int, bytes | None, str | None]:
+  hash_str, cso_path_str, fxc_path, cache_dir_str, include_hash, dry_run = args
   cso_path_in = pathlib.Path(cso_path_str)
-  asm_text = asm_path.read_text(errors="replace")
   if not cso_path_in.exists():
-    return (hash_str, 0, None, f"missing sibling DXBC binary {cso_path_in}")
+    return (hash_str, 0, None, f"missing DXBC binary {cso_path_in}")
   cso_bytes = cso_path_in.read_bytes()
   expected_crc = int(hash_str, 16)
   actual_crc = zlib.crc32(cso_bytes) & 0xFFFFFFFF
   if actual_crc != expected_crc:
     return (hash_str, 0, None, f"CSO CRC32 mismatch: file={hash_str} actual=0x{actual_crc:08X}")
   try:
-    hlsl = asm_to_hlsl.TranslateText(asm_text, asm_path.name, cso_bytes=cso_bytes)
+    asm_text = DisassembleDxbc(cso_bytes)
+    hlsl = asm_to_hlsl.TranslateText(asm_text, cso_path_in.name, cso_bytes=cso_bytes)
     patched, is_iris, has_multibounce = PatchMaterialHlsl(hlsl, asm_text)
   except Exception as e:
     return (hash_str, 0, None, f"patch: {e}")
@@ -391,16 +509,16 @@ def main() -> int:
       print("error: fxc.exe not found (pass --fxc)", file=sys.stderr)
       return 1
 
-  cso_dir = args.asm_dir.parent / "cso"
+  cso_dir = args.asm_dir if args.asm_dir.name.lower() == "cso" else (args.asm_dir.parent / "cso")
   if not cso_dir.is_dir():
-    print(f"error: sibling DXBC folder not found at {cso_dir} (required for bit-exact float literals)", file=sys.stderr)
+    print(f"error: DXBC cso folder not found at {cso_dir}", file=sys.stderr)
     return 1
 
   t0 = time.perf_counter()
   candidates = []
   discovery_errors: list[str] = []
   seen_hashes: set[str] = set()
-  index_csv = args.asm_dir.parent / "shaders_index.csv"
+  index_csv = cso_dir.parent / "shaders_index.csv"
   if index_csv.exists():
     with open(index_csv, newline="", encoding="utf-8", errors="replace") as f:
       for row in csv.DictReader(f):
@@ -413,34 +531,25 @@ def main() -> int:
             discovery_errors.append(f"{hash_str}: duplicate entry in shaders_index.csv")
             continue
           seen_hashes.add(hash_str)
-          asm_path = args.asm_dir / f"{hash_str}.ps_5_0.asm"
           cso_path = cso_dir / f"{hash_str}.ps_5_0.cso"
-          if not asm_path.exists():
-            discovery_errors.append(f"{hash_str}: indexed in shaders_index.csv but missing {asm_path}")
-            continue
           if not cso_path.exists():
             discovery_errors.append(f"{hash_str}: indexed in shaders_index.csv but missing {cso_path}")
             continue
-          candidates.append((hash_str, str(asm_path)))
+          candidates.append((hash_str, str(cso_path)))
     candidates.sort(key=lambda item: item[0])
   else:
-    for path in sorted(args.asm_dir.glob("0x*.ps_5_0.asm"), key=lambda p: p.name.upper()):
-      hash_str = "0x" + path.name[2:10].upper()
+    for cso_path in sorted(cso_dir.glob("0x*.ps_5_0.cso"), key=lambda p: p.name.upper()):
+      hash_str = "0x" + cso_path.name[2:10].upper()
       if hash_str == "0x3ED01E99":
         continue
-      # Reflection header sits at the top of the disassembly (~4-16 KB); avoid reading huge bodies.
-      with open(path, "r", encoding="utf-8", errors="replace") as f:
-        head = f.read(16384)
-      if IsMaterialShader(head, hash_str):
-        if hash_str in seen_hashes:
-          discovery_errors.append(f"{hash_str}: duplicate ASM file")
-          continue
-        seen_hashes.add(hash_str)
-        cso_path = cso_dir / f"{hash_str}.ps_5_0.cso"
-        if not cso_path.exists():
-          discovery_errors.append(f"{hash_str}: missing sibling {cso_path}")
-          continue
-        candidates.append((hash_str, str(path)))
+      raw = cso_path.read_bytes()
+      if b"g_AmbientParam" not in raw or b"g_SamplerOcclusion" not in raw:
+        continue
+      if hash_str in seen_hashes:
+        discovery_errors.append(f"{hash_str}: duplicate CSO file")
+        continue
+      seen_hashes.add(hash_str)
+      candidates.append((hash_str, str(cso_path)))
 
   if discovery_errors:
     print(f"aborted: {len(discovery_errors)} dump consistency error(s):", file=sys.stderr)
@@ -449,10 +558,17 @@ def main() -> int:
     return 1
 
   if not candidates:
-    print("error: no material shaders found in asm_dir", file=sys.stderr)
+    print("error: no material shaders found in cso folder", file=sys.stderr)
     return 1
 
-  existing_hashes = ReadExistingPakHashes(args.output_pak)
+  try:
+    existing_hashes = ReadExistingPakHashes(args.output_pak)
+  except ValueError as e:
+    if not args.allow_removals:
+      print(f"aborted: existing baseline {args.output_pak} is invalid ({e}); "
+            f"pass --allow-removals to rebuild from scratch", file=sys.stderr)
+      return 1
+    existing_hashes = None
   if existing_hashes is not None:
     new_hashes = {int(h, 16) for h, _ in candidates}
     removed = sorted(existing_hashes - new_hashes)
@@ -474,7 +590,7 @@ def main() -> int:
     cache_dir.mkdir(parents=True, exist_ok=True)
 
   work = [
-      (h, p, str(cso_dir / f"{h}.ps_5_0.cso"), fxc_path, str(cache_dir), include_hash, args.dry_run)
+      (h, p, fxc_path, str(cache_dir), include_hash, args.dry_run)
       for h, p in candidates
   ]
   results: list[tuple[int, int, bytes]] = []

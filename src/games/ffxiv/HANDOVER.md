@@ -627,11 +627,11 @@ Open, not changed:
   - **Stage 2 (characters / material shaders, done via external `.pak`):** All 3,997 character /
     object pixel shaders reading `g_AmbientParam` + `g_SamplerOcclusion` (excluding `0x3ED01E99`;
     32 overlap with `irises` and keep `CUSTOM_PUPIL_SCALE`, 3,885 carry the Jimenez multi-bounce
-    flag and 112 fallback variants omit it) are translated via `asm_to_hlsl.py` (bit-exact DXBC
-    `SHEX` literals from sibling `.cso`, fixed nested cbuffer struct offsets, `swapc`), patched
-    against `ao_bent_common.hlsli`, compiled offline by `scripts/build_material_pack.py`, and
-    packed into a single Windows-LZMS compressed archive `renodx\ffxiv-materials.pak` (~33 MB).
-    `material_pack.hpp` links `Cabinet.lib` directly (no `LoadLibrary` inside `DllMain`), validates
+    flag and 112 fallback variants omit it) are disassembled in memory from CRC32-verified `.cso`
+    bytes (`d3dcompiler_47.dll`), translated via `asm_to_hlsl.py` (bit-exact DXBC `SHEX` literals,
+    fixed nested cbuffer struct offsets, `swapc`), patched against `ao_bent_common.hlsli`, compiled
+    offline by `scripts/build_material_pack.py`, and packed into a single Windows-LZMS compressed
+    `RXMP` v2 archive `renodx\ffxiv-materials.pak` (~33 MB). `material_pack.hpp` links `Cabinet.lib` directly (no `LoadLibrary` inside `DllMain`), validates
     magic/version/CRC32/entry count/contiguous coverage/DXBC headers/flags/hash collisions before
     touching `custom_shaders`, and binds `ao_full::MaterialBentNormalView(cmd_list)` at PS `t24`
     (max native slot is `t22`). Character SSR is intentionally excluded.
