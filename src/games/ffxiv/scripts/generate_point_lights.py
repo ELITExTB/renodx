@@ -11,10 +11,11 @@ Usage after a game patch:
      (cmd_Decompiler.exe -D *.cso), so the folder holds 0x????????.ps_5_0.hlsl files.
      3Dmigoto fails on about half of the light shaders. Translate their disassembly (the DevKit's
      .asm dump) with asm_to_hlsl.py: python asm_to_hlsl.py <asm folder> <out folder> g_LightParam
-  2. python generate_point_lights.py <decompiled folder> [<translated folder> ...]
+  2. python generate_point_lights.py [--allow-removals] <decompiled folder> [<translated folder> ...]
      Writes point_lights/Light_0x????????.ps_5_0.hlsl and point_lights.hpp next to this folder.
-     Old wrappers whose hash no longer exists are deleted. A hash in several folders is taken from
-     the first one.
+     A hash in several folders is taken from the first one that generates cleanly. If existing
+     light or sun hashes would be dropped (e.g. partial dump folder), the script aborts before
+     modifying anything unless --allow-removals is passed.
   3. Build the ffxiv target. A shader that fails to compile usually means 3Dmigoto produced a
      new decompile quirk; extend FixDecompile() below.
 
@@ -192,15 +193,25 @@ def Generate(src: str, sun: bool = False) -> str | None:
 
 
 def main() -> int:
-  if len(sys.argv) < 2:
+  allow_removals = False
+  folders = []
+  for arg in sys.argv[1:]:
+    if arg == "--allow-removals":
+      allow_removals = True
+    elif arg.startswith("-"):
+      print(f"unknown option: {arg}", file=sys.stderr)
+      print(__doc__)
+      return 1
+    else:
+      folders.append(arg)
+  if not folders:
     print(__doc__)
     return 1
-  OUT_DIR.mkdir(exist_ok=True)
 
   # Keep every folder's candidate per file name in input order so a later folder (e.g. asm_to_hlsl.py)
   # can recover if an earlier folder's decompile fails Generate().
   sources: dict[str, list[pathlib.Path]] = {}
-  for folder in sys.argv[1:]:
+  for folder in folders:
     for path in pathlib.Path(folder).glob("0x*.ps_5_0.hlsl"):
       sources.setdefault(path.name.upper(), []).append(path)
 
@@ -249,12 +260,46 @@ def main() -> int:
             file=sys.stderr)
     return 1
 
+  # Check whether any existing light or sun hash (including capture-only suns in point_lights.hpp)
+  # or wrapper file would be dropped; abort before touching the filesystem unless --allow-removals.
+  current = set(pending_writes)
+  existing_lights: set[str] = set()
+  existing_suns: set[str] = set()
+  if HEADER.exists():
+    header_text = HEADER.read_text(errors="replace")
+    kshaders_match = re.search(r"kShaders\[\]\s*=\s*\{(.*?)\};", header_text, re.S)
+    if kshaders_match:
+      existing_lights.update(re.findall(r"\{(0x[0-9A-Fa-f]{8}),", kshaders_match.group(1)))
+    ksuns_match = re.search(r"kSuns\[\]\s*=\s*\{(.*?)\};", header_text, re.S)
+    if ksuns_match:
+      existing_suns.update(re.findall(r"\{(0x[0-9A-Fa-f]{8}),", ksuns_match.group(1)))
+  removed_files: list[str] = []
+  if OUT_DIR.exists():
+    for old in sorted(OUT_DIR.glob("*_0x*.ps_5_0.hlsl")):
+      m = re.match(r"(Light|Sun)_(0x[0-9A-Fa-f]{8})\.ps_5_0\.hlsl$", old.name)
+      if m:
+        (existing_lights if m.group(1) == "Light" else existing_suns).add(m.group(2))
+      if old.name not in current:
+        removed_files.append(old.name)
+  dropped_lights = sorted(existing_lights - set(hashes))
+  dropped_suns = sorted(existing_suns - {crc for crc, _, _ in suns})
+  if (dropped_lights or dropped_suns or removed_files) and not allow_removals:
+    print("aborted before writing: existing entries would be removed (pass --allow-removals to accept):",
+          file=sys.stderr)
+    if dropped_lights:
+      print(f"  dropped light hashes ({len(dropped_lights)}): {', '.join(dropped_lights)}", file=sys.stderr)
+    if dropped_suns:
+      print(f"  dropped sun hashes ({len(dropped_suns)}): {', '.join(dropped_suns)}", file=sys.stderr)
+    if removed_files and not dropped_lights and not dropped_suns:
+      print(f"  removed wrapper files ({len(removed_files)}): {', '.join(removed_files)}", file=sys.stderr)
+    return 1
+
+  OUT_DIR.mkdir(exist_ok=True)
   for filename, content in pending_writes.items():
     (OUT_DIR / filename).write_text(content)
 
   removed = 0
   # By file name: a variant that moved between Light_ and Sun_ leaves its old file behind otherwise.
-  current = set(pending_writes)
   for old in OUT_DIR.glob("*_0x*.ps_5_0.hlsl"):
     if old.name not in current:
       old.unlink()
@@ -277,8 +322,6 @@ def main() -> int:
 
   print(f"{len(hashes)} light and {sum(w for _, _, w in suns)} sun shaders generated "
         f"({len(suns)} sun variants captured), {removed} old ones removed")
-  if skipped:
-    print(f"skipped (unexpected main signature): {', '.join(skipped)}")
   return 0
 
 

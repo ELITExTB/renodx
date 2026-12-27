@@ -264,53 +264,55 @@ inline std::vector<std::pair<std::string, float>> ReadGrading(std::string_view t
 inline void ReadText(size_t index) {
   Slot& slot = slots[index];
   const std::string_view text(slot.text.data());
-  slot.grading = ReadGrading(text);
+  slot.grading.clear();
   slot.ok = false;
   const std::string keep = (slot.valid ? ", the last valid primaries stay." : ".");
   if (text.find_first_not_of(" \t\r\n") == std::string_view::npos) {
     slot.status = "Field empty: paste the text of Copy HLSL here" + keep;
     return;
   }
-  // Strip /* ... */ block comments for matrix parsing (preserving line breaks and // lines) so
-  // commented-out definitions cannot mix with active ones and inline comments don't break lists.
-  std::string matrix_text(text);
+  // Strip /* ... */ block comments for matrix and grading parsing (preserving line breaks and
+  // // lines) so commented-out blocks cannot supply grading values or mix with active definitions,
+  // and inline comments don't break number lists.
+  std::string uncommented(text);
   bool in_block_comment = false;
   bool in_line_comment = false;
-  for (size_t i = 0; i < matrix_text.size(); ++i) {
+  for (size_t i = 0; i < uncommented.size(); ++i) {
     if (in_block_comment) {
-      if (matrix_text[i] == '*' && i + 1u < matrix_text.size() && matrix_text[i + 1u] == '/') {
-        matrix_text[i] = ' ';
-        matrix_text[i + 1u] = ' ';
+      if (uncommented[i] == '*' && i + 1u < uncommented.size() && uncommented[i + 1u] == '/') {
+        uncommented[i] = ' ';
+        uncommented[i + 1u] = ' ';
         ++i;
         in_block_comment = false;
-      } else if (matrix_text[i] != '\n' && matrix_text[i] != '\r') {
-        matrix_text[i] = ' ';
+      } else if (uncommented[i] != '\n' && uncommented[i] != '\r') {
+        uncommented[i] = ' ';
       }
     } else if (in_line_comment) {
-      if (matrix_text[i] == '\n') {
+      if (uncommented[i] == '\n') {
         in_line_comment = false;
       }
-    } else if (matrix_text[i] == '/' && i + 1u < matrix_text.size()) {
-      if (matrix_text[i + 1u] == '*') {
-        matrix_text[i] = ' ';
-        matrix_text[i + 1u] = ' ';
+    } else if (uncommented[i] == '/' && i + 1u < uncommented.size()) {
+      if (uncommented[i + 1u] == '*') {
+        uncommented[i] = ' ';
+        uncommented[i + 1u] = ' ';
         ++i;
         in_block_comment = true;
-      } else if (matrix_text[i + 1u] == '/') {
+      } else if (uncommented[i + 1u] == '/') {
         in_line_comment = true;
         ++i;
       }
     }
   }
+  slot.grading = ReadGrading(uncommented);
   bool any_modern_name = false;
   for (const char* name_cstr : kNames) {
     const std::string_view name(name_cstr);
-    for (size_t pos = matrix_text.find(name); pos != std::string::npos; pos = matrix_text.find(name, pos + 1u)) {
-      if (pos > 0u && IsNameChar(matrix_text[pos - 1u])) continue;
-      if (pos + name.size() < matrix_text.size() && IsNameChar(matrix_text[pos + name.size()])) continue;
-      const size_t line_start = matrix_text.rfind('\n', pos);
+    for (size_t pos = uncommented.find(name); pos != std::string::npos; pos = uncommented.find(name, pos + 1u)) {
+      if (pos > 0u && IsNameChar(uncommented[pos - 1u])) continue;
+      if (pos + name.size() < uncommented.size() && IsNameChar(uncommented[pos + name.size()])) continue;
+      const size_t line_start = uncommented.rfind('\n', pos);
       const size_t from = (line_start == std::string::npos ? 0u : line_start);
-      if (matrix_text.substr(from, pos - from).find("//") != std::string::npos) continue;
+      if (uncommented.substr(from, pos - from).find("//") != std::string::npos) continue;
       any_modern_name = true;
       break;
     }
@@ -320,7 +322,7 @@ inline void ReadText(size_t index) {
   bool parsed_triplet = true;
   const char* missing_name = nullptr;
   for (size_t i = 0; i < kNames.size(); ++i) {
-    if (!ParsePrismMatrix(matrix_text, kNames[i], &values[i * 9])) {
+    if (!ParsePrismMatrix(uncommented, kNames[i], &values[i * 9])) {
       parsed_triplet = false;
       missing_name = kNames[i];
       break;
@@ -332,7 +334,7 @@ inline void ReadText(size_t index) {
       return;
     }
     // Fallback for Prism 1.0 pastes (only when no v1.1 macro name is present).
-    if (!ParsePrismMatrix(matrix_text, "PRISM_INSET", &values[0])) {
+    if (!ParsePrismMatrix(uncommented, "PRISM_INSET", &values[0])) {
       slot.status = "PRISM_DEFAULT_INSET_LOW/MID/HIGH (or PRISM_INSET) not found or incomplete" + keep;
       return;
     }
