@@ -9,7 +9,7 @@ it with bit-exact DXBC literals via asm_to_hlsl.py, patches it for:
   - Jimenez et al. (2016) multi-bounce diffuse AO (on shaders with colored diffuse AO)
   - Reactive pupils (CUSTOM_PUPIL_SCALE) preserved on the ~32 overlapping iris shaders
 compiles all variants in parallel with fxc.exe, and packs the DXBC bytecodes into a single
-Windows-LZMS compressed RXMP v3 archive read at startup by material_pack.hpp / shader_pack.hpp.
+Windows-LZMS compressed RXMP v4 archive read at startup by material_pack.hpp / shader_pack.hpp.
 
 Usage:
   python build_material_pack.py <cso or asm folder> <output pak> [--dry-run] [--fxc <path>] [--cache <dir>] [--jobs <N>] [--allow-removals]
@@ -367,6 +367,12 @@ def main() -> int:
       print(f"error: {e}", file=sys.stderr)
       return 1
 
+  try:
+    versions = shader_pack.CheckAbi()
+  except ValueError as e:
+    print(f"aborted: {e}", file=sys.stderr)
+    return 1
+
   cso_dir = args.source_dir if args.source_dir.name.lower() == "cso" else (args.source_dir.parent / "cso")
   if not cso_dir.is_dir():
     print(f"error: DXBC cso folder not found at {cso_dir}", file=sys.stderr)
@@ -421,7 +427,7 @@ def main() -> int:
 
   try:
     existing_hashes = shader_pack.ReadExistingPakHashes(
-        args.output_pak, shader_pack.PAK_TYPE_MATERIALS, PAK_KNOWN_FLAGS, accepted_versions=(1, 2, 3))
+        args.output_pak, shader_pack.PAK_TYPE_MATERIALS, PAK_KNOWN_FLAGS, accepted_versions=(1, 2, 3, 4))
   except ValueError as e:
     if not args.allow_removals:
       print(f"aborted: existing baseline {args.output_pak} is invalid ({e}); "
@@ -475,10 +481,10 @@ def main() -> int:
 
   print("Compressing with Windows LZMS...", flush=True)
   uncomp_bytes, total_bytes = shader_pack.WritePak(
-      args.output_pak, results, shader_pack.PAK_TYPE_MATERIALS, PAK_KNOWN_FLAGS)
-  print(f"Wrote {args.output_pak}: {len(results)} shaders ({iris_count} iris), "
+      args.output_pak, results, shader_pack.PAK_TYPE_MATERIALS, PAK_KNOWN_FLAGS, versions)
+  print(f"Wrote {args.output_pak} v{versions[0]}.{versions[1]}: {len(results)} shaders ({iris_count} iris), "
         f"{uncomp_bytes / 1e6:.2f} MB -> {total_bytes / 1e6:.2f} MB "
-        f"({100.0 * (total_bytes - 32) / uncomp_bytes:.1f}%) in {time.perf_counter() - t0:.1f}s")
+        f"({100.0 * (total_bytes - shader_pack.PAK_HEADER_BYTES) / uncomp_bytes:.1f}%) in {time.perf_counter() - t0:.1f}s")
   return 0
 
 

@@ -2,10 +2,11 @@
  * Shared loader for external compressed shader packs (renodx\*.pak next to the add-on).
  *
  * Large game shader permutation sets (e.g. ~4,000 material shaders, ~1,570 point light shaders)
- * are compiled offline into Windows-LZMS compressed RXMP v3 archives (Cabinet.lib, standard since
+ * are compiled offline into Windows-LZMS compressed RXMP v4 archives (Cabinet.lib, standard since
  * Windows 8) instead of being embedded in addon.cpp. Each pack is strictly validated (header,
  * version, payload CRC32, entry count, contiguous offset coverage, per-entry DXBC magic/size,
- * unique non-zero hashes, allowed flags) before any entry is exposed to callers.
+ * unique non-zero hashes, allowed flags) before any entry is exposed to callers. Packs built for
+ * another ABI (shader_pack_abi.hpp: they would read wrong setting values) are refused.
  */
 
 #pragma once
@@ -27,13 +28,15 @@
 
 #include <include/reshade.hpp>
 
+#include "./shader_pack_abi.hpp"
+
 #pragma comment(lib, "Cabinet.lib")
 
 namespace shader_pack {
 
 inline constexpr std::array<char, 4> kMagic = {'R', 'X', 'M', 'P'};
 inline constexpr std::array<char, 4> kDxbcMagic = {'D', 'X', 'B', 'C'};
-inline constexpr uint32_t kVersion = 3u;
+inline constexpr uint32_t kVersion = 4u;
 inline constexpr uint32_t kTypeMaterials = 1u;
 inline constexpr uint32_t kTypePointLights = 2u;
 inline constexpr uint32_t kAlgoLzms = COMPRESS_ALGORITHM_LZMS;
@@ -50,9 +53,11 @@ struct PackHeader {
   uint32_t uncompressed_bytes;
   uint32_t compressed_bytes;
   uint32_t payload_crc32;
-  uint32_t flags;
+  uint32_t pack_type;
+  uint32_t abi_version;
+  uint32_t pack_version;
 };
-static_assert(sizeof(PackHeader) == 32u);
+static_assert(sizeof(PackHeader) == 40u);
 
 struct PackEntry {
   uint32_t crc32;
@@ -127,7 +132,7 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
     const uint64_t min_uncompressed_bytes =
         static_cast<uint64_t>(header.entry_count) * (sizeof(PackEntry) + kMinDxbcBytes);
     if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) == 0
-        && (header.version == 1u || header.version == 2u)) {
+        && header.version >= 1u && header.version < kVersion) {
       pack->status = "outdated pack v" + std::to_string(header.version) + " — update "
                      + std::string(display_name) + fallback;
       reshade::log::message(reshade::log::level::warning,
@@ -137,13 +142,24 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
       return;
     }
     if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) != 0 || header.version != kVersion
-        || header.compressed_algo != kAlgoLzms || header.flags != expected_type
+        || header.compressed_algo != kAlgoLzms || header.pack_type != expected_type
         || header.entry_count == 0u || header.entry_count > kMaxEntryCount
         || header.uncompressed_bytes > kMaxUncompressedBytes || header.uncompressed_bytes < min_uncompressed_bytes
         || static_cast<uint64_t>(sizeof(PackHeader)) + header.compressed_bytes != file_size) {
       pack->status = "incompatible, wrong type, or corrupt pack header" + fallback;
       reshade::log::message(reshade::log::level::warning,
                             ("ffxiv: " + rel_path + " header mismatch, wrong pack type, or unsupported version")
+                                .c_str());
+      return;
+    }
+    const std::string version_text = "v" + std::to_string(header.abi_version) + "." + std::to_string(header.pack_version);
+    if (header.abi_version != kAbiVersion) {
+      const std::string update = (header.abi_version < kAbiVersion ? std::string(display_name) : "the add-on");
+      pack->status = version_text + " doesn't match this add-on (needs v" + std::to_string(kAbiVersion) + ".x) — update "
+                     + update + fallback;
+      reshade::log::message(reshade::log::level::warning,
+                            ("ffxiv: " + rel_path + " is " + version_text + ", this add-on needs v"
+                             + std::to_string(kAbiVersion) + ".x; update " + update)
                                 .c_str());
       return;
     }
@@ -235,9 +251,13 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
 
     pack->buffer = std::move(uncompressed);
     pack->entries = std::move(entries);
-    pack->status = std::to_string(pack->entries.size()) + " loaded (" + rel_path + ")";
+    pack->status = std::to_string(pack->entries.size()) + " loaded, " + version_text + " (" + rel_path + ")";
+    if (header.pack_version < kPackVersion) {
+      pack->status += " — newer pack v" + std::to_string(kAbiVersion) + "." + std::to_string(kPackVersion) + " available";
+    }
     reshade::log::message(reshade::log::level::info,
-                          ("ffxiv: loaded " + std::to_string(pack->entries.size()) + " shaders from " + rel_path)
+                          ("ffxiv: loaded " + std::to_string(pack->entries.size()) + " shaders from " + rel_path + " "
+                           + version_text)
                               .c_str());
   } catch (const std::bad_alloc&) {
     Unload(pack, "out of memory loading pack" + fallback);

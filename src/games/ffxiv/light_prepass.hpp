@@ -24,6 +24,8 @@
 
 namespace light_prepass {
 
+inline constexpr uint32_t kFlagSamplesAo = 1u;  // the game's shader reads the AO, the pack's the one without sky (.y)
+
 inline ShaderInjectData* injection = nullptr;
 inline shader_pack::Pack point_light_pack;
 
@@ -45,7 +47,7 @@ inline void UnloadPack(std::string status_text = "not installed (sun only)") {
 inline void LoadPack(HMODULE addon_module) {
   sky_occlusion::point_light_pack_loaded = false;
   shader_pack::Load(&point_light_pack, addon_module, L"ffxiv-point-lights.pak", "ffxiv-point-lights.pak",
-                    shader_pack::kTypePointLights, 0u, "sun only");
+                    shader_pack::kTypePointLights, kFlagSamplesAo, "sun only");
 }
 
 template <uint32_t kGBuffer1Slot>
@@ -57,13 +59,14 @@ bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
-// Also replaced while the sky occlusion is on: the generated lights read the AO without it (.y).
-inline bool OnPointLightReplace(reshade::api::command_list*) {
+// The ones that read the AO are also replaced while the sky occlusion is on (they read it without).
+template <bool kSamplesAo>
+bool OnPointLightReplace(reshade::api::command_list*) {
   return injection->custom_brdf_diffuse != 0.f
          || injection->custom_point_light_specular != 1.f
          || (injection->custom_sss != 0.f && injection->custom_sss_point_lights != 0.f
              && injection->custom_sss_strength > 0.f)
-         || sky_occlusion::Enabled();
+         || (kSamplesAo && sky_occlusion::Enabled());
 }
 
 inline bool OnPointLightDraw(reshade::api::command_list* cmd_list) {

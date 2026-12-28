@@ -10,7 +10,7 @@ Usage after a game patch:
      Writes point_lights/Sun_0x????????.ps_5_0.hlsl and point_lights.hpp (kSuns only).
   2. External local point/spot/area lights pack:
        python build_point_light_pack.py <cso folder> <output pak>
-     Also checks point_light_ao_hashes.hpp (the AO-reading lights) against the dump.
+     Also checks point_light_ao_hashes.txt (the AO-reading lights) against the dump.
 """
 
 import pathlib

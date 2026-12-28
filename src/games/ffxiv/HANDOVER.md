@@ -223,15 +223,25 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
     `.cso` binaries, wrapped via `generate_point_lights.Generate()`, and packed into
     `renodx\ffxiv-point-lights.pak` (~8.9 MB LZMS, loaded by `light_prepass.hpp` via
     `shader_pack.hpp`). Replaced only when BRDF != Lambert, Point Light Specular < 100%, point
-    light contact shadows, or sky occlusion are active (`OnPointLightReplace`). Sky Occlusion
-    stays paused unless all 924 `point_lights::kAoLightHashes` are present in the loaded pack.
-    That list has its own header, `point_light_ao_hashes.hpp` (the sun generator used to pass it
-    through and could shorten it silently, Balthasar's review of `b1163923`). The pack builder finds
-    the AO-reading lights in the original disassembly and writes nothing if they differ from the
-    header. After a game patch: check the printed changes, build with `--update-ao-list`, rebuild the
-    add-on, ship both together. It also stops if a light samples the AO but isn't recognized as a
-    light, or if an AO read wasn't rewritten to `.y`.
+    light contact shadows, or sky occlusion are active (`OnPointLightReplace`). Entries whose
+    original samples the AO carry `kFlagSamplesAo`; only those are replaced just for sky occlusion,
+    which stays paused while the pack isn't loaded. The builder finds them in the original
+    disassembly and compares them with `scripts/point_light_ao_hashes.txt` (924); if they differ it
+    writes nothing. After a game patch: check the printed changes, then build with
+    `--update-ao-list`; the add-on doesn't need a rebuild for that. It also stops if a light samples
+    the AO but isn't recognized as a light, or if an AO read wasn't rewritten to `.y`.
     Material G-buffers are captured at the sun draw and pushed to t20/t21.
+  - **Pack versions** (`shader_pack_abi.hpp`, RXMP v4 header, one number pair for all packs, shown as
+    `v<ABI>.<pack version>`): pack shaders are compiled against the byte offsets of
+    `ShaderInjectData`, so a pack from before a layout change would read wrong settings. The add-on
+    only loads packs with its own `kAbiVersion`; the same ABI with another pack version loads (an
+    older one is noted on the Info page). The header lists the 15 fields the packs read as
+    `static_assert`s: the add-on doesn't compile when one moved, and the builders refuse to run when
+    the list differs from the sources. New sliders: add their fields after
+    `custom_ao_specular_occlusion` (or use a pad), then nothing needs a rebuild. Otherwise
+    `python scripts/shader_pack.py --new-abi`, rebuild both packs and the add-on. Raise the ABI by
+    hand too when texture slots (t20/t21, t24), their contents or the meaning of a field change (no
+    check sees that). Raise `kPackVersion` when published packs get new or changed shaders.
   - `point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
     shadowless sun variants kept embedded (~0.2 MB) so sun lighting and G-buffer capture always
     work even without packs.
@@ -641,10 +651,9 @@ Open, not changed:
     bytes (`d3dcompiler_47.dll`), translated via `asm_to_hlsl.py` (bit-exact DXBC `SHEX` literals,
     fixed nested cbuffer struct offsets, `swapc`), patched against `ao_bent_common.hlsli`, compiled
     offline by `scripts/build_material_pack.py`, and packed into a single Windows-LZMS compressed
-    `RXMP` v3 archive `renodx\ffxiv-materials.pak` (~33 MB, explicit `pack_type = 1` in
-    `header.flags`). `shader_pack.hpp` (shared by both `material_pack.hpp` and `light_prepass.hpp`)
+    `RXMP` v4 archive `renodx\ffxiv-materials.pak` (~33 MB, `pack_type = 1`). `shader_pack.hpp` (shared by both `material_pack.hpp` and `light_prepass.hpp`)
     links `Cabinet.lib` directly (no `LoadLibrary` inside `DllMain`) and validates
-    magic/version/pack type/CRC32/entry count/contiguous coverage/DXBC headers/flags before callers
+    magic/version/pack type/ABI/CRC32/entry count/contiguous coverage/DXBC headers/flags before callers
     check hash collisions and touch `custom_shaders`; `material_pack.hpp` binds
     `ao_full::MaterialBentNormalView(cmd_list)` at PS `t24` (max native slot is `t22`).
     Character SSR is intentionally excluded.

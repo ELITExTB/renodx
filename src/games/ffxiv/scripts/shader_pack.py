@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
-"""Shared RXMP v3 shader pack utilities used by FFXIV offline pack builders.
+"""Shared RXMP v4 shader pack utilities used by FFXIV offline pack builders.
 
 Handles fxc discovery, in-memory DXBC disassembly via d3dcompiler_47.dll, recursive include +
 compiler-identity cache hashing, validated DXBC caching, Windows-LZMS compression via cabinet.dll,
-strict baseline pack validation, and atomic RXMP v3 archive writing (with explicit pack_type in
-header.flags) matching src/games/ffxiv/shader_pack.hpp.
+strict baseline pack validation, and atomic RXMP v4 archive writing matching
+src/games/ffxiv/shader_pack.hpp.
+
+Versions (shader_pack_abi.hpp, shared by all packs, shown as "v<ABI>.<pack version>"):
+  - ABI: the add-on only loads packs with its own ABI. It covers the ShaderInjectData fields the pack
+    shaders read; the builders refuse to run when that list or an offset differs from the header, and
+    the add-on doesn't compile when a listed field moved.
+      python shader_pack.py --check      compare the header with the sources
+      python shader_pack.py --new-abi    raise the ABI, reset the pack version to 1, write the list
+    Also raise it for what no check sees: other texture slots (t20/t21, t24) or contents, a field
+    that means something else.
+  - Pack version: raise kPackVersion by hand for new or changed shaders with the same ABI.
 """
 
 import ctypes
@@ -15,19 +25,28 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import zlib
 
 PAK_MAGIC = b"RXMP"
-PAK_VERSION = 3
+PAK_VERSION = 4
 PAK_TYPE_MATERIALS = 1
 PAK_TYPE_POINT_LIGHTS = 2
 PAK_ALGO_LZMS = 5  # COMPRESS_ALGORITHM_LZMS (Windows cabinet.dll)
 PAK_MAX_ENTRIES = 65536
 PAK_MIN_DXBC_BYTES = 32
+PAK_HEADER_BYTES = 40
 PAK_MAX_PACK_BYTES = 256 * 1024 * 1024
 PAK_MAX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 CACHE_VERSION = b"rxmp-cache-v2\0"
+
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+GAME_DIR = SCRIPT_DIR.parent
+ABI_HEADER = GAME_DIR / "shader_pack_abi.hpp"
+# Everything the pack shaders are made of: the shared includes and the scripts with the HLSL they add.
+ABI_INCLUDES = ("point_light_common.hlsli", "screen_space_shadows.hlsli", "ao_bent_common.hlsli")
+ABI_SCRIPTS = ("generate_point_lights.py", "generate_from_asm.py", "build_material_pack.py")
 
 _PAT_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 
@@ -127,6 +146,29 @@ def CompressLzms(raw: bytes) -> bytes:
     cab.CloseCompressor(comp)
 
 
+def IncludeClosure(root_paths: list[pathlib.Path], include_dir: pathlib.Path) -> list[tuple[pathlib.Path, bytes]]:
+  """The files and everything they #include, transitively, with their contents."""
+  closure: list[tuple[pathlib.Path, bytes]] = []
+  visited: set[pathlib.Path] = set()
+  queue = [p.resolve() for p in root_paths]
+  while queue:
+    path = queue.pop(0)
+    if path in visited or not path.is_file():
+      continue
+    visited.add(path)
+    data = path.read_bytes()
+    closure.append((path, data))
+    for inc in _PAT_INCLUDE.findall(data.decode("utf-8", errors="replace")):
+      # Resolve relative to the including file first, then fall back to include_dir (matches fxc /I).
+      for base in (path.parent, include_dir):
+        candidate = (base / inc).resolve()
+        if candidate.is_file():
+          if candidate not in visited:
+            queue.append(candidate)
+          break
+  return closure
+
+
 def HashDependencies(root_paths: list[pathlib.Path], include_dir: pathlib.Path,
                      fxc_path: str | None = None) -> str:
   """Hashes cache version, compiler binary identity, and the full transitive #include closure."""
@@ -139,28 +181,114 @@ def HashDependencies(root_paths: list[pathlib.Path], include_dir: pathlib.Path,
     hasher.update(b"fxc\0")
     hasher.update(fxc.read_bytes())
 
-  visited: set[pathlib.Path] = set()
-  queue = [p.resolve() for p in root_paths]
-  while queue:
-    path = queue.pop(0)
-    if path in visited or not path.is_file():
-      continue
-    visited.add(path)
-    data = path.read_bytes()
+  for path, data in IncludeClosure(root_paths, include_dir):
     hasher.update(str(path).lower().encode("utf-8"))
     hasher.update(b"\0")
     hasher.update(data)
     hasher.update(b"\0")
-    text = data.decode("utf-8", errors="replace")
-    for inc in _PAT_INCLUDE.findall(text):
-      # Resolve relative to the including file first, then fall back to include_dir (matches fxc /I).
-      for base in (path.parent, include_dir):
-        candidate = (base / inc).resolve()
-        if candidate.is_file():
-          if candidate not in visited:
-            queue.append(candidate)
-          break
   return hasher.hexdigest()
+
+
+def InjectionOffsets(shared: str) -> dict[str, int]:
+  """Byte offset of every ShaderInjectData field (only floats, so HLSL and C++ pack them the same).
+  shared: shared.h without comments and line continuations."""
+  body = re.search(r"struct ShaderInjectData \{(.*?)\};", shared, re.S)
+  if body is None:
+    raise ValueError("struct ShaderInjectData not found in shared.h")
+  text = body.group(1)
+  for name, param, expansion in re.findall(r"^[ \t]*#[ \t]*define[ \t]+(\w+)\((\w+)\)[ \t]+(.*)$", shared, re.M):
+    def Expand(call: re.Match, param: str = param, expansion: str = expansion) -> str:
+      return re.sub(rf"(?:##)?\b{param}\b(?:##)?|(?<=##){param}|{param}(?=##)", call.group(1), expansion).replace("##", "")
+    text = re.sub(rf"\b{name}\((\w+)\)", Expand, text)
+  offsets: dict[str, int] = {}
+  for declaration in (d.strip() for d in text.split(";")):
+    if not declaration:
+      continue
+    match = re.fullmatch(r"float\s+(\w+)", declaration)
+    if match is None or match.group(1) in offsets:
+      raise ValueError(f"can't read ShaderInjectData field: {declaration!r}")
+    offsets[match.group(1)] = 4 * len(offsets)
+  return offsets
+
+
+def UsedInjectionFields() -> dict[str, int]:
+  """The ShaderInjectData fields the pack shaders can read, with their offsets."""
+  def Strip(source: str) -> str:
+    source = re.sub(r"/\*.*?\*/", " ", source.replace("\\\r\n", " ").replace("\\\n", " "), flags=re.S)
+    return re.sub(r"//[^\r\n]*", "", source)
+
+  shared = Strip((GAME_DIR / "shared.h").read_text(encoding="utf-8"))
+  sources = [(SCRIPT_DIR / name).read_text(encoding="utf-8") for name in ABI_SCRIPTS]
+  missing = [name for name in ABI_INCLUDES if not (GAME_DIR / name).is_file()]
+  if missing:
+    raise ValueError(f"pack include(s) not found: {', '.join(missing)}")
+  for path, data in IncludeClosure([GAME_DIR / name for name in ABI_INCLUDES], GAME_DIR):
+    # RenoDX's own library reads the injection only in renodx::draw (draw.hlsl), which no pack uses.
+    if path.name != "shared.h" and path.is_relative_to(GAME_DIR):
+      sources.append(Strip(data.decode("utf-8", errors="replace")))
+  text = "\n".join(sources)
+  if "renodx::draw" in text:
+    raise ValueError("the pack shaders use renodx::draw: its fields aren't followed, extend UsedInjectionFields")
+  # Follow the macros (CUSTOM_X -> shader_injection.custom_x), also through other macros.
+  macros = {name: body for name, body in
+            re.findall(r"^[ \t]*#[ \t]*define[ \t]+(\w+)(?:\([^)]*\))?[ \t]+(.*)$", shared, re.M)}
+  followed: set[str] = set()
+  pending = set(re.findall(r"\b[A-Z]\w+\b", text)) & macros.keys()
+  while pending:
+    name = pending.pop()
+    followed.add(name)
+    text += "\n" + macros[name]
+    pending |= (set(re.findall(r"\b[A-Z]\w+\b", macros[name])) & macros.keys()) - followed
+  offsets = InjectionOffsets(shared)
+  used = set(re.findall(r"\bshader_injection\s*\.\s*(\w+)", text))
+  unknown = used - offsets.keys()
+  if unknown:
+    raise ValueError(f"unknown ShaderInjectData field(s): {', '.join(sorted(unknown))}")
+  return {name: offset for name, offset in offsets.items() if name in used}
+
+
+def RenderAbiHeader(abi: int, pack_version: int, fields: dict[str, int]) -> str:
+  return ("// Versions of the external shader packs (renodx\\*.pak), shown as \"v<ABI>.<pack version>\".\n"
+          "// The list is written by scripts/shader_pack.py --new-abi, see there when to raise which.\n"
+          "#pragma once\n\n#include <cstddef>\n#include <cstdint>\n\n#include \"./shared.h\"\n\n"
+          "namespace shader_pack {\n\n"
+          "// The add-on only loads packs built for its ABI.\n"
+          f"inline constexpr uint32_t kAbiVersion = {abi}u;\n"
+          "// Of the packs built from this source. Older ones with the same ABI still work.\n"
+          f"inline constexpr uint32_t kPackVersion = {pack_version}u;\n\n"
+          "// The fields the pack shaders read. One moved (a new field before it) or changed: existing packs\n"
+          "// would read wrong values. Add new fields after these, or run scripts/shader_pack.py --new-abi and\n"
+          "// rebuild the packs.\n"
+          + "".join(f"static_assert(offsetof(ShaderInjectData, {name}) == {offset}u, \"moved: packs would read it wrong, see above\");\n"
+                    for name, offset in fields.items())
+          + "\n}  // namespace shader_pack\n")
+
+
+def ReadAbiHeader() -> tuple[int, int, dict[str, int]]:
+  text = ABI_HEADER.read_text(encoding="utf-8")
+  numbers = [re.findall(rf"^inline constexpr uint32_t {name} = (\d+)u;$", text, re.M)
+             for name in ("kAbiVersion", "kPackVersion")]
+  if any(len(found) != 1 or int(found[0]) == 0 for found in numbers):
+    raise ValueError(f"can't read the versions in {ABI_HEADER.name}")
+  fields = {name: int(offset) for name, offset in
+            re.findall(r"^static_assert\(offsetof\(ShaderInjectData, (\w+)\) == (\d+)u,", text, re.M)}
+  return int(numbers[0][0]), int(numbers[1][0]), fields
+
+
+def CheckAbi() -> tuple[int, int]:
+  """Returns (ABI, pack version) of shader_pack_abi.hpp; raises ValueError if its list is out of date."""
+  abi, pack_version, listed = ReadAbiHeader()
+  used = UsedInjectionFields()
+  if listed != used:
+    lines = []
+    for name in sorted(listed.keys() | used.keys()):
+      if listed.get(name) != used.get(name):
+        lines.append(f"  {name}: {listed.get(name, 'not listed')} -> {used.get(name, 'not read any more')}")
+    raise ValueError(f"the pack shaders' ShaderInjectData fields differ from {ABI_HEADER.name} (byte offsets):\n"
+                     + "\n".join(lines)
+                     + "\nMove new fields behind the listed ones in shared.h, or run "
+                       "scripts/shader_pack.py --new-abi (then rebuild all packs and the add-on)")
+  return abi, pack_version
 
 
 def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathlib.Path,
@@ -197,11 +325,11 @@ def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathl
 
 
 def ReadExistingPakHashes(pak_path: pathlib.Path, expected_type: int, allowed_flags: int,
-                          accepted_versions: tuple[int, ...] = (1, 2, PAK_VERSION)) -> set[int] | None:
+                          accepted_versions: tuple[int, ...] = (1, 2, 3, PAK_VERSION)) -> set[int] | None:
   """Reads hash set from an existing .pak baseline.
 
   Returns None ONLY when pak_path does not exist. Any existing file that fails full header, pack
-  type (for v3), CRC32, size-limit, contiguous-offset, or DXBC container validation raises
+  type (since v3), CRC32, size-limit, contiguous-offset, or DXBC container validation raises
   ValueError so a damaged or mismatched baseline can never silently disable the hash-removal guard.
   """
   if not pak_path.exists():
@@ -213,7 +341,7 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, expected_type: int, allowed_fl
     raise ValueError(f"existing pack has invalid file size ({file_size} bytes)")
   raw = pak_path.read_bytes()
   magic, ver, cnt, algo, usz, csz, crc, flg = struct.unpack_from("<4sIIIIIII", raw, 0)
-  comp = raw[32:]
+  comp = raw[PAK_HEADER_BYTES if ver >= 4 else 32 :]
   expected_header_flags = expected_type if ver >= 3 else 0
   if (magic != PAK_MAGIC or ver not in accepted_versions or algo != PAK_ALGO_LZMS
       or flg != expected_header_flags
@@ -256,15 +384,17 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, expected_type: int, allowed_fl
 
 
 def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]],
-             pack_type: int, allowed_flags: int) -> tuple[int, int]:
+             pack_type: int, allowed_flags: int, versions: tuple[int, int]) -> tuple[int, int]:
   """Validates every entry against loader invariants, compresses with LZMS, and writes atomically.
 
-  Returns (uncompressed_bytes, total_file_bytes).
+  versions: (ABI, pack version) from CheckAbi(). Returns (uncompressed_bytes, total_file_bytes).
   """
   if not (1 <= len(results) <= PAK_MAX_ENTRIES):
     raise ValueError(f"entry count {len(results)} out of valid range 1..{PAK_MAX_ENTRIES}")
   if pack_type == 0:
     raise ValueError("pack_type must be non-zero")
+  if min(versions) < 1:
+    raise ValueError(f"invalid pack versions {versions}")
 
   ordered = sorted(results, key=lambda item: item[0])
   table = bytearray()
@@ -287,13 +417,13 @@ def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]],
   if len(uncompressed) > PAK_MAX_UNCOMPRESSED_BYTES:
     raise ValueError(f"uncompressed payload ({len(uncompressed)} bytes) exceeds limit {PAK_MAX_UNCOMPRESSED_BYTES}")
   compressed = CompressLzms(uncompressed)
-  total_bytes = 32 + len(compressed)
+  total_bytes = PAK_HEADER_BYTES + len(compressed)
   if total_bytes > PAK_MAX_PACK_BYTES:
     raise ValueError(f"compressed pack ({total_bytes} bytes) exceeds limit {PAK_MAX_PACK_BYTES}")
   payload_crc = zlib.crc32(compressed) & 0xFFFFFFFF
 
   header = struct.pack(
-      "<4sIIIIIII",
+      "<4sIIIIIIIII",
       PAK_MAGIC,
       PAK_VERSION,
       len(ordered),
@@ -302,6 +432,7 @@ def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]],
       len(compressed),
       payload_crc,
       pack_type,
+      *versions,
   )
   output_pak.parent.mkdir(parents=True, exist_ok=True)
   tmp_path = None
@@ -318,3 +449,26 @@ def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]],
     if tmp_path is not None:
       tmp_path.unlink(missing_ok=True)
   return len(uncompressed), total_bytes
+
+
+def main() -> int:
+  if sys.argv[1:] not in (["--check"], ["--new-abi"]):
+    print(__doc__)
+    return 1
+  try:
+    if sys.argv[1] == "--check":
+      print("OK: v{}.{}".format(*CheckAbi()))
+      return 0
+    abi, _, listed = ReadAbiHeader()
+    used = UsedInjectionFields()
+  except ValueError as e:
+    print(f"error: {e}", file=sys.stderr)
+    return 1
+  ABI_HEADER.write_text(RenderAbiHeader(abi + 1, 1, used), encoding="utf-8")
+  print(f"{ABI_HEADER.name}: ABI {abi} -> {abi + 1}, {len(used)} fields (was {len(listed)}). "
+        "Rebuild all packs and the add-on.")
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())
