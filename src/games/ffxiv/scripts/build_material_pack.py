@@ -9,7 +9,7 @@ it with bit-exact DXBC literals via asm_to_hlsl.py, patches it for:
   - Jimenez et al. (2016) multi-bounce diffuse AO (on shaders with colored diffuse AO)
   - Reactive pupils (CUSTOM_PUPIL_SCALE) preserved on the ~32 overlapping iris shaders
 compiles all variants in parallel with fxc.exe, and packs the DXBC bytecodes into a single
-Windows-LZMS compressed RXMP v2 archive read at startup by material_pack.hpp / shader_pack.hpp.
+Windows-LZMS compressed RXMP v3 archive read at startup by material_pack.hpp / shader_pack.hpp.
 
 Usage:
   python build_material_pack.py <cso or asm folder> <output pak> [--dry-run] [--fxc <path>] [--cache <dir>] [--jobs <N>] [--allow-removals]
@@ -361,9 +361,10 @@ def main() -> int:
 
   fxc_path = None
   if not args.dry_run:
-    fxc_path = args.fxc or shader_pack.FindFxc()
-    if not fxc_path:
-      print("error: fxc.exe not found (pass --fxc)", file=sys.stderr)
+    try:
+      fxc_path = shader_pack.ResolveFxc(args.fxc)
+    except ValueError as e:
+      print(f"error: {e}", file=sys.stderr)
       return 1
 
   cso_dir = args.source_dir if args.source_dir.name.lower() == "cso" else (args.source_dir.parent / "cso")

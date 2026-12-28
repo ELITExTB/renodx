@@ -2,7 +2,7 @@
  * Shared loader for external compressed shader packs (renodx\*.pak next to the add-on).
  *
  * Large game shader permutation sets (e.g. ~4,000 material shaders, ~1,570 point light shaders)
- * are compiled offline into Windows-LZMS compressed RXMP v2 archives (Cabinet.lib, standard since
+ * are compiled offline into Windows-LZMS compressed RXMP v3 archives (Cabinet.lib, standard since
  * Windows 8) instead of being embedded in addon.cpp. Each pack is strictly validated (header,
  * version, payload CRC32, entry count, contiguous offset coverage, per-entry DXBC magic/size,
  * unique non-zero hashes, allowed flags) before any entry is exposed to callers.

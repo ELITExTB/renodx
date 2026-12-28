@@ -223,8 +223,9 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
     `.cso` binaries, wrapped via `generate_point_lights.Generate()`, and packed into
     `renodx\ffxiv-point-lights.pak` (~8.9 MB LZMS, loaded by `light_prepass.hpp` via
     `shader_pack.hpp`). Replaced only when BRDF != Lambert, Point Light Specular < 100%, point
-    light contact shadows, or sky occlusion are active (`OnPointLightReplace`). Material G-buffers
-    are captured at the sun draw and pushed to t20/t21.
+    light contact shadows, or sky occlusion are active (`OnPointLightReplace`). Sky Occlusion
+    stays paused unless all 924 `point_lights::kAoLightHashes` are present in the loaded pack.
+    Material G-buffers are captured at the sun draw and pushed to t20/t21.
   - `point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
     shadowless sun variants kept embedded (~0.2 MB) so sun lighting and G-buffer capture always
     work even without packs.

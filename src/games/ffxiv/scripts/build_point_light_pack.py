@@ -6,7 +6,7 @@ suns and the 14 shadowless sun variants kept embedded in point_lights.hpp) in me
 d3dcompiler_47.dll, translates it with bit-exact DXBC literals via asm_to_hlsl.py, wraps it via
 generate_point_lights.Generate() (diffuse BRDF, point light specular scaling, contact shadows,
 sky-free AO `.y` read), compiles all variants in parallel with fxc.exe, and packs the DXBC
-bytecodes into a single Windows-LZMS compressed RXMP v2 archive read at startup by
+bytecodes into a single Windows-LZMS compressed RXMP v3 archive read at startup by
 light_prepass.hpp / shader_pack.hpp.
 
 Usage:
@@ -90,9 +90,10 @@ def main() -> int:
 
   fxc_path = None
   if not args.dry_run:
-    fxc_path = args.fxc or shader_pack.FindFxc()
-    if not fxc_path:
-      print("error: fxc.exe not found (pass --fxc)", file=sys.stderr)
+    try:
+      fxc_path = shader_pack.ResolveFxc(args.fxc)
+    except ValueError as e:
+      print(f"error: {e}", file=sys.stderr)
       return 1
 
   cso_dir = args.source_dir if args.source_dir.name.lower() == "cso" else (args.source_dir.parent / "cso")

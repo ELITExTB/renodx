@@ -52,12 +52,28 @@ _D3DCOMPILER_DLL = None
 def FindFxc() -> str | None:
   found = shutil.which("fxc.exe") or shutil.which("fxc")
   if found:
-    return found
+    return str(pathlib.Path(found).resolve())
   sdk_root = pathlib.Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
   if sdk_root.exists():
     for candidate in sorted(sdk_root.glob("10.*/x64/fxc.exe"), reverse=True):
-      return str(candidate)
+      return str(candidate.resolve())
   return None
+
+
+def ResolveFxc(explicit: str | None) -> str:
+  """Resolves an explicit --fxc path/name (or auto-discovers fxc.exe) to an absolute file path."""
+  if explicit is not None:
+    candidate = pathlib.Path(explicit)
+    if candidate.is_file():
+      return str(candidate.resolve())
+    found = shutil.which(explicit)
+    if found and pathlib.Path(found).is_file():
+      return str(pathlib.Path(found).resolve())
+    raise ValueError(f"fxc compiler not found: {explicit}")
+  found = FindFxc()
+  if not found:
+    raise ValueError("fxc.exe not found (pass --fxc)")
+  return found
 
 
 def IsValidDxbc(blob: bytes) -> bool:
@@ -118,9 +134,10 @@ def HashDependencies(root_paths: list[pathlib.Path], include_dir: pathlib.Path,
   hasher.update(CACHE_VERSION)
   if fxc_path:
     fxc = pathlib.Path(fxc_path)
-    if fxc.is_file():
-      hasher.update(b"fxc\0")
-      hasher.update(fxc.read_bytes())
+    if not fxc.is_file():
+      raise ValueError(f"fxc compiler path does not exist: {fxc_path}")
+    hasher.update(b"fxc\0")
+    hasher.update(fxc.read_bytes())
 
   visited: set[pathlib.Path] = set()
   queue = [p.resolve() for p in root_paths]

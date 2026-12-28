@@ -16,6 +16,7 @@
 #include <shared_mutex>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -687,6 +688,30 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .on_replace = &light_prepass::OnPointLightReplace,
           .on_draw = &light_prepass::OnPointLightDraw,
       };
+    }
+    if (light_prepass::point_light_pack.Loaded()) {
+      std::unordered_set<uint32_t> loaded_light_hashes;
+      loaded_light_hashes.reserve(light_prepass::point_light_pack.entries.size());
+      for (const auto& entry : light_prepass::point_light_pack.entries) {
+        loaded_light_hashes.insert(entry.crc32);
+      }
+      size_t missing_ao_lights = 0u;
+      for (const uint32_t ao_hash : point_lights::kAoLightHashes) {
+        if (!loaded_light_hashes.contains(ao_hash)) {
+          ++missing_ao_lights;
+        }
+      }
+      if (missing_ao_lights == 0u) {
+        sky_occlusion::point_light_pack_loaded = true;
+      } else {
+        light_prepass::point_light_pack.status +=
+            " (missing " + std::to_string(missing_ao_lights) + " AO lights — sky occlusion paused)";
+        reshade::log::message(reshade::log::level::warning,
+                              ("ffxiv: renodx\\ffxiv-point-lights.pak is missing "
+                               + std::to_string(missing_ao_lights)
+                               + " AO-reading light shader(s); sky occlusion paused")
+                                  .c_str());
+      }
     }
     // External compressed material shader pack (renodx\ffxiv-materials.pak): overrides the ~32
     // overlapping iris shaders with combined pupil + bent-normal/SO/multi-bounce variants.
