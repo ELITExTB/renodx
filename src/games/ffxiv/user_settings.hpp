@@ -556,7 +556,8 @@ inline renodx::utils::settings::Setting* AoRadiusSetting(float mode) {
 }
 
 inline bool SkyOcclusionAvailable() {
-  return shader_injection.custom_ao_mode == ao_full::kModeCortao || shader_injection.custom_ao_resolution != 0.f;
+  return sky_occlusion::point_light_pack_loaded
+         && (shader_injection.custom_ao_mode == ao_full::kModeCortao || shader_injection.custom_ao_resolution != 0.f);
 }
 
 inline renodx::utils::settings::Setting* SkyOcclusionToggleSetting(float mode) {
@@ -572,7 +573,8 @@ inline renodx::utils::settings::Setting* SkyOcclusionToggleSetting(float mode) {
                  "everything that casts sun shadows.\n"
                  "Only works where the game draws sun shadows: no effect in caves and some areas without open sky\n"
                  "(e.g. dense forests).\n"
-                 "Needs full resolution AO: CORTAO, or Vanilla / GT-VBAO with Resolution Full (Advanced).",
+                 "Needs full resolution AO (CORTAO, or Vanilla / GT-VBAO with Resolution Full) and\n"
+                 "renodx\\ffxiv-point-lights.pak (without it, vanilla local lights would darken under cover).",
       .is_enabled = &SkyOcclusionAvailable,
   });
 }

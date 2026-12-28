@@ -1,26 +1,35 @@
 #!/usr/bin/env python3
-"""Shared RXMP v2 shader pack utilities used by FFXIV offline pack builders.
+"""Shared RXMP v3 shader pack utilities used by FFXIV offline pack builders.
 
-Handles fxc discovery, in-memory DXBC disassembly via d3dcompiler_47.dll, cached fxc compilation,
-Windows-LZMS compression via cabinet.dll, strict baseline pack validation, and atomic RXMP v2
-archive writing matching src/games/ffxiv/shader_pack.hpp.
+Handles fxc discovery, in-memory DXBC disassembly via d3dcompiler_47.dll, recursive include +
+compiler-identity cache hashing, validated DXBC caching, Windows-LZMS compression via cabinet.dll,
+strict baseline pack validation, and atomic RXMP v3 archive writing (with explicit pack_type in
+header.flags) matching src/games/ffxiv/shader_pack.hpp.
 """
 
 import ctypes
 import hashlib
+import os
 import pathlib
+import re
 import shutil
 import struct
 import subprocess
+import tempfile
 import zlib
 
 PAK_MAGIC = b"RXMP"
-PAK_VERSION = 2
+PAK_VERSION = 3
+PAK_TYPE_MATERIALS = 1
+PAK_TYPE_POINT_LIGHTS = 2
 PAK_ALGO_LZMS = 5  # COMPRESS_ALGORITHM_LZMS (Windows cabinet.dll)
 PAK_MAX_ENTRIES = 65536
 PAK_MIN_DXBC_BYTES = 32
 PAK_MAX_PACK_BYTES = 256 * 1024 * 1024
 PAK_MAX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
+CACHE_VERSION = b"rxmp-cache-v2\0"
+
+_PAT_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 
 
 class _ID3DBlobVtbl(ctypes.Structure):
@@ -49,6 +58,12 @@ def FindFxc() -> str | None:
     for candidate in sorted(sdk_root.glob("10.*/x64/fxc.exe"), reverse=True):
       return str(candidate)
   return None
+
+
+def IsValidDxbc(blob: bytes) -> bool:
+  if len(blob) < PAK_MIN_DXBC_BYTES or blob[:4] != b"DXBC":
+    return False
+  return struct.unpack_from("<I", blob, 24)[0] == len(blob)
 
 
 def DisassembleDxbc(cso_bytes: bytes) -> str:
@@ -96,10 +111,38 @@ def CompressLzms(raw: bytes) -> bytes:
     cab.CloseCompressor(comp)
 
 
-def HashDependencies(paths: list[pathlib.Path]) -> str:
+def HashDependencies(root_paths: list[pathlib.Path], include_dir: pathlib.Path,
+                     fxc_path: str | None = None) -> str:
+  """Hashes cache version, compiler binary identity, and the full transitive #include closure."""
   hasher = hashlib.sha256()
-  for dep in paths:
-    hasher.update(dep.read_bytes())
+  hasher.update(CACHE_VERSION)
+  if fxc_path:
+    fxc = pathlib.Path(fxc_path)
+    if fxc.is_file():
+      hasher.update(b"fxc\0")
+      hasher.update(fxc.read_bytes())
+
+  visited: set[pathlib.Path] = set()
+  queue = [p.resolve() for p in root_paths]
+  while queue:
+    path = queue.pop(0)
+    if path in visited or not path.is_file():
+      continue
+    visited.add(path)
+    data = path.read_bytes()
+    hasher.update(str(path).lower().encode("utf-8"))
+    hasher.update(b"\0")
+    hasher.update(data)
+    hasher.update(b"\0")
+    text = data.decode("utf-8", errors="replace")
+    for inc in _PAT_INCLUDE.findall(text):
+      # Resolve relative to the including file first, then fall back to include_dir (matches fxc /I).
+      for base in (path.parent, include_dir):
+        candidate = (base / inc).resolve()
+        if candidate.is_file():
+          if candidate not in visited:
+            queue.append(candidate)
+          break
   return hasher.hexdigest()
 
 
@@ -108,32 +151,41 @@ def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathl
   key = hashlib.sha256((include_hash + hlsl_source).encode("utf-8")).hexdigest()[:20]
   cso_path = cache_dir / f"{hash_str}_{key}.cso"
   if cso_path.exists():
-    return cso_path.read_bytes(), None
+    cached = cso_path.read_bytes()
+    if IsValidDxbc(cached):
+      return cached, None
+    cso_path.unlink(missing_ok=True)
 
-  hlsl_path = cache_dir / f"{hash_str}_{key}.hlsl"
+  hlsl_path = cache_dir / f"{hash_str}_{key}.{os.getpid()}.hlsl"
+  tmp_cso_path = cache_dir / f"{hash_str}_{key}.{os.getpid()}.cso.tmp"
   hlsl_path.write_text(hlsl_source, encoding="utf-8")
   try:
     proc = subprocess.run(
         [fxc_path, "/nologo", "/T", "ps_5_0", "/E", "main", "/O3", "/I", str(include_dir),
-         "/Fo", str(cso_path), str(hlsl_path)],
+         "/Fo", str(tmp_cso_path), str(hlsl_path)],
         capture_output=True,
         text=True,
     )
-    if proc.returncode != 0 or not cso_path.exists():
+    if proc.returncode != 0 or not tmp_cso_path.exists():
       err = (proc.stderr or proc.stdout or "").strip().splitlines()
       return None, f"fxc: {'; '.join(err[:3])}"
-    return cso_path.read_bytes(), None
+    blob = tmp_cso_path.read_bytes()
+    if not IsValidDxbc(blob):
+      return None, "fxc produced invalid or truncated DXBC output"
+    tmp_cso_path.replace(cso_path)
+    return blob, None
   finally:
     hlsl_path.unlink(missing_ok=True)
+    tmp_cso_path.unlink(missing_ok=True)
 
 
-def ReadExistingPakHashes(pak_path: pathlib.Path, allowed_flags: int,
-                          accepted_versions: tuple[int, ...] = (1, PAK_VERSION)) -> set[int] | None:
+def ReadExistingPakHashes(pak_path: pathlib.Path, expected_type: int, allowed_flags: int,
+                          accepted_versions: tuple[int, ...] = (1, 2, PAK_VERSION)) -> set[int] | None:
   """Reads hash set from an existing .pak baseline.
 
-  Returns None ONLY when pak_path does not exist. Any existing file that fails full header, CRC32,
-  size-limit, contiguous-offset, or DXBC container validation raises ValueError so a damaged
-  baseline can never silently disable the hash-removal guard.
+  Returns None ONLY when pak_path does not exist. Any existing file that fails full header, pack
+  type (for v3), CRC32, size-limit, contiguous-offset, or DXBC container validation raises
+  ValueError so a damaged or mismatched baseline can never silently disable the hash-removal guard.
   """
   if not pak_path.exists():
     return None
@@ -145,7 +197,9 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, allowed_flags: int,
   raw = pak_path.read_bytes()
   magic, ver, cnt, algo, usz, csz, crc, flg = struct.unpack_from("<4sIIIIIII", raw, 0)
   comp = raw[32:]
-  if (magic != PAK_MAGIC or ver not in accepted_versions or algo != PAK_ALGO_LZMS or flg != 0
+  expected_header_flags = expected_type if ver >= 3 else 0
+  if (magic != PAK_MAGIC or ver not in accepted_versions or algo != PAK_ALGO_LZMS
+      or flg != expected_header_flags
       or cnt == 0 or cnt > PAK_MAX_ENTRIES
       or usz > PAK_MAX_UNCOMPRESSED_BYTES or usz < cnt * (16 + PAK_MIN_DXBC_BYTES)
       or len(comp) != csz):
@@ -175,7 +229,7 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, allowed_flags: int,
         or off != expected_offset or sz < PAK_MIN_DXBC_BYTES or sz > blob_bytes - off):
       raise ValueError(f"existing pack entry {i} failed index validation")
     dxbc = data[table_bytes + off : table_bytes + off + sz]
-    if dxbc[:4] != b"DXBC" or struct.unpack_from("<I", dxbc, 24)[0] != sz:
+    if not IsValidDxbc(dxbc):
       raise ValueError(f"existing pack entry {i} (0x{h:08X}) failed DXBC container check")
     hashes.add(h)
     expected_offset += sz
@@ -184,24 +238,41 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, allowed_flags: int,
   return hashes
 
 
-def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]]) -> tuple[int, int]:
-  """Sorts (crc32, flags, dxbc_blob) entries, compresses with Windows LZMS, and writes atomically.
+def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]],
+             pack_type: int, allowed_flags: int) -> tuple[int, int]:
+  """Validates every entry against loader invariants, compresses with LZMS, and writes atomically.
 
   Returns (uncompressed_bytes, total_file_bytes).
   """
+  if not (1 <= len(results) <= PAK_MAX_ENTRIES):
+    raise ValueError(f"entry count {len(results)} out of valid range 1..{PAK_MAX_ENTRIES}")
+  if pack_type == 0:
+    raise ValueError("pack_type must be non-zero")
+
   ordered = sorted(results, key=lambda item: item[0])
   table = bytearray()
   blobs = bytearray()
+  seen: set[int] = set()
   offset = 0
   for crc32, flags, blob in ordered:
-    if len(blob) < PAK_MIN_DXBC_BYTES or blob[:4] != b"DXBC":
-      raise ValueError(f"entry 0x{crc32:08X} is not a valid DXBC container")
+    if crc32 == 0 or crc32 in seen:
+      raise ValueError(f"invalid or duplicate shader hash 0x{crc32:08X}")
+    if (flags & ~allowed_flags) != 0:
+      raise ValueError(f"disallowed flags 0x{flags:X} on shader 0x{crc32:08X}")
+    if not IsValidDxbc(blob):
+      raise ValueError(f"entry 0x{crc32:08X} failed DXBC header/size check")
+    seen.add(crc32)
     table += struct.pack("<IIII", crc32, offset, len(blob), flags)
     blobs += blob
     offset += len(blob)
 
   uncompressed = bytes(table) + bytes(blobs)
+  if len(uncompressed) > PAK_MAX_UNCOMPRESSED_BYTES:
+    raise ValueError(f"uncompressed payload ({len(uncompressed)} bytes) exceeds limit {PAK_MAX_UNCOMPRESSED_BYTES}")
   compressed = CompressLzms(uncompressed)
+  total_bytes = 32 + len(compressed)
+  if total_bytes > PAK_MAX_PACK_BYTES:
+    raise ValueError(f"compressed pack ({total_bytes} bytes) exceeds limit {PAK_MAX_PACK_BYTES}")
   payload_crc = zlib.crc32(compressed) & 0xFFFFFFFF
 
   header = struct.pack(
@@ -213,10 +284,20 @@ def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]]) ->
       len(uncompressed),
       len(compressed),
       payload_crc,
-      0,
+      pack_type,
   )
   output_pak.parent.mkdir(parents=True, exist_ok=True)
-  tmp_pak = output_pak.with_suffix(output_pak.suffix + ".tmp")
-  tmp_pak.write_bytes(header + compressed)
-  tmp_pak.replace(output_pak)
-  return len(uncompressed), len(header) + len(compressed)
+  tmp_path = None
+  try:
+    with tempfile.NamedTemporaryFile(
+        dir=output_pak.parent, prefix=output_pak.name + ".", suffix=".tmp", delete=False
+    ) as tmp:
+      tmp_path = pathlib.Path(tmp.name)
+      tmp.write(header)
+      tmp.write(compressed)
+    tmp_path.replace(output_pak)
+    tmp_path = None
+  finally:
+    if tmp_path is not None:
+      tmp_path.unlink(missing_ok=True)
+  return len(uncompressed), total_bytes

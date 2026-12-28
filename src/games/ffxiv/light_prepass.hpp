@@ -38,12 +38,14 @@ inline const std::string& PackStatusText() {
 }
 
 inline void UnloadPack(std::string status_text = "not installed (sun only)") {
+  sky_occlusion::point_light_pack_loaded = false;
   shader_pack::Unload(&point_light_pack, std::move(status_text));
 }
 
 inline void LoadPack(HMODULE addon_module) {
   shader_pack::Load(&point_light_pack, addon_module, L"ffxiv-point-lights.pak", "ffxiv-point-lights.pak",
-                    0u, "sun only");
+                    shader_pack::kTypePointLights, 0u, "sun only");
+  sky_occlusion::point_light_pack_loaded = point_light_pack.Loaded();
 }
 
 template <uint32_t kGBuffer1Slot>

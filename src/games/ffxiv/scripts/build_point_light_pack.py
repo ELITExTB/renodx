@@ -144,7 +144,8 @@ def main() -> int:
     return 1
 
   try:
-    existing_hashes = shader_pack.ReadExistingPakHashes(args.output_pak, PAK_KNOWN_FLAGS)
+    existing_hashes = shader_pack.ReadExistingPakHashes(
+        args.output_pak, shader_pack.PAK_TYPE_POINT_LIGHTS, PAK_KNOWN_FLAGS, accepted_versions=(2, 3))
   except ValueError as e:
     if not args.allow_removals:
       print(f"aborted: existing baseline {args.output_pak} is invalid ({e}); "
@@ -158,7 +159,7 @@ def main() -> int:
       GAME_DIR / "diffuse_brdf.hlsli",
       GAME_DIR / "screen_space_shadows.hlsli",
       GAME_DIR / "shared.h",
-  ])
+  ], GAME_DIR, fxc_path)
   cache_dir = args.cache or (GAME_DIR / ".point_light_pack_cache")
   if not args.dry_run:
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -204,7 +205,8 @@ def main() -> int:
     return 0
 
   print("Compressing with Windows LZMS...", flush=True)
-  uncomp_bytes, total_bytes = shader_pack.WritePak(args.output_pak, results)
+  uncomp_bytes, total_bytes = shader_pack.WritePak(
+      args.output_pak, results, shader_pack.PAK_TYPE_POINT_LIGHTS, PAK_KNOWN_FLAGS)
   print(f"Wrote {args.output_pak}: {len(results)} shaders, "
         f"{uncomp_bytes / 1e6:.2f} MB -> {total_bytes / 1e6:.2f} MB "
         f"({100.0 * (total_bytes - 32) / uncomp_bytes:.1f}%) in {time.perf_counter() - t0:.1f}s")

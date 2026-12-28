@@ -634,12 +634,13 @@ Open, not changed:
     bytes (`d3dcompiler_47.dll`), translated via `asm_to_hlsl.py` (bit-exact DXBC `SHEX` literals,
     fixed nested cbuffer struct offsets, `swapc`), patched against `ao_bent_common.hlsli`, compiled
     offline by `scripts/build_material_pack.py`, and packed into a single Windows-LZMS compressed
-    `RXMP` v2 archive `renodx\ffxiv-materials.pak` (~33 MB). `shader_pack.hpp` (shared by both
-    `material_pack.hpp` and `light_prepass.hpp`) links `Cabinet.lib` directly (no `LoadLibrary`
-    inside `DllMain`) and validates magic/version/CRC32/entry count/contiguous coverage/DXBC
-    headers/flags before callers check hash collisions and touch `custom_shaders`;
-    `material_pack.hpp` binds `ao_full::MaterialBentNormalView(cmd_list)` at PS `t24` (max native
-    slot is `t22`). Character SSR is intentionally excluded.
+    `RXMP` v3 archive `renodx\ffxiv-materials.pak` (~33 MB, explicit `pack_type = 1` in
+    `header.flags`). `shader_pack.hpp` (shared by both `material_pack.hpp` and `light_prepass.hpp`)
+    links `Cabinet.lib` directly (no `LoadLibrary` inside `DllMain`) and validates
+    magic/version/pack type/CRC32/entry count/contiguous coverage/DXBC headers/flags before callers
+    check hash collisions and touch `custom_shaders`; `material_pack.hpp` binds
+    `ao_full::MaterialBentNormalView(cmd_list)` at PS `t24` (max native slot is `t22`).
+    Character SSR is intentionally excluded.
 - **Sky occlusion**: in and verified (see Architecture); defaults strength 0 (off), range
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth

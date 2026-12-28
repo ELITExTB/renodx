@@ -115,8 +115,13 @@ inline ShaderInjectData* injection = nullptr;
 // pipeline handle, which is the native ID3D11VertexShader*. Filled on the game's loader threads.
 inline renodx::utils::data::ParallelFlatHashMap<uint64_t, uint32_t, std::shared_mutex> camera_slots;
 
+inline bool point_light_pack_loaded = false;
+
+// Local point light wrappers read the sky-free AO channel (.y); without renodx\ffxiv-point-lights.pak
+// the game's vanilla local lights read .x and would be darkened by sky occlusion.
 inline bool Enabled() {
-  return injection != nullptr && injection->custom_sky_occlusion > 0.f && ao_full::Enabled();
+  return injection != nullptr && injection->custom_sky_occlusion > 0.f && ao_full::Enabled()
+         && point_light_pack_loaded;
 }
 
 // ----------------------------------------------------------------------------------------------

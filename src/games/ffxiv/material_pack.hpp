@@ -47,7 +47,7 @@ inline void Unload(std::string status_text = "not installed (world only)") {
 inline void Load(HMODULE addon_module, ShaderInjectData* data) {
   injection = data;
   shader_pack::Load(&pack, addon_module, L"ffxiv-materials.pak", "ffxiv-materials.pak",
-                    kKnownFlagsMask, "world only");
+                    shader_pack::kTypeMaterials, kKnownFlagsMask, "world only");
 }
 
 template <bool kIsIris, bool kHasMultiBounce>

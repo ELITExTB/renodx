@@ -33,7 +33,9 @@ namespace shader_pack {
 
 inline constexpr std::array<char, 4> kMagic = {'R', 'X', 'M', 'P'};
 inline constexpr std::array<char, 4> kDxbcMagic = {'D', 'X', 'B', 'C'};
-inline constexpr uint32_t kVersion = 2u;
+inline constexpr uint32_t kVersion = 3u;
+inline constexpr uint32_t kTypeMaterials = 1u;
+inline constexpr uint32_t kTypePointLights = 2u;
 inline constexpr uint32_t kAlgoLzms = COMPRESS_ALGORITHM_LZMS;
 inline constexpr uint32_t kMaxEntryCount = 65536u;
 inline constexpr uint32_t kMinDxbcBytes = 32u;
@@ -84,7 +86,7 @@ inline void Unload(Pack* pack, std::string status_text = "not installed") {
 }
 
 inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, const char* display_name,
-                 uint32_t allowed_flags, const char* fallback_label) {
+                 uint32_t expected_type, uint32_t allowed_flags, const char* fallback_label) {
   if (pack == nullptr) return;
   const std::string fallback = (fallback_label != nullptr && fallback_label[0] != '\0'
                                     ? " (" + std::string(fallback_label) + ")"
@@ -124,20 +126,25 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
     }
     const uint64_t min_uncompressed_bytes =
         static_cast<uint64_t>(header.entry_count) * (sizeof(PackEntry) + kMinDxbcBytes);
-    if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) == 0 && header.version == 1u) {
-      pack->status = "outdated pack v1 — update " + std::string(display_name) + fallback;
+    if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) == 0
+        && (header.version == 1u || header.version == 2u)) {
+      pack->status = "outdated pack v" + std::to_string(header.version) + " — update "
+                     + std::string(display_name) + fallback;
       reshade::log::message(reshade::log::level::warning,
-                            ("ffxiv: " + rel_path + " is format v1 (expected v2); update the pack").c_str());
+                            ("ffxiv: " + rel_path + " is format v" + std::to_string(header.version)
+                             + " (expected v" + std::to_string(kVersion) + "); update the pack")
+                                .c_str());
       return;
     }
     if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) != 0 || header.version != kVersion
-        || header.compressed_algo != kAlgoLzms || header.flags != 0u
+        || header.compressed_algo != kAlgoLzms || header.flags != expected_type
         || header.entry_count == 0u || header.entry_count > kMaxEntryCount
         || header.uncompressed_bytes > kMaxUncompressedBytes || header.uncompressed_bytes < min_uncompressed_bytes
         || static_cast<uint64_t>(sizeof(PackHeader)) + header.compressed_bytes != file_size) {
-      pack->status = "incompatible or corrupt pack header" + fallback;
+      pack->status = "incompatible, wrong type, or corrupt pack header" + fallback;
       reshade::log::message(reshade::log::level::warning,
-                            ("ffxiv: " + rel_path + " header mismatch or unsupported version").c_str());
+                            ("ffxiv: " + rel_path + " header mismatch, wrong pack type, or unsupported version")
+                                .c_str());
       return;
     }
 
