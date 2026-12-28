@@ -225,6 +225,12 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
     `shader_pack.hpp`). Replaced only when BRDF != Lambert, Point Light Specular < 100%, point
     light contact shadows, or sky occlusion are active (`OnPointLightReplace`). Sky Occlusion
     stays paused unless all 924 `point_lights::kAoLightHashes` are present in the loaded pack.
+    That list has its own header, `point_light_ao_hashes.hpp` (the sun generator used to pass it
+    through and could shorten it silently, Balthasar's review of `b1163923`). The pack builder finds
+    the AO-reading lights in the original disassembly and writes nothing if they differ from the
+    header. After a game patch: check the printed changes, build with `--update-ao-list`, rebuild the
+    add-on, ship both together. It also stops if a light samples the AO but isn't recognized as a
+    light, or if an AO read wasn't rewritten to `.y`.
     Material G-buffers are captured at the sun draw and pushed to t20/t21.
   - `point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
     shadowless sun variants kept embedded (~0.2 MB) so sun lighting and G-buffer capture always

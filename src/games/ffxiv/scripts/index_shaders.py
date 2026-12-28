@@ -37,7 +37,8 @@ RE_BINDING = re.compile(r"^// (\S+)\s+(sampler|texture|cbuffer|tbuffer|UAV|struc
 RE_INSTRUCTIONS = re.compile(r"^// Approximately (\d+) instruction slots used")
 RE_OUTPUT = re.compile(r"^// SV_TARGET\s+(\d+)")
 RE_ROW = re.compile(r"^\|\s*(0x[0-9A-Fa-f]{8})\s*\|\s*(\w+)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
-GENERATED = {"point_lights.hpp": "point light (generated)", "irises.hpp": "iris (generated)",
+GENERATED = {"point_lights.hpp": "point light (generated)",
+             "point_light_ao_hashes.hpp": "point light (generated)", "irises.hpp": "iris (generated)",
              "ao_masks.hpp": "AO mask (generated)"}
 
 

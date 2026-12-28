@@ -54,6 +54,7 @@
 #include "./light_prepass.hpp"
 #include "./material_pack.hpp"
 #include "./menu.hpp"
+#include "./point_light_ao_hashes.hpp"
 #include "./point_lights.hpp"
 #include "./pupils.hpp"
 #include "./sky_occlusion.hpp"
