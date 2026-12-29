@@ -6,6 +6,14 @@ BG3 Vulkan mod with fixes for the current game version, until they land upstream
 
 Each release takes its notes from the section matching its tag (`bg3-vk-v1.0.0` -> `## 1.0.0`).
 
+## 1.1.0
+
+### Changed
+- **Saturation slider reworked** (by Khazar): raising it no longer turns sunlit scenes yellow or
+  makes colors look neon. Muted colors get a natural boost, already vivid ones roll off gently.
+  Try 70-85 for fuller colors; 50 is still neutral, 0 is grayscale. If you had changed
+  Saturation before, set it again, the same value looks different now.
+
 ## 1.0.0
 
 First release with fixes for the current game version. Install: ReShade with addon support on the
