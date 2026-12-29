@@ -78,7 +78,7 @@ bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
 }
 
 bool OnAoMainPass(reshade::api::command_list* cmd_list) {
-  if (shader_injection.custom_ao_debug != 0.f) debug_views::CaptureGameAo(cmd_list);
+  if (shader_injection.custom_ao_debug == 1.f) debug_views::CaptureGameAo(cmd_list);
   // Half res GT-VBAO in the game's pass. With the full res passes active, the game's own result
   // is replaced anyway, so its pass stays vanilla (cheap, and the fallback if full res fails).
   return shader_injection.custom_ao_mode == 1.f && shader_injection.custom_ao_resolution == 0.f;

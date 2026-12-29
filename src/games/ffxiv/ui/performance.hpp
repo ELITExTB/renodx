@@ -578,9 +578,10 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
 
   auto draw_table = [](const char* table_id, const internal::Window& window, uint32_t first, uint32_t last) {
     if (!ImGui::BeginTable(table_id, 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) return;
-    // The numbers keep their width, the names get the rest (and wrap). A narrow menu has no CPU column.
+    // The numbers keep their width, the names get the rest (and wrap). A narrow menu has no CPU
+    // column (measured as if the page had its scrollbar: the column can decide whether it needs one).
     const float number_width = ImGui::CalcTextSize("00.000").x;
-    const bool is_narrow = ImGui::GetContentRegionAvail().x < number_width * 8.f;
+    const bool is_narrow = ImGui::GetWindowWidth() - ImGui::GetStyle().ScrollbarSize < number_width * 8.f;
     ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("GPU ms", ImGuiTableColumnFlags_WidthFixed, number_width);
     ImGui::TableSetupColumn("Max", ImGuiTableColumnFlags_WidthFixed, number_width);

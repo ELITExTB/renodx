@@ -325,15 +325,19 @@ def FindCandidates(cso_dir: pathlib.Path, cbuffer: str, texture: str) -> list[tu
   Raises ValueError when a hash is indexed twice or an indexed candidate has no file.
   """
   indexed: dict[str, bool] = {}
+  seen: set[str] = set()
   index_csv = cso_dir.parent / "shaders_index.csv"
   if index_csv.exists():
     with open(index_csv, newline="", encoding="utf-8", errors="replace") as f:
       for row in csv.DictReader(f):
+        if row.get("type") != "ps":
+          continue
+        hash_str = "0x" + row["hash"].strip()[2:].upper()
+        if hash_str in seen:
+          raise ValueError(f"{hash_str} is twice in {index_csv.name}, run index_shaders.py again")
+        seen.add(hash_str)
         # The instruction count is at the end of the .asm, so a truncated one has none.
-        if row.get("type") == "ps" and row.get("instructions") and row.get("cbuffers") and row.get("textures"):
-          hash_str = "0x" + row["hash"][2:].upper()
-          if hash_str in indexed:
-            raise ValueError(f"{hash_str} is twice in {index_csv.name}, run index_shaders.py again")
+        if all((row.get(column) or "").strip() for column in ("instructions", "cbuffers", "textures")):
           indexed[hash_str] = cbuffer in row["cbuffers"] and texture in row["textures"]
   files = {"0x" + p.name[2:10].upper(): p for p in cso_dir.glob("0x*.ps_5_0.cso")}
   missing = sorted(h for h, matches in indexed.items() if matches and h not in files)

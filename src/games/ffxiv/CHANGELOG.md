@@ -12,7 +12,8 @@ Before a release, `## Unreleased` is renamed to the version.
   Contact Shadows have their own section with shorter names (Length, Thickness, Strength, Point
   Lights, Shadow Mask), Point Light Specular Scope is now Specular Scope. Saved settings are kept.
 - Removed the test switch Replace Composite (Debug), no longer needed. The Debug Views of Screen
-  Space Reflections and Global Illumination are only shown in the Advanced mode.
+  Space Reflections and Global Illumination are only shown in the Advanced mode, and the Simple mode
+  turns all debug views off (the choice is kept for Advanced).
 - **Faster Sky Occlusion** (same look): the shadow cascades are scattered into the height maps
   four texels at a time with one write per block, the far map is skipped when the near map covers
   the range, the height map mips are built in one pass, and CORTAO's sky test and the horizon

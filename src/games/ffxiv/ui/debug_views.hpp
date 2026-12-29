@@ -35,7 +35,7 @@ inline void ReleaseGameAo(reshade::api::device* device) {
   game_ao = {};
 }
 
-// At the game's AO main pass, while the AO debug view is on.
+// At the game's AO main pass, while the debug view shows the AO.
 inline void CaptureGameAo(reshade::api::command_list* cmd_list) {
   auto uav = renodx::utils::state::GetBoundResourceView(
       cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::unordered_access_view, 5u);

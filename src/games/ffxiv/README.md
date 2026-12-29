@@ -18,8 +18,8 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 4. In the game's graphics settings, turn on **ambient occlusion** (any setting): the mod's AO and
    the motion blur take their inputs from the game's AO passes.
 5. Open the ReShade overlay (Home key) and go to the RenoDX tab. The tabs on the left switch between
-   the topics (Image, Lights, Bloom, ...), the search field finds any setting by name. The window can
-   be made narrow, so the game stays visible next to it.
+   the topics (Image, Lights, Bloom, ...), the search field finds a setting by name (in the Simple
+   mode only those it shows). The window can be made narrow, so the game stays visible next to it.
    For bug reports, the **Info** page has a "Copy all" button with your setup.
    The first time, the **Info** page asks whether the mod may check for updates (off unless you
    say yes). If you do, it asks GitHub once per game start whether a newer release exists, and a

@@ -124,6 +124,9 @@ inline void DrawHotkeys(reshade::api::effect_runtime* runtime) {
       break;
     }
   }
+  const ImGuiStyle& style = ImGui::GetStyle();
+  // Room for the Cancel / Clear button right of the key.
+  const float action_width = ImGui::CalcTextSize("Cancel").x + (style.FramePadding.x * 2.f) + style.ItemSpacing.x;
   static constexpr std::array<const char*, 4> kPresetNames = {"Off", "Preset 1", "Preset 2", "Preset 3"};
   for (int preset = 0; preset < static_cast<int>(preset_hotkeys.size()); ++preset) {
     ImGui::PushID(preset);
@@ -132,12 +135,17 @@ inline void DrawHotkeys(reshade::api::effect_runtime* runtime) {
     ImGui::SameLine(ImGui::GetFontSize() * 6.f);
     const bool capturing = hotkey_capture == preset;
     if (ImGui::Button((capturing ? "Press a key..." : HotkeyName(preset_hotkeys[preset]).c_str()),
-                      ImVec2(ImGui::GetFontSize() * 14.f, 0.f))) {
+                      ImVec2(std::clamp(ImGui::GetContentRegionAvail().x - action_width, ImGui::GetFontSize() * 5.f,
+                                        ImGui::GetFontSize() * 14.f),
+                             0.f))) {
       hotkey_capture = capturing ? -1 : preset;
     }
     if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Click, then press a key (Ctrl, Shift and Alt can be held with it).\n"
-                        "The game sees the key too: prefer combinations like Ctrl + F1.");
+      // With the key's name: a narrow page cuts long ones off.
+      ImGui::SetTooltip("%s\n"
+                        "Click, then press a key (Ctrl, Shift and Alt can be held with it).\n"
+                        "The game sees the key too: prefer combinations like Ctrl + F1.",
+                        HotkeyName(preset_hotkeys[preset]).c_str());
     }
     if (capturing) {
       ImGui::SameLine();

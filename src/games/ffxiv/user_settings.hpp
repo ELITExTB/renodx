@@ -177,6 +177,10 @@ inline float brdf_diffuse = 3.f;
 inline float brdf_lights_off = 0.f;
 inline float sss_point_lights = 1.f;
 inline float sss_point_lights_mask = 0.f;
+// Debug views: only reach the shaders in the Advanced mode, Simple has no control to turn them off.
+inline float ao_debug = 0.f;
+inline float gi_debug = 0.f;
+inline float ssr_debug = 0.f;
 inline float remember_preset = 0.f;  // global setting: restore the last active preset at start
 
 inline constexpr float kBloomVanilla = 0.f;
@@ -243,8 +247,16 @@ inline void ApplyDerivedSettings() {
   shader_injection.custom_sky_occlusion = values.sky_occlusion_on != 0.f ? values.sky_occlusion : 0.f;
   shader_injection.custom_sky_occlusion_range = values.sky_occlusion_range;
   shader_injection.custom_sky_occlusion_quality = values.sky_occlusion_quality;
-  shader_injection.custom_brdf_diffuse = brdf_lights_off != 0.f ? 4.f : std::min(brdf_diffuse, 3.f);
-  shader_injection.custom_sss_point_lights = sss_point_lights == 0.f ? 0.f : (sss_point_lights_mask != 0.f ? 2.f : 1.f);
+  const bool show_debug = IsAdvancedMode();
+  shader_injection.custom_ao_debug = (show_debug ? ao_debug : 0.f);
+  shader_injection.custom_gi_debug = (show_debug ? gi_debug : 0.f);
+  shader_injection.custom_ssr_debug = (show_debug ? ssr_debug : 0.f);
+  shader_injection.custom_brdf_diffuse = (show_debug && brdf_lights_off != 0.f) ? 4.f : std::min(brdf_diffuse, 3.f);
+  if (sss_point_lights == 0.f) {
+    shader_injection.custom_sss_point_lights = 0.f;
+  } else {
+    shader_injection.custom_sss_point_lights = ((show_debug && sss_point_lights_mask != 0.f) ? 2.f : 1.f);
+  }
   prism_custom::Apply(prism_values.blowout);
   if (ao_resolution_setting != nullptr) {
     ao_resolution_setting->tooltip = (shader_injection.custom_ao_mode == ao_full::kModeCortao
@@ -641,8 +653,9 @@ inline renodx::utils::settings::Settings settings = {
         .can_reset = false,
         .label = "Settings Mode",
         .tooltip = "Simple: the main settings. Advanced: all sliders for fine tuning.\n"
-                   "Hidden sliders keep their values.",
+                   "Hidden sliders keep their values, debug views are off in Simple.",
         .labels = {"Simple", "Advanced"},
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_global = true,
     },
     tone_map_setting = new renodx::utils::settings::Setting{
@@ -1438,7 +1451,7 @@ inline renodx::utils::settings::Settings settings = {
     SkyOcclusionQualitySetting(ao_full::kModeCortao),
     new renodx::utils::settings::Setting{
         .key = "AODebug",
-        .binding = &shader_injection.custom_ao_debug,
+        .binding = &ao_debug,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
         .label = "Debug View",
@@ -1447,6 +1460,7 @@ inline renodx::utils::settings::Settings settings = {
                    "AO: Half after the game's denoiser, Full the mod's final full res result.\n"
                    "Bent Normals (Full, CORTAO / GT-VBAO): filtered view-space bent normal as RGB.",
         .labels = {"Off", "AO", "Bent Normals"},
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
@@ -1665,7 +1679,7 @@ inline renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .key = "GIDebug",
-        .binding = &shader_injection.custom_gi_debug,
+        .binding = &gi_debug,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Debug View",
@@ -1673,6 +1687,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Shows only the bounce light on screen, 4x brightened (black = none). In the image it is\n"
                    "multiplied by the surface color, so it looks weaker there.",
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
@@ -1758,7 +1773,7 @@ inline renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .key = "SSRDebug",
-        .binding = &shader_injection.custom_ssr_debug,
+        .binding = &ssr_debug,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
         .label = "Debug View",
@@ -1774,6 +1789,7 @@ inline renodx::utils::settings::Settings settings = {
                    "reflection's mirror image, red nowhere: starts over).",
         .labels = {"Off", "Reflection", "Reprojection", "Raw Trace", "Resolved", "History"},
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{

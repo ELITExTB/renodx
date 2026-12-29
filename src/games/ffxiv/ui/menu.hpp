@@ -66,6 +66,7 @@ inline constexpr Page kPages[] = {
 };
 inline constexpr int kPageCount = static_cast<int>(std::size(kPages));
 inline constexpr int PERFORMANCE_PAGE = kPageCount - 1;
+static_assert(std::string_view(kPages[PERFORMANCE_PAGE].name) == "Performance");
 
 static int page = 1;
 // Last time (GetTickCount64) a text field of the menu had the keyboard: hotkeys stay quiet while typing.
@@ -271,10 +272,9 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
                             - style.ItemSpacing.x - ImGui::GetFrameHeight();
   ImGui::PushItemWidth(std::clamp(slider_room, ImGui::GetFontSize() * 5.f, ImGui::GetFontSize() * 20.f));
 
+  bool clear_search = false;  // after the page: the search decides which settings it shows
   if (searching) {
-    if (ImGui::SmallButton("Clear search")) {
-      search[0] = '\0';
-    }
+    clear_search = ImGui::SmallButton("Clear search");
   } else if (page == 0 && draw_info != nullptr) {
     draw_info(runtime);
   } else if (page == PERFORMANCE_PAGE && draw_performance != nullptr) {
@@ -290,6 +290,9 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   ImGui::PopTextWrapPos();
   ImGui::EndChild();
   ImGui::PopID();
+  if (clear_search) {
+    search[0] = '\0';
+  }
 
   if (ImGui::GetIO().WantTextInput) {
     text_input_tick = GetTickCount64();

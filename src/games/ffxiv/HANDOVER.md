@@ -637,7 +637,7 @@ Open, not changed:
   Dec 29 as tabs on the left (horizontal ones made the window wider with every page). The table
   `menu::kPages` has each tab's name, tooltip and the settings' sections it shows. A search
   over label, section, tooltip and key, flat section headings, and an info page (`DrawInfo` in
-  addon.cpp: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
+  `ui/info_page.hpp`: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
   values the shaders actually use, versions of the addon (release version or "dev build"), ReShade, Dalamud and DLSS, "Copy all" for
   bug reports). Layout after Rat's Endfield mod (github.com/ItsTheSewerRat/renodx, endfield-unified,
   MIT). The controls stay RenoDX's own: the menu only wraps each setting's `is_visible` and swaps
@@ -647,12 +647,14 @@ Open, not changed:
   to stay the last one (`PERFORMANCE_PAGE`). The sliders get the width the page's longest label
   leaves (5 to 20 times the font size): keep labels at about 22 characters or less, so that a
   window of about 620 px at font scale 1.5 still shows the reset buttons.
+  Debug views only run in the Advanced mode (`ApplyDerivedSettings`): a new one binds a menu value
+  there, not the shader data, else Simple can show it without a way to turn it off.
   Selected preset: RenoDX's settings::Use always starts on preset 1. `OnPresetChanged` stores
   `preset_index` as `SelectedPreset` in the `renodx` config section; DllMain restores it after
   settings::Use (Off runs OnPresetOff, presets 2/3 are loaded), same as Rat's Endfield mod.
   Only with the global setting Remember Last Preset (off by default since Dec 2026: users use preset
   1 as their everyday preset and 2/3 for special scenes, as in other RenoDX mods).
-  Preset hotkeys (addon.cpp, `DrawPresetHotkeys` on the Info page, `OnReShadePresent`): virtual
+  Preset hotkeys (`ui/presets.hpp`: `DrawHotkeys` on the Info page, `OnReShadePresent`): virtual
   key | 0x100 Ctrl | 0x200 Shift | 0x400 Alt, stored as PresetHotkey0..3 in the renodx section;
   `SwitchPreset` takes RenoDX's own path (Off callback or LoadSettings, then OnPresetChanged).
   Quiet while the menu's text fields have the keyboard (`menu::text_input_tick`, 200 ms).
