@@ -1,1 +1,3 @@
 release_version.h
+.material_pack_cache/
+.point_light_pack_cache/
