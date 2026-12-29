@@ -633,8 +633,9 @@ Open, not changed:
   pixels with DLSS Quality, roughly 1 to 3 fps, not measured), velocity and depth read upscaled from
   render resolution (less exact edges), and display linear instead of scene linear input. Revisit
   only if someone reports smearing with DLSS. Order would then be: RCAS, motion blur, ReShade, grain.
-- **Settings menu (Dec 2026, `menu.hpp`)**: pages instead of one long list (Info, HDR & Color,
-  Effects, Lighting; Characters sits on Effects until it has more than the pupils; mapped from the setting's section in `menu::Configure`), a search
+- **Settings menu (Dec 2026, `menu.hpp`)**: pages instead of one long list, since
+  Dec 29 as tabs on the left (horizontal ones made the window wider with every page). The table
+  `menu::kPages` has each tab's name, tooltip and the settings' sections it shows. A search
   over label, section, tooltip and key, flat section headings, and an info page (`DrawInfo` in
   addon.cpp: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
   values the shaders actually use, versions of the addon (release version or "dev build"), ReShade, Dalamud and DLSS, "Copy all" for
@@ -642,7 +643,10 @@ Open, not changed:
   MIT). The controls stay RenoDX's own: the menu only wraps each setting's `is_visible` and swaps
   the overlay callback (`menu::Use` after `settings::Use`), drawing `settings::OnRegisterOverlay`
   twice: once for the header (presets + Settings Mode only), once with presets off for the page.
-  A new section needs its page in `menu::Configure`, otherwise it lands on the Info page.
+  A new section needs its tab in `menu::kPages`, otherwise it lands on the Info page. Performance has
+  to stay the last one (`PERFORMANCE_PAGE`). The sliders get the width the page's longest label
+  leaves (5 to 20 times the font size): keep labels at about 22 characters or less, so that a
+  window of about 620 px at font scale 1.5 still shows the reset buttons.
   Selected preset: RenoDX's settings::Use always starts on preset 1. `OnPresetChanged` stores
   `preset_index` as `SelectedPreset` in the `renodx` config section; DllMain restores it after
   settings::Use (Off runs OnPresetOff, presets 2/3 are loaded), same as Rat's Endfield mod.
@@ -788,7 +792,8 @@ Open, not changed:
   translated from the asm with `asm_to_hlsl.py` (extended: indexable temps `x0[...]`, `continue`,
   `imul` low result; 3Dmigoto mangles its dynamically indexed g_AmbientParamArray loop), two
   6 decimal literals restored from the 3Dmigoto text (2.3561945, 0.333333343). Replaced only with
-  the A/B switch "Replace Composite (Debug)" until SSR drives it; must look identical.
+  the A/B switch "Replace Composite (Debug)" until SSR drove it (switch
+  removed on Dec 29, 2026); must look identical.
   First A/B test (Tom, rainy plaza with an aetheryte): 69 -> 36 fps with the copy; the visible
   differences in the screenshot diff were rain, the animated aetheryte and the steps it lights
   (no proof of a translation error yet). Suspected fxc flattening the ifs (the asm has real
@@ -1094,14 +1099,13 @@ So not register bound; the cost is the work per sample (about twice the fixed pa
 Tom's decision: Auto stays as a second option (looks very good, debug views fine), Fixed the
 default. Not tried (would change the look slightly, maybe 0.5-0.8 ms): the back only from the
 sample itself (not also from the occluder start), the occluder start test every second step.
-Debug view: `AODebug` is now a list: Off, AO, Raw AO, Auto Thickness, Occluder Starts. From Raw AO
-on, the spatial denoise is skipped and the result view points at `ao_a` (main pass output, no
-temporal, no sky occlusion); the temporal pass still runs, so its history holds raw AO for a few
-frames after switching back. Thickness and starts are written by the main pass only in Auto.
+Debug views: `AODebug` is a list: Off, AO, Bent Normals. Raw AO (main pass output without denoiser),
+Auto Thickness, Occluder Starts and Material IDs were development views, removed on Dec 29, 2026
+(they also showed up with CORTAO, where they made no sense); the code is in git up to `394b3652`.
 Next phases: 1b GI (`GI_THICKNESS`, done), 1c the half res path (`AO_0xB88AE7DF`): skipped by
 Tom's decision (Half is rarely used; Auto would need a runtime branch there and the game's prefilter
-mips), 2 foliage: first the check whether foliage has a material category of its own (AO Debug
-View 5 "Material IDs", `idx >> 5` of the G-buffer's w, in both main pass variants, Full only).
+mips), 2 foliage: first the check whether foliage has a material category of its own (then
+AO debug view "Material IDs", `idx >> 5` of the G-buffer's w, in both main pass variants, Full only).
 
 ### Foliage (phase 2, Dec 21, 2026, done)
 
@@ -1128,8 +1132,8 @@ Tom: looks great, most visible on bushes.
   last sample of an occluder lit sectors hidden behind its start. Now `lit_bits` (front to its own
   back, joined) gates the light, `bits` (with the start's back) still occludes.
 - AO Auto cost: multiply by the gap instead of dividing by 1 / gap, 1 / z of the previous sample
-  and 1 / length of the start kept in `AutoSide`, the thickness only after the falloff test, debug
-  sums only in debug views 3 / 4. Same result. Not taken from the review: the back pushed by
+  and 1 / length of the start kept in `AutoSide`, the thickness only after the falloff test.
+  Same result. Not taken from the review: the back pushed by
   thickness x 1/z (depth instead of along the ray, a slightly different look) and `t * t` for
   `pow(t, cConstant0[1].z)` (a game constant whose value we don't know, and Fixed does it too).
   Before: Auto ~4.4 vs Fixed ~2.1 ms at 3440x1440 (ratio 2.1). Tom's measurement after the trims

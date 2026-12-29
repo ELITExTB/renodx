@@ -63,7 +63,7 @@ inline void PushView(reshade::api::command_list* cmd_list, uint32_t slot, reshad
 }
 
 inline reshade::api::resource_view AoView() {
-  if (injection->custom_ao_debug >= 5.5f) {
+  if (injection->custom_ao_debug == 2.f) {
     return (ao_full::BentNormalsActive() ? ao_full::BentNormalView() : reshade::api::resource_view{0u});
   }
   if (ao_full::Active()) return ao_full::ResultView();
@@ -72,7 +72,7 @@ inline reshade::api::resource_view AoView() {
 
 inline bool OnDraw(reshade::api::command_list* cmd_list) {
   if (injection->custom_ao_debug != 0.f) {
-    // Always bind t10 (including null when unavailable, e.g. Debug View 6 on Vanilla/Half AO) so
+    // Always bind t10 (including null when unavailable, e.g. Bent Normals on Vanilla/Half AO) so
     // an unrelated SRV left on t10 can never leak into the debug display.
     PushView(cmd_list, 10u, AoView());
   }

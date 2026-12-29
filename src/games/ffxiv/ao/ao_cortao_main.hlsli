@@ -238,7 +238,7 @@ void main(uint3 group_id : SV_GroupID, uint local_index : SV_GroupIndex) {
   const uint2 pixel = group_id.xy * 16u + Deinterleave(local_index);
   if (any(pixel >= g_size)) return;
   g_write_bent = false;
-  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG >= 5.5f) {
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG == 2.f) {
     uint2 bent_size;
     u_bent.GetDimensions(bent_size.x, bent_size.y);
     g_write_bent = bent_size.x != 0u;

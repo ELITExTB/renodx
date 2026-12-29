@@ -29,7 +29,6 @@ namespace user_settings {
 
 // Values of settings whose features live in addon.cpp's hooks.
 inline float remove_cutscene_letterbox = 0.f;  // Remove Cutscene Letterbox
-inline float replace_composite = 0.f;          // A/B of the mod's background composite copy
 inline float water_reflections = 1.f;          // Water Reflections (off = vanilla)
 
 inline const float TONE_MAP_TYPE_PSYCHOV = 2.f;
@@ -1385,6 +1384,7 @@ inline renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "AOMultiBounce",
         .binding = &shader_injection.custom_ao_multi_bounce,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Multi-Bounce AO",
         .section = "Ambient Occlusion",
@@ -1393,13 +1393,12 @@ inline renodx::utils::settings::Settings settings = {
                    "Specular occlusion stays separate. Always covers the world (terrain, buildings,\n"
                    "props); when renodx\\ffxiv-materials.pak is installed, also blends characters and\n"
                    "objects from the game's built-in colored-AO power curve toward Jimenez multi-bounce\n"
-                   "(which can read slightly darker on mid-albedo shadows). 0 = off (vanilla), 100 = full.",
-        .max = 100.f,
-        .parse = [](float value) { return value * 0.01f; },
+                   "(which can read slightly darker on mid-albedo shadows).",
     },
     new renodx::utils::settings::Setting{
         .key = "AOBentNormals",
         .binding = &shader_injection.custom_ao_bent_normals,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Bent Normals",
         .section = "Ambient Occlusion",
@@ -1407,15 +1406,13 @@ inline renodx::utils::settings::Settings settings = {
                    "reflections (scaled by roughness^2) along the average unoccluded direction instead\n"
                    "of the flat surface normal, so corners, overhangs and niches pick up the color of\n"
                    "the open light around them. Always covers the world; also covers characters and\n"
-                   "objects when renodx\\ffxiv-materials.pak is installed. Requires CORTAO or GT-VBAO Full.\n"
-                   "0 = off (vanilla), 100 = full.",
-        .max = 100.f,
+                   "objects when renodx\\ffxiv-materials.pak is installed. Requires CORTAO or GT-VBAO Full.",
         .is_enabled = &ao_full::BentNormalsSupported,
-        .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
         .key = "AOSpecularOcclusion",
         .binding = &shader_injection.custom_ao_specular_occlusion,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Specular Occlusion",
         .section = "Ambient Occlusion",
@@ -1424,10 +1421,8 @@ inline renodx::utils::settings::Settings settings = {
                    "when pointing into occluded corners or walls, reducing cubemap light leaking.\n"
                    "Always covers the world (SSR hits keep their own roughness-based occlusion); also\n"
                    "covers characters and objects when renodx\\ffxiv-materials.pak is installed.\n"
-                   "Requires CORTAO or GT-VBAO Full. 0 = off (vanilla scalar AO), 100 = full.",
-        .max = 100.f,
+                   "Requires CORTAO or GT-VBAO Full.",
         .is_enabled = &ao_full::BentNormalsSupported,
-        .parse = [](float value) { return value * 0.01f; },
     },
     SkyOcclusionToggleSetting(ao_full::kModeVanilla),
     SkyOcclusionToggleSetting(ao_full::kModeGtvbao),
@@ -1450,12 +1445,8 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Ambient Occlusion",
         .tooltip = "Shows the ambient occlusion instead of the image.\n"
                    "AO: Half after the game's denoiser, Full the mod's final full res result.\n"
-                   "Raw AO (Full): the main pass alone, without denoiser, temporal pass and sky occlusion.\n"
-                   "Auto Thickness (Full, GT-VBAO Auto): mean occluder thickness per pixel (bright: up to the cap).\n"
-                   "Occluder Starts (Full, GT-VBAO Auto): share of samples that start a new occluder.\n"
-                   "Material IDs (Full, GT-VBAO): the G-buffer's material category, black 0 to white 7 in 8 steps.\n"
                    "Bent Normals (Full, CORTAO / GT-VBAO): filtered view-space bent normal as RGB.",
-        .labels = {"Off", "AO", "Raw AO", "Auto Thickness", "Occluder Starts", "Material IDs", "Bent Normals"},
+        .labels = {"Off", "AO", "Bent Normals"},
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
@@ -1526,7 +1517,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &shader_injection.custom_point_light_specular_scope,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
-        .label = "Point Light Specular Scope",
+        .label = "Specular Scope",
         .section = "Lighting (Experimental)",
         .tooltip = "Which non-metallic world surfaces Point Light Specular affects (characters/monsters and\n"
                    "semi-transparent draws stay untouched; metal protection scales with metallic):\n"
@@ -1544,7 +1535,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 1.f,
         .label = "Contact Shadows",
-        .section = "Lighting (Experimental)",
+        .section = "Contact Shadows",
         .tooltip = "Screen space contact shadows: short shadows of small details the shadow maps miss\n"
                    "(feet, furniture, stones, folds of clothing).",
     },
@@ -1552,8 +1543,8 @@ inline renodx::utils::settings::Settings settings = {
         .key = "SSSLength",
         .binding = &shader_injection.custom_sss_length,
         .default_value = 0.5f,
-        .label = "Contact Shadow Length",
-        .section = "Lighting (Experimental)",
+        .label = "Length",
+        .section = "Contact Shadows",
         .tooltip = "Length of the contact shadows in world units (yalms).",
         .min = 0.05f,
         .max = 2.f,
@@ -1565,8 +1556,8 @@ inline renodx::utils::settings::Settings settings = {
         .key = "SSSThickness",
         .binding = &shader_injection.custom_sss_thickness,
         .default_value = 0.2f,
-        .label = "Contact Shadow Thickness",
-        .section = "Lighting (Experimental)",
+        .label = "Thickness",
+        .section = "Contact Shadows",
         .tooltip = "Assumed thickness of objects. Lower: thin objects (grass, fences) cast less false shadow.",
         .min = 0.02f,
         .max = 1.f,
@@ -1578,8 +1569,8 @@ inline renodx::utils::settings::Settings settings = {
         .key = "SSSStrength",
         .binding = &shader_injection.custom_sss_strength,
         .default_value = 50.f,
-        .label = "Contact Shadow Strength",
-        .section = "Lighting (Experimental)",
+        .label = "Strength",
+        .section = "Contact Shadows",
         .max = 100.f,
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
@@ -1590,8 +1581,8 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &sss_point_lights,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 1.f,
-        .label = "Contact Shadows: Point Lights",
-        .section = "Lighting (Experimental)",
+        .label = "Point Lights",
+        .section = "Contact Shadows",
         .tooltip = "Also trace contact shadows for lamps, torches, spot and area lights (interiors, night).\n"
                    "Costs more where many lights overlap. Requires renodx\\ffxiv-point-lights.pak.",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f; },
@@ -1602,8 +1593,8 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &sss_point_lights_mask,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
-        .label = "Point Light Shadow Mask (Debug)",
-        .section = "Lighting (Experimental)",
+        .label = "Shadow Mask (Debug)",
+        .section = "Contact Shadows",
         .tooltip = "Shows the contact shadow mask of the point, spot and area lights instead of their light\n"
                    "(white = lit, dark = shadowed).",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f && sss_point_lights != 0.f; },
@@ -1682,6 +1673,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Shows only the bounce light on screen, 4x brightened (black = none). In the image it is\n"
                    "multiplied by the surface color, so it looks weaker there.",
         .is_enabled = []() { return shader_injection.custom_gi != 0.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "SSREnable",
@@ -1765,17 +1757,6 @@ inline renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
-        .key = "ReplaceComposite",
-        .binding = &replace_composite,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 0.f,
-        .label = "Replace Composite (Debug)",
-        .section = "Screen Space Reflections",
-        .tooltip = "Runs the mod's copy of the game's world composite shader (the one the reflections are built\n"
-                   "into) even with Screen Space Reflections off. The image must look exactly the same on and off.",
-        .is_visible = &IsAdvancedMode,
-    },
-    new renodx::utils::settings::Setting{
         .key = "SSRDebug",
         .binding = &shader_injection.custom_ssr_debug,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
@@ -1793,6 +1774,7 @@ inline renodx::utils::settings::Settings settings = {
                    "reflection's mirror image, red nowhere: starts over).",
         .labels = {"Off", "Reflection", "Reprojection", "Raw Trace", "Resolved", "History"},
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
+        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "ReactivePupils",

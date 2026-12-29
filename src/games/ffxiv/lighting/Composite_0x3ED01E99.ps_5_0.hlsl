@@ -9,7 +9,7 @@
 // (Jimenez et al. 2016) colors and lifts the diffuse SH ambient occlusion from the surface albedo,
 // and full-res bent normals (ao_full.hpp, t23) optionally steer the diffuse ambient SH and compute
 // cone-based specular occlusion on the cubemap IBL. Replaced while SSR, Multi-Bounce AO, Bent
-// Normals, Specular Occlusion or the A/B setting "Replace Composite (Debug)" is on (addon.cpp).
+// Normals or Specular Occlusion is on (addon.cpp).
 
 #include "../ao/ao_bent_common.hlsli"
 #include "./ssr_sample.hlsli"

@@ -177,21 +177,14 @@ inline bool BentNormalsEnabled() {
   if (!BentNormalsSupported()) return false;
   return injection->custom_ao_bent_normals > 0.f
          || injection->custom_ao_specular_occlusion > 0.f
-         || injection->custom_ao_debug >= 5.5f;
+         || injection->custom_ao_debug == 2.f;
 }
 
 inline bool BentNormalsActive() {
   return BentNormalsEnabled() && state.bent_result_ready;
 }
 
-// Debug views 2..5 (Raw AO, Auto Thickness, Occluder Starts, Material IDs): the main pass output,
-// not denoised. View 6 (Bent Normals) shows the denoised/temporal bent normal instead.
-inline bool RawDebug() {
-  return injection != nullptr && injection->custom_ao_debug >= 1.5f && injection->custom_ao_debug < 5.5f;
-}
-
 inline reshade::api::resource_view ResultView() {
-  if (RawDebug()) return state.ao_a.srv;
   return state.result[state.current].srv;
 }
 
@@ -538,7 +531,7 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     state.bent_history_valid = false;
     state.last_mode = current_mode;
   }
-  const bool run_bent = BentNormalsEnabled() && state.bent_a.uav.handle != 0u && !RawDebug();
+  const bool run_bent = BentNormalsEnabled() && state.bent_a.uav.handle != 0u;
   if (run_bent) {
     // Copy m_ViewToViewPrevMatrix (3 float4 rows at byte 832 of g_CameraParameter, bound at CS b0)
     // so the temporal pass can rotate previous-frame bent normals into current view space.
@@ -637,22 +630,20 @@ inline void OnMainPassDrawn(reshade::api::command_list* cmd_list) {
     PushUavs(cmd_list, 0, {{0u}, {0u}, {0u}});
   }
 
-  if (!RawDebug()) {  // raw debug views: ao_a keeps the main pass output
-    PushSrvs(cmd_list, 22, {state.ao_a.srv, state.edges.srv,
-                            (run_bent ? state.bent_a.srv : reshade::api::resource_view{0u})});
-    PushUavs(cmd_list, 0, {state.ao_b.uav,
-                           (run_bent ? state.bent_b.uav : reshade::api::resource_view{0u})});
-    Dispatch(cmd_list, state.denoise_a);
-    PushUavs(cmd_list, 0, {{0u}, {0u}});
+  PushSrvs(cmd_list, 22, {state.ao_a.srv, state.edges.srv,
+                          (run_bent ? state.bent_a.srv : reshade::api::resource_view{0u})});
+  PushUavs(cmd_list, 0, {state.ao_b.uav,
+                         (run_bent ? state.bent_b.uav : reshade::api::resource_view{0u})});
+  Dispatch(cmd_list, state.denoise_a);
+  PushUavs(cmd_list, 0, {{0u}, {0u}});
 
-    PushSrvs(cmd_list, 22, {state.ao_b.srv, state.edges.srv,
-                            (run_bent ? state.bent_b.srv : reshade::api::resource_view{0u})});
-    PushUavs(cmd_list, 0, {state.ao_a.uav,
-                           (run_bent ? state.bent_a.uav : reshade::api::resource_view{0u})});
-    Dispatch(cmd_list, state.denoise_b);
-    PushUavs(cmd_list, 0, {{0u}, {0u}});
-    PushSrvs(cmd_list, 24, {{0u}});
-  }
+  PushSrvs(cmd_list, 22, {state.ao_b.srv, state.edges.srv,
+                          (run_bent ? state.bent_b.srv : reshade::api::resource_view{0u})});
+  PushUavs(cmd_list, 0, {state.ao_a.uav,
+                         (run_bent ? state.bent_a.uav : reshade::api::resource_view{0u})});
+  Dispatch(cmd_list, state.denoise_b);
+  PushUavs(cmd_list, 0, {{0u}, {0u}});
+  PushSrvs(cmd_list, 24, {{0u}});
 
   PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}, {0u}});
   scope.reset();

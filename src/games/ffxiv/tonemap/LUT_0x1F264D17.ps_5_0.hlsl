@@ -89,7 +89,7 @@ void main(
     if (ao_size.x != 0u) {
       int2 ao_pixel = int2(v0.xy * float2(ao_size) / float2(screen_size));
       float4 ao_sample = sAODebugT.Load(int3(ao_pixel, 0));
-      float3 debug_rgb = (CUSTOM_AO_DEBUG >= 5.5f ? saturate(ao_sample.rgb) : saturate(ao_sample.x).xxx);
+      float3 debug_rgb = (CUSTOM_AO_DEBUG == 2.f ? saturate(ao_sample.rgb) : saturate(ao_sample.x).xxx);
       o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(debug_rgb));
       return;
     }

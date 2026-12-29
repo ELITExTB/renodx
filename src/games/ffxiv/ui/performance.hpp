@@ -115,7 +115,7 @@ inline constexpr std::array<Row, ID_COUNT> ROWS = {{
     {"AO Pass", "The game's half res AO pass (GT-VBAO when the mod replaces it, else vanilla)."},
     {"Sun Light", "The game's sun light draws with the mod's shaders (diffuse BRDF, contact shadows)."},
     {"Point Lights", "The game's light draws with the mod's shaders (diffuse BRDF, contact shadows, sky occlusion). A span from the first light draw to the next measured point: may include a few of the game's draws."},
-    {"Background Composite", "The game's composite draw (the mod's copy with SSR or the A/B test)."},
+    {"Background Composite", "The game's composite draw (the mod's copy with SSR, Multi-Bounce AO, Bent Normals or Specular Occlusion)."},
     {"Fog", "The game's fog draw and the scene copy for Fog Hue Preservation."},
     {"Bloom Bright Pass / Merge", "The game's bloom bright pass and merge with the mod's shaders (also with Vanilla bloom)."},
     {"Tone Map", "The game's tone map draw with the mod's shader (tone mapping, motion blur, debug views)."},
@@ -577,12 +577,18 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   const auto& shown = state.shown;
 
   auto draw_table = [](const char* table_id, const internal::Window& window, uint32_t first, uint32_t last) {
-    if (!ImGui::BeginTable(table_id, 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) return;
-    ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch, 0.4f);
-    ImGui::TableSetupColumn("GPU ms", ImGuiTableColumnFlags_WidthStretch, 0.13f);
-    ImGui::TableSetupColumn("Max", ImGuiTableColumnFlags_WidthStretch, 0.13f);
-    ImGui::TableSetupColumn("Share", ImGuiTableColumnFlags_WidthStretch, 0.2f);
-    ImGui::TableSetupColumn("CPU ms", ImGuiTableColumnFlags_WidthStretch, 0.14f);
+    if (!ImGui::BeginTable(table_id, 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) return;
+    // The numbers keep their width, the names get the rest (and wrap). A narrow menu has no CPU column.
+    const float number_width = ImGui::CalcTextSize("00.000").x;
+    const bool is_narrow = ImGui::GetContentRegionAvail().x < number_width * 8.f;
+    ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("GPU ms", ImGuiTableColumnFlags_WidthFixed, number_width);
+    ImGui::TableSetupColumn("Max", ImGuiTableColumnFlags_WidthFixed, number_width);
+    ImGui::TableSetupColumn("Share", ImGuiTableColumnFlags_WidthFixed, number_width * 1.3f);
+    ImGui::TableSetupColumn("CPU ms",
+                            ImGuiTableColumnFlags_WidthFixed
+                                | (is_narrow ? ImGuiTableColumnFlags_Disabled : ImGuiTableColumnFlags_None),
+                            number_width);
     ImGui::TableHeadersRow();
     const double window_frames = std::max(static_cast<double>(window.frames), 1.);
     const double window_frame_ms = window.frame_sum_ms / window_frames;

@@ -67,7 +67,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   u_ao[p] = sum / max(weight, 1e-4f);
 
   [branch]
-  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG >= 5.5f) {
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG == 2.f) {
     uint2 bent_size;
     g_SourceBentT.GetDimensions(bent_size.x, bent_size.y);
     if (bent_size.x != 0u) {

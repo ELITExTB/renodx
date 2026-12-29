@@ -6,6 +6,13 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Changed
+- **Menu with tabs on the left**: ten pages (e.g. Image, AO & Sky, Reflections, Lights, Bloom)
+  instead of five long ones. The list and the page scroll on their own, and the
+  sliders adapt to the window, so it can be made narrow and the game stays visible next to it.
+  Contact Shadows have their own section with shorter names (Length, Thickness, Strength, Point
+  Lights, Shadow Mask), Point Light Specular Scope is now Specular Scope. Saved settings are kept.
+- Removed the test switch Replace Composite (Debug), no longer needed. The Debug Views of Screen
+  Space Reflections and Global Illumination are only shown in the Advanced mode.
 - **Faster Sky Occlusion** (same look): the shadow cascades are scattered into the height maps
   four texels at a time with one write per block, the far map is skipped when the near map covers
   the range, the height map mips are built in one pass, and CORTAO's sky test and the horizon
@@ -29,8 +36,6 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Global Illumination: Thickness Mode Auto** (Advanced, the new default; Fixed is the old look):
   the same per object thickness for the bounce light, so thin objects block less of it behind
   them. Costs almost nothing (about 0.07 ms at 3440x1440).
-- AO Debug View: Raw AO (without denoiser and temporal pass), Auto Thickness, Occluder Starts and
-  Material IDs.
 - **Ambient Occlusion: partly transparent grass and bushes** (Thickness Mode Auto): sectors behind
   grass or a bush keep half of the light, behind several a quarter, instead of the dark carpets
   dense vegetation got. "Auto, Solid Foliage" keeps them solid for comparison. Tree leaves aren't
@@ -44,11 +49,11 @@ Before a release, `## Unreleased` is renamed to the version.
   shaded pillars).
 - **Fast Rough Rays** (Screen Space Reflections, off by default): faster reflections on rough
   surfaces through a shorter search; distant reflections on rough floors fade out earlier.
-- **Multi-Bounce AO** (Ambient Occlusion, 0–100%, off by default): Jimenez et al. (2016)
+- **Multi-Bounce AO** (Ambient Occlusion, On/Off, off by default): Jimenez et al. (2016)
   multi-bounce diffuse AO in the background composite, so bright and colored corners on terrain,
   buildings and props stay lighter and richer instead of turning gray. Specular occlusion stays
   scalar; characters are not affected.
-- **Bent Normals & Specular Occlusion** (Ambient Occlusion, 0–100% each, off by default; requires
+- **Bent Normals & Specular Occlusion** (Ambient Occlusion, On/Off each, off by default; requires
   CORTAO or GT-VBAO Full): computes spatially and temporally filtered view-space bent normals
   (including CORTAO's sky occlusion) in a dedicated full-res target and uses them in the background
   composite to steer the diffuse ambient SH probes, bend rough cubemap reflections (by roughness²),

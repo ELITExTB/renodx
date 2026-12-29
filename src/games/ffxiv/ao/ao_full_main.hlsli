@@ -175,7 +175,7 @@ AutoSide AutoSideInit(float3 center_point) {
 // state, returns the sector bits it occludes; foliage tells whether the sample is grass or bushes,
 // starts whether it begins a new occluder.
 uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thickness_scale, float distance_px, uint mip,
-              int2 mip_size, float step_noise, inout float3 debug, out bool foliage, out bool starts) {
+              int2 mip_size, float step_noise, out bool foliage, out bool starts) {
   foliage = false;
   starts = false;
   if ((side.flags & AUTO_ACTIVE) == 0u) return 0u;
@@ -248,12 +248,6 @@ uint AutoStep(inout AutoSide side, AutoContext c, float dir_sign, float thicknes
   const float join_cos = (!starts && side.last_front_cos <= 1.f) ? side.last_front_cos : 2.f;
   side.last_front_cos = front_cos;
 
-  [branch]
-  if (CUSTOM_AO_DEBUG >= 2.5f && CUSTOM_AO_DEBUG < 4.5f) {  // debug views 3 / 4: every sample, also the ones the falloff drops
-    const float debug_thickness = min(thickness_scale * (side.skipped_run + length(sample_point - side.start)), c.max_thickness);
-    debug += float3(1.f, debug_thickness / c.max_thickness, starts ? 1.f : 0.f);
-  }
-
   // Distance falloff, isotropic (the fixed path's thin compensation is what this replaces).
   const float weight = saturate(delta_sq * inv_delta_len * c.falloff_mul + c.falloff_add);
   if (weight <= step_noise) return 0u;
@@ -281,17 +275,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   if (any(vThreadID.xy >= g_size)) return;
   const float2 pixel_size = 1.f / float2(g_size);
 
-  // Debug view 5 (Material IDs): the G-buffer's material category (index >> 5, 0..7) as 0..1, to
-  // find out whether foliage has a category of its own (the game's extra thin compensation is on
-  // 1 and 7).
-  if (CUSTOM_AO_DEBUG >= 4.5f && CUSTOM_AO_DEBUG < 5.5f) {
-    const uint material = ((uint)(g_FullNormalT.Load(int3(pixel, 0)).w * 255.f + 0.5f)) >> 5;
-    u_ao[pixel] = (float(material) / 7.f).xx;
-    return;
-  }
-
   bool write_bent = false;
-  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG >= 5.5f) {
+  if (CUSTOM_AO_BENT_NORMALS > 0.f || CUSTOM_AO_SPECULAR_OCCLUSION > 0.f || CUSTOM_AO_DEBUG == 2.f) {
     uint2 bent_size;
     u_bent.GetDimensions(bent_size.x, bent_size.y);
     write_bent = bent_size.x != 0u;
@@ -350,12 +335,11 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const uint step_count = quality == 0u ? 4u : (quality == 1u ? 6u : (quality == 2u ? 8u : 12u));
   const float thin_base = 1.f + cConstant0[1].w;
 #if AO_AUTO_THICKNESS
-  // Auto thickness: cap, the unbiased center for the first slope, a third noise dimension for the
-  // thickness scale, and the debug view sums.
+  // Auto thickness: cap, the unbiased center for the first slope, and a third noise dimension for
+  // the thickness scale.
   const float max_thickness = min(effect_radius * 2.f, 4.f);
   const float3 center_point = ViewPosition(uv, center_z);  // unbiased: the first slope
   const float thickness_noise = frac(float(hilbert + 288u * frame) * 0.430159709f + 0.37f);
-  float3 debug_sums = 0.f;  // samples, thickness / cap, occluder starts
   // Thickness Mode 0 (Auto): grass and bushes partly transparent; 2 (Auto, Solid Foliage): not.
   const bool foliage_enabled = CUSTOM_AO_THICKNESS_MODE == 0.f;
 #endif
@@ -426,9 +410,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
         const float step_noise = frac(phase + float(step) * 0.618034f);
         bool foliage_positive, foliage_negative, starts_positive, starts_negative;
         const uint bits_positive = AutoStep(positive, c, 1.f, scale_positive, distance_px, mip, mip_size, step_noise,
-                                            debug_sums, foliage_positive, starts_positive);
+                                            foliage_positive, starts_positive);
         const uint bits_negative = AutoStep(negative, c, -1.f, scale_negative, distance_px, mip, mip_size, step_noise,
-                                            debug_sums, foliage_negative, starts_negative);
+                                            foliage_negative, starts_negative);
         // Grass and bushes let part of the light through (Mode Auto, not "Auto, Solid Foliage"):
         // sectors behind one foliage occluder keep half, behind more a quarter. Counted per
         // occluder (its samples overlap), when it ends; solid samples close their sectors per side.
@@ -512,15 +496,6 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   visibility /= float(slice_count);
   visibility = pow(max(visibility, 1e-6f), cConstant0[4].y * CUSTOM_AO_STRENGTH);
-  // Debug views 3 / 4 (Auto): mean thickness relative to the cap (thin dark, walls bright), share of
-  // samples starting an occluder (flat floors and walls dark, edges bright).
-#if AO_AUTO_THICKNESS
-  if (CUSTOM_AO_DEBUG >= 2.5f && CUSTOM_AO_DEBUG < 4.5f) {
-    const float value = CUSTOM_AO_DEBUG < 3.5f ? debug_sums.y : debug_sums.z;
-    u_ao[pixel] = (value / max(debug_sums.x, 1.f)).xx;
-    return;
-  }
-#endif
   u_ao[pixel] = saturate(max(0.03f, visibility)).xx;
   if (write_bent) {
     float3 bent_dir = normal;

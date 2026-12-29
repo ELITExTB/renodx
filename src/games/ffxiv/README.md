@@ -17,8 +17,9 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
    80 nits.
 4. In the game's graphics settings, turn on **ambient occlusion** (any setting): the mod's AO and
    the motion blur take their inputs from the game's AO passes.
-5. Open the ReShade overlay (Home key) and go to the RenoDX tab. The settings are split into pages
-   (Info, HDR & Color, Effects, Lighting), the search field finds any setting by name.
+5. Open the ReShade overlay (Home key) and go to the RenoDX tab. The tabs on the left switch between
+   the topics (Image, Lights, Bloom, ...), the search field finds any setting by name. The window can
+   be made narrow, so the game stays visible next to it.
    For bug reports, the **Info** page has a "Copy all" button with your setup.
    The first time, the **Info** page asks whether the mod may check for updates (off unless you
    say yes). If you do, it asks GitHub once per game start whether a newer release exists, and a
@@ -138,9 +139,9 @@ Vanilla keeps its own Resolution and Sky Occlusion settings (strength, radius an
 | Thickness *(Advanced)* | 20 | GT-VBAO: assumed object thickness. Lower = more light behind thin objects. |
 | Backface Boost *(Advanced)* | 0 | CORTAO: enlarges occluders seen from behind (characters, under benches) for more contact shadow and less light leaking. Too high darkens stairs. |
 | Slope Compensation *(Advanced)* | 1.0 | CORTAO: enlarges surfaces seen at a steep angle. Higher is more view independent but makes foliage and walls below ledges much too dark. 1 = off. |
-| Multi-Bounce AO | 0 | Jimenez et al. (2016) multi-bounce diffuse AO: uses each surface's color so bright and saturated corners stay lighter and richer instead of turning gray. Always covers the world; when `renodx\ffxiv-materials.pak` is installed alongside the add-on, also blends characters and objects from the game's built-in colored-AO power curve toward the Jimenez curve. Works with every AO mode. |
-| Bent Normals | 0 | Samples ambient light (SH probes) and bends rough cubemap reflections (scaled by roughness^2) along the average unoccluded direction from CORTAO (including sky occlusion) or GT-VBAO Full, so corners, overhangs and niches take on the color of the open light around them. Always covers the world; also covers characters and objects when `renodx\ffxiv-materials.pak` is installed. |
-| Specular Occlusion | 0 | Bent-normal and roughness-aware cone specular occlusion on cubemap reflections (CORTAO or GT-VBAO Full): keeps smooth reflections bright when pointing into open space and cuts cubemap light leaking in occluded corners and under overhangs. Always covers the world (SSR hits keep their own roughness-based occlusion); also covers characters and objects when `renodx\ffxiv-materials.pak` is installed. |
+| Multi-Bounce AO | Off | Jimenez et al. (2016) multi-bounce diffuse AO: uses each surface's color so bright and saturated corners stay lighter and richer instead of turning gray. Always covers the world; when `renodx\ffxiv-materials.pak` is installed alongside the add-on, also blends characters and objects from the game's built-in colored-AO power curve toward the Jimenez curve. Works with every AO mode. |
+| Bent Normals | Off | Samples ambient light (SH probes) and bends rough cubemap reflections (scaled by roughness^2) along the average unoccluded direction from CORTAO (including sky occlusion) or GT-VBAO Full, so corners, overhangs and niches take on the color of the open light around them. Always covers the world; also covers characters and objects when `renodx\ffxiv-materials.pak` is installed. |
+| Specular Occlusion | Off | Bent-normal and roughness-aware cone specular occlusion on cubemap reflections (CORTAO or GT-VBAO Full): keeps smooth reflections bright when pointing into open space and cuts cubemap light leaking in occluded corners and under overhangs. Always covers the world (SSR hits keep their own roughness-based occlusion); also covers characters and objects when `renodx\ffxiv-materials.pak` is installed. |
 | Sky Occlusion | Off | Large scale AO: darkens ambient light under roofs, trees and overhangs, between buildings and below cliffs, also where screen space AO can't see the cover (off screen, far away). Built from a top down height map of everything that casts sun shadows. With CORTAO it is part of CORTAO's own ray mask (nothing is darkened twice). Needs full resolution AO (CORTAO, Vanilla Full or GT-VBAO Full), `renodx\ffxiv-point-lights.pak` (keeps local lamps reading sky-free AO `.y`), and sun shadows: no effect in caves and some areas without open sky. |
 | Sky Occlusion Strength | 30 | How much it darkens the ambient light. 100 is the full physical amount, too dark in many interiors (their ambient is already authored dark). |
 | Sky Occlusion Range *(Advanced)* | 256 m | How far around each pixel it looks for cover (8–1024 m). Limited by the game's shadow distance. |
@@ -160,13 +161,18 @@ tone down artificial local specular highlights, and add contact shadows.
 | Lights Off (Debug) *(Advanced)* | Off | Removes the diffuse sun and point lights, to check that the replaced light shaders run. |
 | Smooth Terminator *(Advanced)* | 100 | Proxima: softens the hard edge where light turns into self shadow. |
 | Point Light Specular | 100 | Specular highlight intensity of local point, spot and area lights (100 = vanilla, 0 = off). Lowers artificial glossy blobs on non-metallic world surfaces so real SSR reflections come through cleanly, while keeping diffuse lighting, shadows, sun specular, characters/monsters, semi-transparent draws and metallic surfaces protected (metallic protection scales linearly with metallic; full at 1). |
-| Point Light Specular Scope | Floors | Which non-metallic world surfaces Point Light Specular affects: *Floors* (upward-facing surfaces, including horizontal furniture tops; vertical walls and sides keep their shine), *Smooth World* (surfaces within the stored SSR Max Roughness cutoff, including wet surfaces; applies even while SSR is off), or *World (Non-Metallic)* (all non-metallic world surfaces). |
+| Specular Scope | Floors | Which non-metallic world surfaces Point Light Specular affects: *Floors* (upward-facing surfaces, including horizontal furniture tops; vertical walls and sides keep their shine), *Smooth World* (surfaces within the stored SSR Max Roughness cutoff, including wet surfaces; applies even while SSR is off), or *World (Non-Metallic)* (all non-metallic world surfaces). |
+
+### Contact shadows (Experimental)
+
+| Setting | Default | What it does |
+|---|---|---|
 | Contact Shadows | On | Short screen space shadows of details the shadow maps miss (feet, furniture, stones, folds of clothing). |
-| Contact Shadow Length *(Advanced)* | 0.50 | Length in yalms. |
-| Contact Shadow Thickness *(Advanced)* | 0.20 | Assumed object thickness. Lower = thin objects (grass, fences) cast less false shadow. |
-| Contact Shadow Strength *(Advanced)* | 50 | Strength of the contact shadows. |
-| Contact Shadows: Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. |
-| Point Light Shadow Mask (Debug) *(Advanced)* | Off | Shows the contact shadow mask of those lights instead of their light. |
+| Length *(Advanced)* | 0.50 | Length in yalms. |
+| Thickness *(Advanced)* | 0.20 | Assumed object thickness. Lower = thin objects (grass, fences) cast less false shadow. |
+| Strength *(Advanced)* | 50 | Strength of the contact shadows. |
+| Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. |
+| Shadow Mask (Debug) *(Advanced)* | Off | Shows the contact shadow mask of those lights instead of their light. |
 
 ### Global illumination (Experimental)
 
@@ -180,7 +186,7 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 | Strength | 200 | Brightness of the bounce light, up to 500. 100 = physically scaled, which is subtle (the game's ambient light is strong and most surfaces are dark). |
 | Radius | 4.0 m | How far light bounces. Larger costs more and gets noisier. |
 | Quality | Medium | Directions and steps per pixel and frame (Low 1 x 6, Medium 1 x 10, High 2 x 12); the directions change every frame and are averaged over time. |
-| Debug View | Off | Shows only the bounce light on screen, 4x brightened (black = none). In the image it is multiplied by the surface color. |
+| Debug View *(Advanced)* | Off | Shows only the bounce light on screen, 4x brightened (black = none). In the image it is multiplied by the surface color. |
 
 ### Screen space reflections (Experimental)
 
@@ -199,7 +205,7 @@ glass keep their own reflections. Off by default.
 | Strength | 100 | How much of the environment map reflection is replaced at a hit. |
 | Quality | Medium | Search limit per ray: Low 48, Medium 96, High 160. Rays skip empty screen areas in big jumps (Hi-Z), so most end long before the limit; higher mostly helps far hits in busy scenes. |
 | Max Roughness | 65 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
-| Debug View | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
+| Debug View *(Advanced)* | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
 
 ### Characters
 

@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Settings menu: pages (one button per page), a search over all settings and an info page.
-// Layout after Rat's Endfield mod menu (github.com/ItsTheSewerRat/renodx, endfield-unified,
+// Settings menu: pages (a list of tabs on the left), a search over all settings and an info page.
+// More tabs only make the list longer, not the window wider: the game stays visible next to it.
+// First version after Rat's Endfield mod menu (github.com/ItsTheSewerRat/renodx, endfield-unified,
 // src/games/endfield/menu.hpp, MIT). The controls stay RenoDX's own (settings::OnRegisterOverlay),
 // so presets, Simple/Advanced, per setting reset and the config keep working unchanged: the menu
 // only decides which settings are visible and draws flat section headings instead of tree nodes.
@@ -16,11 +17,13 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cfloat>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <deps/imgui/imgui.h>
 #include <include/reshade.hpp>
@@ -32,30 +35,51 @@ namespace menu {
 struct Page {
   const char* name;
   const char* description;
-  uint32_t color;
+  std::array<std::string_view, 3> sections;  // the settings' sections shown on the page
 };
 
+// Sections listed nowhere (Options, About) are on the first page.
 inline constexpr Page kPages[] = {
-    {"Info", "Your setup at a glance (click a value to copy it), links and credits.", 0xA6B1C2},
-    {"HDR & Color", "Tone mapping, brightness, color grading and the output format.", 0xF2C14E},
-    {"Effects", "Vignette, sharpening, film grain, letterbox, bloom, motion blur and characters.", 0xE63946},
-    {"Lighting", "Ambient occlusion, sky occlusion, global illumination and the experimental lighting.", 0x4EA8DE},
-    {"Performance", "GPU and CPU time of the mod's passes, measured while this page is open.", 0x7BD389},
+    {.name = "Info", .description = "Your setup at a glance, preset hotkeys, links and credits."},
+    {.name = "Image",
+     .description = "Tone mapping, brightness, color grading and the output format.",
+     .sections = {"Tone Mapping", "Color Grading", "Display Output"}},
+    {.name = "AO & Sky",
+     .description = "Ambient occlusion and sky occlusion.",
+     .sections = {"Ambient Occlusion"}},
+    {.name = "Global Illum.",
+     .description = "Global illumination: light bounced off nearby surfaces.",
+     .sections = {"Global Illumination"}},
+    {.name = "Reflections",
+     .description = "Screen space reflections and water.",
+     .sections = {"Screen Space Reflections"}},
+    {.name = "Lights",
+     .description = "Diffuse and specular shading of the lights, contact shadows (experimental).",
+     .sections = {"Lighting (Experimental)", "Contact Shadows"}},
+    {.name = "Bloom", .description = "Bloom type, strength and glare.", .sections = {"Bloom"}},
+    {.name = "Motion Blur", .description = "Camera and object motion blur.", .sections = {"Motion Blur"}},
+    {.name = "Miscellaneous",
+     .description = "Vignette, sharpening, film grain, letterbox, fog and reactive pupils.",
+     .sections = {"Effects", "Fog", "Characters"}},
+    {.name = "Performance",
+     .description = "GPU and CPU time of the mod's passes, measured while this page is open."},
 };
-inline constexpr int PERFORMANCE_PAGE = 4;
 inline constexpr int kPageCount = static_cast<int>(std::size(kPages));
+inline constexpr int PERFORMANCE_PAGE = kPageCount - 1;
 
 static int page = 1;
 // Last time (GetTickCount64) a text field of the menu had the keyboard: hotkeys stay quiet while typing.
 static uint64_t text_input_tick = 0u;
 static bool drawing_header = false;
 static char search[128] = {};
+// Labels right of the sliders per page: the sliders leave room for the widest one.
+static std::array<std::vector<std::string>, kPageCount> slider_labels;
 
 // Extra content at the top of the info page (runtime info, drawn by the addon).
 static void (*draw_info)(reshade::api::effect_runtime* runtime) = nullptr;
 // Content of the performance page (performance.hpp).
 static void (*draw_performance)(reshade::api::effect_runtime* runtime) = nullptr;
-// Marker on the info page button: 0 none, 1 yellow dot with "!" (a question waits there), 2 green dot (news).
+// Marker on the Info tab: 0 none, 1 yellow dot with "!" (a question waits there), 2 green dot (news).
 static int (*info_badge)() = nullptr;
 // File version of a loaded module from its version resource (no version.lib needed).
 inline std::string LoadedVersion(HMODULE module) {
@@ -103,16 +127,14 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
   using renodx::utils::settings::SettingValueType;
 
   for (auto* setting : *settings) {
-    int setting_page = 0;  // Options (reset, links), About
-    if (setting->section == "Tone Mapping" || setting->section == "Color Grading"
-        || setting->section == "Display Output") {
-      setting_page = 1;
-    } else if (setting->section == "Effects" || setting->section == "Bloom" || setting->section == "Fog" || setting->section == "Motion Blur"
-               || setting->section == "Characters") {
-      setting_page = 2;
-    } else if (setting->section == "Ambient Occlusion" || setting->section == "Lighting (Experimental)"
-               || setting->section == "Global Illumination" || setting->section == "Screen Space Reflections") {
-      setting_page = 3;
+    int setting_page = 0;
+    for (int index = 0; index < kPageCount && !setting->section.empty(); ++index) {
+      if (std::ranges::find(kPages[index].sections, setting->section) != kPages[index].sections.end()) {
+        setting_page = index;
+      }
+    }
+    if (setting->SupportsReset()) {
+      slider_labels[setting_page].push_back(setting->label);
     }
     setting->is_visible = [setting, section = setting->section, setting_page,
                            visible = std::move(setting->is_visible)]() {
@@ -168,82 +190,94 @@ inline void Configure(renodx::utils::settings::Settings* settings) {
 inline void Draw(reshade::api::effect_runtime* runtime) {
   ImGui::PushID("FFXIVRenoDXMenu");
 
+  const ImGuiStyle& style = ImGui::GetStyle();
+
   // Header: presets and the Settings Mode (RenoDX draws the presets before the first setting).
+  ImGui::PushItemWidth(-(ImGui::CalcTextSize("Settings Mode").x + style.ItemInnerSpacing.x));
   drawing_header = true;
   renodx::utils::settings::OnRegisterOverlay(runtime);
   drawing_header = false;
+  ImGui::PopItemWidth();
 
   ImGui::Spacing();
   ImGui::SetNextItemWidth(-1.f);
   ImGui::InputTextWithHint("##search", "Search settings...", search, sizeof(search));
-
-  if (search[0] == '\0') {
-    // Page buttons tinted with the page color (hue from the color, saturation and value from the style).
-    auto tint = [](ImGuiCol style, uint32_t color) {
-      ImVec4 result = ImGui::GetStyleColorVec4(style);
-      float style_h = 0.f, style_s = 0.f, style_v = 0.f;
-      ImGui::ColorConvertRGBtoHSV(result.x, result.y, result.z, style_h, style_s, style_v);
-      float h = 0.f, s = 0.f, v = 0.f;
-      ImGui::ColorConvertRGBtoHSV(((color >> 16) & 0xFF) / 255.f, ((color >> 8) & 0xFF) / 255.f,
-                                  (color & 0xFF) / 255.f, h, s, v);
-      ImGui::ColorConvertHSVtoRGB(h, std::max(style_s, s * 0.6f), style_v, result.x, result.y, result.z);
-      return result;
-    };
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f);
-    const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-    // Marker on the info button: a filled circle right of the label, with room reserved for it.
-    const int badge = (info_badge != nullptr) ? info_badge() : 0;
-    const float badge_radius = ImGui::GetFrameHeight() * 0.32f;
-    float widths[kPageCount] = {};
-    float total = spacing * (kPageCount - 1);
-    for (int index = 0; index < kPageCount; ++index) {
-      widths[index] = ImGui::CalcTextSize(kPages[index].name).x + ImGui::GetStyle().FramePadding.x * 2.f;
-      if (index == 0 && badge != 0) {
-        widths[index] += (spacing * 2.f + badge_radius * 2.f + 2.f) * 2.f;  // both sides: the label stays centered
-      }
-      total += widths[index];
-    }
-    const float extra = std::max(0.f, ImGui::GetContentRegionAvail().x - total) / kPageCount;
-    for (int index = 0; index < kPageCount; ++index) {
-      if (index != 0) ImGui::SameLine(0.f, spacing);
-      const uint32_t color = kPages[index].color;
-      ImGui::PushStyleColor(ImGuiCol_Button, tint((page == index ? ImGuiCol_TabSelected : ImGuiCol_Tab), color));
-      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tint(ImGuiCol_TabHovered, color));
-      ImGui::PushStyleColor(ImGuiCol_ButtonActive, tint(ImGuiCol_TabSelected, color));
-      if (ImGui::Button(kPages[index].name, ImVec2(widths[index] + extra, ImGui::GetFrameHeight()))) {
-        page = index;
-      }
-      ImGui::PopStyleColor(3);
-      if (index == 0 && badge != 0) {
-        // Dark rim for the light buttons; the "!" is drawn as shapes (the font has no bold weight).
-        const ImVec2 min = ImGui::GetItemRectMin();
-        const ImVec2 max = ImGui::GetItemRectMax();
-        const float label_end = (min.x + max.x + ImGui::CalcTextSize(kPages[index].name).x) * 0.5f;
-        const ImVec2 center(std::min(label_end + spacing * 2.f + badge_radius, max.x - badge_radius - 2.f), (min.y + max.y) * 0.5f);
-        auto* draw_list = ImGui::GetWindowDrawList();
-        const ImU32 fill = (badge == 1 ? IM_COL32(255, 200, 0, 255) : IM_COL32(60, 210, 90, 255));
-        draw_list->AddCircleFilled(center, badge_radius, fill);
-        draw_list->AddCircle(center, badge_radius, IM_COL32(0, 0, 0, 200), 0, 1.5f);
-        if (badge == 1) {
-          const ImU32 mark = IM_COL32(30, 30, 30, 255);
-          const float half_width = badge_radius * 0.15f;
-          draw_list->AddRectFilled(ImVec2(center.x - half_width, center.y - badge_radius * 0.62f),
-                                   ImVec2(center.x + half_width, center.y + badge_radius * 0.18f), mark, half_width);
-          draw_list->AddCircleFilled(ImVec2(center.x, center.y + badge_radius * 0.48f), half_width * 1.2f, mark);
-        }
-      }
-    }
-    ImGui::PopStyleVar();
-    ImGui::TextWrapped("%s", kPages[page].description);
-  } else if (ImGui::SmallButton("Clear search")) {
-    search[0] = '\0';
-  }
   ImGui::Spacing();
 
-  if (page == 0 && search[0] == '\0' && draw_info != nullptr) {
-    draw_info(runtime);
+  // The tabs and the page scroll on their own; in a very low window the whole menu scrolls instead.
+  const float body_height = std::max(ImGui::GetContentRegionAvail().y, ImGui::GetFrameHeightWithSpacing() * 8.f);
+
+  float widest_tab = 0.f;
+  for (const auto& entry : kPages) {
+    widest_tab = std::max(widest_tab, ImGui::CalcTextSize(entry.name).x);
   }
-  if (page == PERFORMANCE_PAGE && search[0] == '\0' && draw_performance != nullptr) {
+  static bool tabs_scroll = false;  // from the last frame
+  const float tabs_width = widest_tab + ((style.FramePadding.x + style.WindowPadding.x) * 2.f)
+                           + (tabs_scroll ? style.ScrollbarSize : 0.f);
+  ImGui::BeginChild("##tabs", ImVec2(tabs_width, body_height), ImGuiChildFlags_Borders, ImGuiWindowFlags_None);
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemSpacing.x, 1.f));
+  ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
+  for (int index = 0; index < kPageCount; ++index) {
+    const bool selected = page == index && search[0] == '\0';
+    ImGui::PushStyleColor(ImGuiCol_Button, (selected ? ImGui::GetStyleColorVec4(ImGuiCol_TabSelected) : ImVec4()));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_TabHovered));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_TabSelected));
+    if (ImGui::Button(kPages[index].name, ImVec2(-FLT_MIN, 0.f))) {
+      page = index;
+      search[0] = '\0';
+    }
+    ImGui::PopStyleColor(3);
+    ImGui::SetItemTooltip("%s", kPages[index].description);
+
+    const int badge = ((index == 0 && info_badge != nullptr) ? info_badge() : 0);
+    if (badge != 0) {
+      // Dark rim for light themes; the "!" is drawn as shapes (the font has no bold weight).
+      const float badge_radius = ImGui::GetFrameHeight() * 0.32f;
+      const ImVec2 min = ImGui::GetItemRectMin();
+      const ImVec2 max = ImGui::GetItemRectMax();
+      const ImVec2 center(max.x - style.FramePadding.x - badge_radius, (min.y + max.y) * 0.5f);
+      auto* draw_list = ImGui::GetWindowDrawList();
+      const ImU32 fill = (badge == 1 ? IM_COL32(255, 200, 0, 255) : IM_COL32(60, 210, 90, 255));
+      draw_list->AddCircleFilled(center, badge_radius, fill);
+      draw_list->AddCircle(center, badge_radius, IM_COL32(0, 0, 0, 200), 0, 1.5f);
+      if (badge == 1) {
+        const ImU32 mark = IM_COL32(30, 30, 30, 255);
+        const float half_width = badge_radius * 0.15f;
+        draw_list->AddRectFilled(ImVec2(center.x - half_width, center.y - badge_radius * 0.62f),
+                                 ImVec2(center.x + half_width, center.y + badge_radius * 0.18f), mark, half_width);
+        draw_list->AddCircleFilled(ImVec2(center.x, center.y + badge_radius * 0.48f), half_width * 1.2f, mark);
+      }
+    }
+  }
+  ImGui::PopStyleVar(2);
+  tabs_scroll = ImGui::GetScrollMaxY() > 0.f;
+  ImGui::EndChild();
+  ImGui::SameLine();
+
+  // One child window per page: each keeps its own scroll position.
+  const bool searching = search[0] != '\0';
+  ImGui::PushID(searching ? kPageCount : page);
+  ImGui::BeginChild("##page", ImVec2(0.f, body_height), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+  ImGui::PushTextWrapPos(0.f);
+  float widest_label = 0.f;
+  for (int index = 0; index < kPageCount; ++index) {
+    if (!searching && index != page) continue;
+    for (const auto& label : slider_labels[index]) {
+      widest_label = std::max(widest_label, ImGui::CalcTextSize(label.c_str(), nullptr, true).x);
+    }
+  }
+  // Right of a slider: its label and the reset button.
+  const float slider_room = ImGui::GetContentRegionAvail().x - widest_label - style.ItemInnerSpacing.x
+                            - style.ItemSpacing.x - ImGui::GetFrameHeight();
+  ImGui::PushItemWidth(std::clamp(slider_room, ImGui::GetFontSize() * 5.f, ImGui::GetFontSize() * 20.f));
+
+  if (searching) {
+    if (ImGui::SmallButton("Clear search")) {
+      search[0] = '\0';
+    }
+  } else if (page == 0 && draw_info != nullptr) {
+    draw_info(runtime);
+  } else if (page == PERFORMANCE_PAGE && draw_performance != nullptr) {
     draw_performance(runtime);
   }
 
@@ -252,6 +286,10 @@ inline void Draw(reshade::api::effect_runtime* runtime) {
   renodx::utils::settings::use_presets = false;
   renodx::utils::settings::OnRegisterOverlay(runtime);
   renodx::utils::settings::use_presets = use_presets;
+  ImGui::PopItemWidth();
+  ImGui::PopTextWrapPos();
+  ImGui::EndChild();
+  ImGui::PopID();
 
   if (ImGui::GetIO().WantTextInput) {
     text_input_tick = GetTickCount64();
