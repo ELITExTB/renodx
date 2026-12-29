@@ -46,6 +46,8 @@ CACHE_VERSION = b"rxmp-cache-v2\0"
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 GAME_DIR = SCRIPT_DIR.parent
+# Outside the mod folder: CMake embeds every .cso it finds there.
+CACHE_ROOT = GAME_DIR.parents[2] / "build" / "ffxiv-pack-cache"
 ABI_HEADER = GAME_DIR / "core" / "shader_pack_abi.hpp"
 # Everything the pack shaders are made of: the shared includes and the scripts with the HLSL they add.
 ABI_INCLUDES = ("lighting/point_light_common.hlsli", "lighting/screen_space_shadows.hlsli", "ao/ao_bent_common.hlsli")

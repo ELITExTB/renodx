@@ -25,7 +25,8 @@ name exists only once. Commit hashes and notes from before may still show the ol
 New files go into the topic folder. Shaders are embedded by file name (`__ao_full_main`), found in any
 folder: don't use a name twice. Hand ported `*_0x*.ps_5_0.hlsl` belong directly into a topic folder,
 generated ones into a subfolder of it: that is how the scripts tell them apart. `release_version.h`
-(written by the release workflow) stays in the main folder.
+(written by the release workflow) stays in the main folder. No `.cso` files in here: CMake would embed
+them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to delete).
 
 ## Workflow
 

@@ -163,7 +163,7 @@ def main() -> int:
       GAME_DIR / "lighting" / "screen_space_shadows.hlsli",
       GAME_DIR / "shared.h",
   ], GAME_DIR, fxc_path)
-  cache_dir = args.cache or (GAME_DIR / ".point_light_pack_cache")
+  cache_dir = args.cache or (shader_pack.CACHE_ROOT / "point-lights")
   if not args.dry_run:
     cache_dir.mkdir(parents=True, exist_ok=True)
 

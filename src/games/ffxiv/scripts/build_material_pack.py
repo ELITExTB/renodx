@@ -410,7 +410,7 @@ def main() -> int:
 
   include_hash = shader_pack.HashDependencies(
       [GAME_DIR / "ao" / "ao_bent_common.hlsli", GAME_DIR / "shared.h"], GAME_DIR, fxc_path)
-  cache_dir = args.cache or (GAME_DIR / ".material_pack_cache")
+  cache_dir = args.cache or (shader_pack.CACHE_ROOT / "materials")
   if not args.dry_run:
     cache_dir.mkdir(parents=True, exist_ok=True)
 
