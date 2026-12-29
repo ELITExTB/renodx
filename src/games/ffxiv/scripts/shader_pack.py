@@ -9,7 +9,8 @@ src/games/ffxiv/shader_pack.hpp.
 Versions (shader_pack_abi.hpp, shared by all packs, shown as "v<ABI>.<pack version>"):
   - ABI: the add-on only loads packs with its own ABI. It covers the ShaderInjectData fields the pack
     shaders read; the builders refuse to run when that list or an offset differs from the header, and
-    the add-on doesn't compile when a listed field moved.
+    the add-on doesn't compile when a listed field moved. The list comes from the sources (quick, but it
+    can miss a field behind an unusual macro); every compiled shader is checked against it too.
       python shader_pack.py --check      compare the header with the sources
       python shader_pack.py --new-abi    raise the ABI, reset the pack version to 1, write the list
     Also raise it for what no check sees: other texture slots (t20/t21, t24) or contents, a field
@@ -17,7 +18,9 @@ Versions (shader_pack_abi.hpp, shared by all packs, shown as "v<ABI>.<pack versi
   - Pack version: raise kPackVersion by hand for new or changed shaders with the same ABI.
 """
 
+import csv
 import ctypes
+import functools
 import hashlib
 import os
 import pathlib
@@ -264,6 +267,7 @@ def RenderAbiHeader(abi: int, pack_version: int, fields: dict[str, int]) -> str:
           + "\n}  // namespace shader_pack\n")
 
 
+@functools.lru_cache(maxsize=1)
 def ReadAbiHeader() -> tuple[int, int, dict[str, int]]:
   text = ABI_HEADER.read_text(encoding="utf-8")
   numbers = [re.findall(rf"^inline constexpr uint32_t {name} = (\d+)u;$", text, re.M)
@@ -291,6 +295,60 @@ def CheckAbi() -> tuple[int, int]:
   return abi, pack_version
 
 
+def CheckInjectionReads(blob: bytes) -> str | None:
+  """Error text if the compiled shader reads a setting (cb13) that shader_pack_abi.hpp doesn't list."""
+  listed = {offset: name for name, offset in ReadAbiHeader()[2].items()}
+  for line in DisassembleDxbc(blob).splitlines():
+    if line.startswith("//") or "dcl_constantbuffer" in line:
+      continue
+    # A swizzle of several components counts all of them, also ones the instruction doesn't use.
+    reads = re.findall(r"\bcb13\[(\d+)\]\.([xyzw]+)", line, re.I)
+    if len(reads) != len(re.findall(r"\bcb13\b", line, re.I)):
+      return f"can't tell which setting this reads: {line.strip()}"
+    for register, swizzle in reads:
+      for component in swizzle:
+        offset = int(register) * 16 + "xyzw".index(component) * 4
+        if offset not in listed:
+          return (f"reads ShaderInjectData byte {offset}, not listed in {ABI_HEADER.name} "
+                  f"(UsedInjectionFields misses it): {line.strip()}")
+  return None
+
+
+def FindCandidates(cso_dir: pathlib.Path, cbuffer: str, texture: str) -> list[tuple[str, str]]:
+  """(hash, path) of the dump's pixel shaders that bind both, sorted by hash.
+
+  shaders_index.csv only saves reading the files it knows (the hash is the CRC32 of the content, so a
+  row can't be outdated). Files it lacks, e.g. from a dump after a game patch, are read themselves.
+  Raises ValueError when an indexed candidate has no file.
+  """
+  indexed: dict[str, bool] = {}
+  index_csv = cso_dir.parent / "shaders_index.csv"
+  if index_csv.exists():
+    with open(index_csv, newline="", encoding="utf-8", errors="replace") as f:
+      for row in csv.DictReader(f):
+        # Without .asm the row has no bindings.
+        if row.get("type") == "ps" and row.get("asm") == "1":
+          indexed["0x" + row["hash"][2:].upper()] = (
+              cbuffer in row.get("cbuffers", "") and texture in row.get("textures", ""))
+  files = {"0x" + p.name[2:10].upper(): p for p in cso_dir.glob("0x*.ps_5_0.cso")}
+  missing = sorted(h for h, matches in indexed.items() if matches and h not in files)
+  if missing:
+    raise ValueError(f"{len(missing)} shader(s) in {index_csv.name} have no .cso in the dump: {', '.join(missing[:20])}")
+  unindexed = files.keys() - indexed.keys()
+  if unindexed:
+    print(f"{len(unindexed)} pixel shader(s) not in {index_csv.name}, reading them...", flush=True)
+  candidates = []
+  for hash_str, path in sorted(files.items()):
+    if hash_str in unindexed:
+      raw = path.read_bytes()
+      matches = cbuffer.encode() in raw and texture.encode() in raw
+    else:
+      matches = indexed[hash_str]
+    if matches:
+      candidates.append((hash_str, str(path)))
+  return candidates
+
+
 def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathlib.Path,
                       hash_str: str, include_hash: str, hlsl_source: str) -> tuple[bytes | None, str | None]:
   key = hashlib.sha256((include_hash + hlsl_source).encode("utf-8")).hexdigest()[:20]
@@ -298,7 +356,8 @@ def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathl
   if cso_path.exists():
     cached = cso_path.read_bytes()
     if IsValidDxbc(cached):
-      return cached, None
+      error = CheckInjectionReads(cached)
+      return (None, error) if error else (cached, None)
     cso_path.unlink(missing_ok=True)
 
   hlsl_path = cache_dir / f"{hash_str}_{key}.{os.getpid()}.hlsl"
@@ -317,6 +376,9 @@ def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathl
     blob = tmp_cso_path.read_bytes()
     if not IsValidDxbc(blob):
       return None, "fxc produced invalid or truncated DXBC output"
+    error = CheckInjectionReads(blob)
+    if error:
+      return None, error
     tmp_cso_path.replace(cso_path)
     return blob, None
   finally:

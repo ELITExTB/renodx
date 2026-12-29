@@ -228,7 +228,8 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
     which stays paused while the pack isn't loaded. The builder finds them in the original
     disassembly and compares them with `scripts/point_light_ao_hashes.txt` (924); if they differ it
     writes nothing. After a game patch: check the printed changes, then build with
-    `--update-ao-list`; the add-on doesn't need a rebuild for that. It also stops if a light samples
+    `--update-ao-list`; the add-on doesn't need a rebuild for that (but see the ABI rule below: an
+    older pack lacks the new lights, which sky occlusion then darkens). It also stops if a light samples
     the AO but isn't recognized as a light, or if an AO read wasn't rewritten to `.y`.
     Material G-buffers are captured at the sun draw and pushed to t20/t21.
   - **Pack versions** (`shader_pack_abi.hpp`, RXMP v4 header, one number pair for all packs, shown as
@@ -237,11 +238,14 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
     only loads packs with its own `kAbiVersion`; the same ABI with another pack version loads (an
     older one is noted on the Info page). The header lists the 15 fields the packs read as
     `static_assert`s: the add-on doesn't compile when one moved, and the builders refuse to run when
-    the list differs from the sources. New sliders: add their fields after
+    the list differs from the sources. That list is found by text search, so the builders also check
+    every compiled shader (`CheckInjectionReads`: the `cb13` reads in the bytecode, cached ones too)
+    and name the shader and byte when one reads a field that isn't listed. New sliders: add their fields after
     `custom_ao_specular_occlusion` (or use a pad), then nothing needs a rebuild. Otherwise
     `python scripts/shader_pack.py --new-abi`, rebuild both packs and the add-on. Raise the ABI by
     hand too when texture slots (t20/t21, t24), their contents or the meaning of a field change (no
-    check sees that). Raise `kPackVersion` when published packs get new or changed shaders.
+    check sees that), and for a release after a game patch that added AO-reading lights (the add-on
+    can't tell that an older pack is incomplete). Raise `kPackVersion` when published packs get new or changed shaders.
   - `point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
     shadowless sun variants kept embedded (~0.2 MB) so sun lighting and G-buffer capture always
     work even without packs.
@@ -317,7 +321,8 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
    type, files (cso/asm/hlsl), cbuffers and their variables, textures, samplers, UAVs, outputs,
    instruction count, and the role / area / mod column from SHADERS.md (known shaders by area;
    add a row there for every shader the mod starts to hook or read). It also lists the hooked
-   shaders missing from that dump. For a new chat: Tom runs it after each dump, Claude reads the
+   shaders missing from that dump; the lights and materials come from the packs in
+   `build/Release/renodx`, so run it before rebuilding those. For a new chat: Tom runs it after each dump, Claude reads the
    one CSV instead of thousands of files.
 1. DevKit: dump all shaders. Disassemble every `.cso` to `.asm` (fxc `/dumpbin`), then decompile the
    ones that work with 3Dmigoto (`cmd_Decompiler.exe -D *.cso`). The full `.asm` set is the
@@ -1166,6 +1171,24 @@ view is on); full AO targets kept when switching to half res (~105 MB at 3440x14
 allocated below 120 m (21 MB). Speculative, no trigger found: depth 0 as a surface in the CORTAO
 prepass (the game clears to 1), foreign command lists in the sky capture, AO output vector vs.
 loader thread destruction, D3D11.1 offsets in the cascade capture, same-value tile mark stores.
+
+## Review of the shader packs by Balthasar (Dec 29, 2026), verified against the code
+
+Read-only review of `b1163923..9615588d`: no blocker, the 5,569 pack shaders read exactly the 15
+listed fields. Fixed (both packs stay byte-identical):
+- The ABI list could miss a field behind a macro defined twice, token pasting or a struct parameter
+  while `--check` said OK. The builders now check the compiled shaders (`CheckInjectionReads`).
+- A `shaders_index.csv` older than the dump hid new lights and materials from the builders, and the
+  AO list still matched. `FindCandidates` now reads every pixel shader the CSV lacks (the CSV stays
+  only because reading all 30,000 files can take over 100 s).
+- `index_shaders.py` gave 647 lights (and nearly all materials) no role since they moved to the
+  packs; it reads the packs' hashes now.
+- The loader refuses pack version 0, which the builder never writes.
+Not changed: the header (ABI, type) isn't covered by the CRC, only the payload. One flipped bit in
+those 4 bytes and nowhere else isn't realistic; include the header at the next format change.
+The add-on can't know that a pack predates a game patch (ABI rule above). `ld` / `gather4` reads of
+the AO aren't recognized, but `asm_to_hlsl.py` fails on them, which stops the build; check
+`SamplesOcclusion` when it learns new opcodes.
 
 ## Hue Shift and PsychoV (Dec 2026)
 

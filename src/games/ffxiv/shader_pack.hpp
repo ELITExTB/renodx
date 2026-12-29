@@ -143,6 +143,7 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
     }
     if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) != 0 || header.version != kVersion
         || header.compressed_algo != kAlgoLzms || header.pack_type != expected_type
+        || header.pack_version == 0u
         || header.entry_count == 0u || header.entry_count > kMaxEntryCount
         || header.uncompressed_bytes > kMaxUncompressedBytes || header.uncompressed_bytes < min_uncompressed_bytes
         || static_cast<uint64_t>(sizeof(PackHeader)) + header.compressed_bytes != file_size) {

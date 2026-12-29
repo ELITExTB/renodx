@@ -14,17 +14,21 @@ Columns:
   textures, samplers, uavs (name@slot), outputs (render targets a pixel shader writes),
   features (what decompilers tend to trip over: dynamic cbuffer index, struct cbuffer, array in a
   cbuffer, indexable temp),
-  role / area / mod (from ../SHADERS.md, or the generated family: point light, iris, AO mask).
+  role / area / mod (from ../SHADERS.md, or the generated family: point light, material, iris, AO mask).
 Lists inside a cell are separated by "; ".
 
 Usage: python index_shaders.py <dump folder> [output.csv]
-  Default output: <dump folder>/shaders_index.csv. Run it again after each new dump.
+  Default output: <dump folder>/shaders_index.csv. Run it again after each new dump, before the shader
+  packs are rebuilt: the packs in build/Release/renodx tell which lights and materials the mod replaced.
 """
 
 import csv
 import os
+import pathlib
 import re
 import sys
+
+import shader_pack
 
 MOD_FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RE_FILE = re.compile(r"^(0x[0-9A-Fa-f]{8})\.((vs|ps|cs|gs|hs|ds)_\d_\d)\.(cso|asm|hlsl)$")
@@ -37,8 +41,10 @@ RE_BINDING = re.compile(r"^// (\S+)\s+(sampler|texture|cbuffer|tbuffer|UAV|struc
 RE_INSTRUCTIONS = re.compile(r"^// Approximately (\d+) instruction slots used")
 RE_OUTPUT = re.compile(r"^// SV_TARGET\s+(\d+)")
 RE_ROW = re.compile(r"^\|\s*(0x[0-9A-Fa-f]{8})\s*\|\s*(\w+)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
-GENERATED = {"point_lights.hpp": "point light (generated)",
-             "scripts/point_light_ao_hashes.txt": "point light (generated)", "irises.hpp": "iris (generated)",
+PACK_FOLDER = pathlib.Path(MOD_FOLDER).parents[2] / "build" / "Release" / "renodx"
+PACKS = {"ffxiv-point-lights.pak": (shader_pack.PAK_TYPE_POINT_LIGHTS, "point light (generated)"),
+         "ffxiv-materials.pak": (shader_pack.PAK_TYPE_MATERIALS, "material (generated)")}
+GENERATED = {"point_lights.hpp": "point light (generated)", "irises.hpp": "iris (generated)",
              "ao_masks.hpp": "AO mask (generated)"}
 
 
@@ -48,6 +54,17 @@ def normalize(shader_hash):
 
 def known_roles():
   roles = {}
+  for file_name, (pack_type, role) in PACKS.items():
+    try:
+      hashes = shader_pack.ReadExistingPakHashes(PACK_FOLDER / file_name, pack_type, 0xFFFFFFFF)
+    except ValueError as error:
+      print(f"warning: {file_name}: {error}", file=sys.stderr)
+      hashes = None
+    if hashes is None:
+      print(f"warning: no usable {PACK_FOLDER / file_name}, its shaders get no role", file=sys.stderr)
+      continue
+    for shader_hash in hashes:
+      roles[f"0x{shader_hash:08X}"] = {"role": role, "area": "", "mod": "replaced"}
   for file_name, role in GENERATED.items():
     path = os.path.join(MOD_FOLDER, file_name)
     if os.path.exists(path):

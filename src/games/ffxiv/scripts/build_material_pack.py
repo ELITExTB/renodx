@@ -17,7 +17,6 @@ Usage:
 
 import argparse
 import concurrent.futures
-import csv
 import os
 import pathlib
 import re
@@ -379,47 +378,12 @@ def main() -> int:
     return 1
 
   t0 = time.perf_counter()
-  candidates = []
-  discovery_errors: list[str] = []
-  seen_hashes: set[str] = set()
-  index_csv = cso_dir.parent / "shaders_index.csv"
-  if index_csv.exists():
-    with open(index_csv, newline="", encoding="utf-8", errors="replace") as f:
-      for row in csv.DictReader(f):
-        if (row.get("type") == "ps" and "g_AmbientParam" in row.get("cbuffers", "")
-            and "g_SamplerOcclusion" in row.get("textures", "")):
-          hash_str = row["hash"].upper().replace("0X", "0x")
-          if hash_str == "0x3ED01E99":
-            continue
-          if hash_str in seen_hashes:
-            discovery_errors.append(f"{hash_str}: duplicate entry in shaders_index.csv")
-            continue
-          seen_hashes.add(hash_str)
-          cso_path = cso_dir / f"{hash_str}.ps_5_0.cso"
-          if not cso_path.exists():
-            discovery_errors.append(f"{hash_str}: indexed in shaders_index.csv but missing {cso_path}")
-            continue
-          candidates.append((hash_str, str(cso_path)))
-    candidates.sort(key=lambda item: item[0])
-  else:
-    for cso_path in sorted(cso_dir.glob("0x*.ps_5_0.cso"), key=lambda p: p.name.upper()):
-      hash_str = "0x" + cso_path.name[2:10].upper()
-      if hash_str == "0x3ED01E99":
-        continue
-      raw = cso_path.read_bytes()
-      if b"g_AmbientParam" not in raw or b"g_SamplerOcclusion" not in raw:
-        continue
-      if hash_str in seen_hashes:
-        discovery_errors.append(f"{hash_str}: duplicate CSO file")
-        continue
-      seen_hashes.add(hash_str)
-      candidates.append((hash_str, str(cso_path)))
-
-  if discovery_errors:
-    print(f"aborted: {len(discovery_errors)} dump consistency error(s):", file=sys.stderr)
-    for line in discovery_errors[:20]:
-      print("  " + line, file=sys.stderr)
+  try:
+    candidates = shader_pack.FindCandidates(cso_dir, "g_AmbientParam", "g_SamplerOcclusion")
+  except ValueError as e:
+    print(f"aborted: {e}", file=sys.stderr)
     return 1
+  candidates = [(h, p) for h, p in candidates if h != "0x3ED01E99"]
 
   if not candidates:
     print("error: no material shaders found in cso folder", file=sys.stderr)
