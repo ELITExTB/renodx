@@ -24,7 +24,6 @@ Usage: python index_shaders.py <dump folder> [output.csv]
 
 import csv
 import os
-import pathlib
 import re
 import sys
 
@@ -41,9 +40,6 @@ RE_BINDING = re.compile(r"^// (\S+)\s+(sampler|texture|cbuffer|tbuffer|UAV|struc
 RE_INSTRUCTIONS = re.compile(r"^// Approximately (\d+) instruction slots used")
 RE_OUTPUT = re.compile(r"^// SV_TARGET\s+(\d+)")
 RE_ROW = re.compile(r"^\|\s*(0x[0-9A-Fa-f]{8})\s*\|\s*(\w+)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
-PACK_FOLDER = pathlib.Path(MOD_FOLDER).parents[2] / "build" / "Release" / "renodx"
-PACKS = {"ffxiv-point-lights.pak": (shader_pack.PAK_TYPE_POINT_LIGHTS, "point light (generated)"),
-         "ffxiv-materials.pak": (shader_pack.PAK_TYPE_MATERIALS, "material (generated)")}
 GENERATED = {"lighting/point_lights.hpp": "point light (generated)", "materials/irises.hpp": "iris (generated)",
              "ao/ao_masks.hpp": "AO mask (generated)"}
 
@@ -54,17 +50,11 @@ def normalize(shader_hash):
 
 def known_roles():
   roles = {}
-  for file_name, (pack_type, role) in PACKS.items():
-    try:
-      hashes = shader_pack.ReadExistingPakHashes(PACK_FOLDER / file_name, pack_type, 0xFFFFFFFF)
-    except ValueError as error:
-      print(f"warning: {file_name}: {error}", file=sys.stderr)
-      hashes = None
-    if hashes is None:
-      print(f"warning: no usable {PACK_FOLDER / file_name}, its shaders get no role", file=sys.stderr)
-      continue
+  packed = set()
+  for family, hashes in shader_pack.InstalledPackHashes().items():
+    packed |= hashes
     for shader_hash in hashes:
-      roles[f"0x{shader_hash:08X}"] = {"role": role, "area": "", "mod": "replaced"}
+      roles[shader_hash] = {"role": f"{family} (generated)", "area": "", "mod": "replaced"}
   for file_name, role in GENERATED.items():
     path = os.path.join(MOD_FOLDER, file_name)
     if os.path.exists(path):
@@ -78,7 +68,9 @@ def known_roles():
       for line in file:
         match = RE_ROW.match(line)
         if match:
-          roles[normalize(match.group(1))] = {"role": match.group(4), "area": match.group(3), "mod": match.group(5)}
+          shader_hash = normalize(match.group(1))
+          roles[shader_hash] = {"role": match.group(4), "area": match.group(3),
+                                "mod": "replaced" if shader_hash in packed else match.group(5)}
   return roles
 
 

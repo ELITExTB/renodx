@@ -26,7 +26,8 @@ New files go into the topic folder. Shaders are embedded by file name (`__ao_ful
 folder: don't use a name twice. Hand ported `*_0x*.ps_5_0.hlsl` belong directly into a topic folder,
 generated ones into a subfolder of it: that is how the scripts tell them apart. `release_version.h`
 (written by the release workflow) stays in the main folder. No `.cso` files in here: CMake would embed
-them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to delete).
+them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to delete). A checkout from before Dec 29 may still have
+`.material_pack_cache/` and `.point_light_pack_cache/` here: delete them.
 
 ## Workflow
 
@@ -47,7 +48,9 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   from automation are blocked. The new tag starts `.github/workflows/release-ffxiv.yml`, which
   writes `release_version.h` from the tag (the version the Info page shows and the update check
   compares), builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
-  notes from the CHANGELOG section plus a link to the README at that tag), no manual build needed. If the branch already has newer
+  notes from the CHANGELOG section plus a link to the README at that tag), no manual build needed. The
+  workflow neither builds nor attaches the two shader packs (`renodx\*.pak`; they need the shader dump):
+  build them locally and attach them to the release by hand. If the branch already has newer
   commits, the tag must point at the release commit: the release form's target list only shows
   the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
   deleting remote branches from the agent session is blocked like tag pushes).
@@ -335,7 +338,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 ### After a game patch
 0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the
    dump and how often each is bound in the traces (named shaders one per line, the generated light
-   wrappers as a count). `python parse_trace.py <reshade.log> <folder>` writes each trace (one
+   wrappers and both shader packs as counts, `--all` lists them; run it before rebuilding the packs). `python parse_trace.py <reshade.log> <folder>` writes each trace (one
    frame each) as trace_<name>.txt, one line per draw/dispatch (shaders, render targets, SRVs,
    UAVs, viewport) to grep a pass's inputs and outputs; it lists the traces (log time, draws,
    known areas) and asks for a name for each. Both were used for the Dawntrail benchmark port
@@ -353,7 +356,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
    can be silently wrong, see the VFX note in the open list).
 2. `python asm_to_hlsl.py <asm folder> <out folder> g_LightParam`
 3. `python generate_point_lights.py <decompiled folder> <translated folder>`
-   `python generate_from_asm.py <asm folder>` (iris shaders and AO masks, straight from the disassembly)
+   `python generate_from_asm.py <asm folder>` (iris shaders and AO masks, straight from the disassembly;
+   writes nothing when a shader fails or variants would disappear, `--allow-removals` accepts the latter)
 4. Check the hand ported shaders' hashes (sun, tone map, bloom, AO) against the new dump.
 
 ### Sky occlusion: normals and AO radius (after 1.4.0)
@@ -1212,6 +1216,21 @@ those 4 bytes and nowhere else isn't realistic; include the header at the next f
 The add-on can't know that a pack predates a game patch (ABI rule above). `ld` / `gather4` reads of
 the AO aren't recognized, but `asm_to_hlsl.py` fails on them, which stops the build; check
 `SamplesOcclusion` when it learns new opcodes.
+
+## Second review of the shader packs and the folders by Balthasar (Dec 29, 2026), verified
+
+Read-only review of `9615588d..50b41b03`: no blocker, all include targets the same as before the move.
+Fixed (scripts only, both packs stay byte-identical):
+- `generate_from_asm.py` with a wrong folder deleted all 115 iris and mask shaders and emptied their
+  tables without an error (older than the move). It now checks everything before writing.
+- `compare_hashes.py` didn't know the shaders in the packs, so it missed lights and materials that
+  disappear with a patch. It counts them per family now.
+- `FindCandidates` trusted CSV rows of a broken or empty `.asm`. Rows without bindings or instruction
+  count are read from the `.cso` now, a hash indexed twice is an error.
+- Three pack shaders listed as "known" in SHADERS.md weren't reported when missing; being in a pack
+  counts as replaced now.
+Not changed: `CheckInjectionReads` also counts swizzle components an instruction doesn't use. That can
+only refuse a correct shader, never accept a wrong one, and no pack shader is affected.
 
 ## Hue Shift and PsychoV (Dec 2026)
 

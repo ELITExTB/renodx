@@ -18,7 +18,7 @@ masks (`ao/ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/g
 | 0x18A005E9 | ps | AO | full res view depth / normal z after the AO chain (also the character preview) | hooked |
 | 0x7E61645C | cs | AO | AO spatial denoise (XeGTAO DenoisePass) | known |
 | 0xD80B1E5E | cs | AO | AO spatial denoise (XeGTAO DenoisePass) | known |
-| 0x00CC1862 | ps | AO | example object shader reading the AO (`g_SamplerOcclusion`, Nov 2026 dump) | known |
+| 0x00CC1862 | ps | AO | example object shader reading the AO (`g_SamplerOcclusion`, Nov 2026 dump) | replaced |
 | 0x9DC59665 | ps | Sun | sun, opaque, 3 fake specular lights (main, `SunLightMain`) | replaced |
 | 0xEEB01C17 | ps | Sun | sun, opaque, 2 fake specular lights (`SunLightMain`) | replaced |
 | 0xEFF706B6 | ps | Sun | sun, opaque, 1 fake specular light (`SunLightFakeSpecular`) | replaced |
@@ -29,7 +29,7 @@ masks (`ao/ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/g
 | 0x6A2EEAD2 | ps | Sun | sun, underwater, 3 fake specular lights | replaced |
 | 0x7C37C5A0 | ps | Sun | sun without fake specular, not underwater | known |
 | 0xFDA965B0 | ps | Shadows | cloud shadow map (3x 256x256) | known |
-| 0xAB9227D4 | ps | Shadows | shadowed light variant (mask), flicker case in HANDOVER | known |
+| 0xAB9227D4 | ps | Shadows | shadowed light variant (mask), flicker case in HANDOVER | replaced |
 | 0x42CB8C43 | ps | Lights | stencil marker before the point lights (writes 0, no color writes) | known |
 | 0x7A648F90 | ps | Skin | subsurface light diffuse (`g_SamplerSubsurfaceKernel`) | known |
 | 0x9A9F3429 | ps | Skin | subsurface light diffuse | known |
@@ -53,7 +53,7 @@ masks (`ao/ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/g
 | 0x264796FF | ps | Water | water reflection blur | known |
 | 0x8DBE0BBF | ps | Water | water reflection mix of trace and blur (`WaterReflectionMix`) | replaced |
 | 0xC2857DD3 | ps | Water | tessellated water surface reading the reflection map | known |
-| 0x5E653A7C | ps | Water | water surface | known |
+| 0x5E653A7C | ps | Water | water surface | replaced |
 | 0xA6445174 | ps | VFX | Black Mage fire orbs (instance blend state) | known |
 | 0xAFEEED16 | ps | VFX | VFX clamping its premultiplied color per channel | known |
 | 0xD7CC9D75 | ps | VFX | VFX clamping its premultiplied color per channel | known |

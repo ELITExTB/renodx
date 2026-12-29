@@ -304,7 +304,7 @@ def CheckInjectionReads(blob: bytes) -> str | None:
     if line.startswith("//") or "dcl_constantbuffer" in line:
       continue
     # A swizzle of several components counts all of them, also ones the instruction doesn't use.
-    reads = re.findall(r"\bcb13\[(\d+)\]\.([xyzw]+)", line, re.I)
+    reads = re.findall(r"\bcb13\[(\d+)\]\.([xyzw]{1,4})\b", line, re.I)
     if len(reads) != len(re.findall(r"\bcb13\b", line, re.I)):
       return f"can't tell which setting this reads: {line.strip()}"
     for register, swizzle in reads:
@@ -320,25 +320,28 @@ def FindCandidates(cso_dir: pathlib.Path, cbuffer: str, texture: str) -> list[tu
   """(hash, path) of the dump's pixel shaders that bind both, sorted by hash.
 
   shaders_index.csv only saves reading the files it knows (the hash is the CRC32 of the content, so a
-  row can't be outdated). Files it lacks, e.g. from a dump after a game patch, are read themselves.
-  Raises ValueError when an indexed candidate has no file.
+  row can't be outdated). Files it lacks, e.g. from a dump after a game patch, or whose row is
+  incomplete (no or a broken .asm) are read themselves.
+  Raises ValueError when a hash is indexed twice or an indexed candidate has no file.
   """
   indexed: dict[str, bool] = {}
   index_csv = cso_dir.parent / "shaders_index.csv"
   if index_csv.exists():
     with open(index_csv, newline="", encoding="utf-8", errors="replace") as f:
       for row in csv.DictReader(f):
-        # Without .asm the row has no bindings.
-        if row.get("type") == "ps" and row.get("asm") == "1":
-          indexed["0x" + row["hash"][2:].upper()] = (
-              cbuffer in row.get("cbuffers", "") and texture in row.get("textures", ""))
+        # The instruction count is at the end of the .asm, so a truncated one has none.
+        if row.get("type") == "ps" and row.get("instructions") and row.get("cbuffers") and row.get("textures"):
+          hash_str = "0x" + row["hash"][2:].upper()
+          if hash_str in indexed:
+            raise ValueError(f"{hash_str} is twice in {index_csv.name}, run index_shaders.py again")
+          indexed[hash_str] = cbuffer in row["cbuffers"] and texture in row["textures"]
   files = {"0x" + p.name[2:10].upper(): p for p in cso_dir.glob("0x*.ps_5_0.cso")}
   missing = sorted(h for h, matches in indexed.items() if matches and h not in files)
   if missing:
     raise ValueError(f"{len(missing)} shader(s) in {index_csv.name} have no .cso in the dump: {', '.join(missing[:20])}")
   unindexed = files.keys() - indexed.keys()
   if unindexed:
-    print(f"{len(unindexed)} pixel shader(s) not in {index_csv.name}, reading them...", flush=True)
+    print(f"{len(unindexed)} pixel shader(s) not (completely) in {index_csv.name}, reading them...", flush=True)
   candidates = []
   for hash_str, path in sorted(files.items()):
     if hash_str in unindexed:
@@ -445,6 +448,24 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, expected_type: int, allowed_fl
   if expected_offset != blob_bytes:
     raise ValueError("existing pack payload does not match entry table coverage")
   return hashes
+
+
+def InstalledPackHashes() -> dict[str, set[str]]:
+  """The shader hashes of both packs in build/Release/renodx by family; warns when one is missing."""
+  families = {}
+  for family, file_name, pack_type in (("point light", "ffxiv-point-lights.pak", PAK_TYPE_POINT_LIGHTS),
+                                       ("material", "ffxiv-materials.pak", PAK_TYPE_MATERIALS)):
+    path = GAME_DIR.parents[2] / "build" / "Release" / "renodx" / file_name
+    try:
+      hashes = ReadExistingPakHashes(path, pack_type, 0xFFFFFFFF)
+      problem = "not found"
+    except ValueError as error:
+      hashes = None
+      problem = str(error)
+    if hashes is None:
+      print(f"warning: {path}: {problem}; the {family} shaders of the pack are left out", file=sys.stderr)
+    families[family] = {f"0x{shader_hash:08X}" for shader_hash in hashes or ()}
+  return families
 
 
 def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]],
