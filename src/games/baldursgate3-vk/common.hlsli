@@ -304,12 +304,47 @@ float4 GenerateLUTbuilderOutput(float3 untonemapped_ap1) {
   return float4(color_output, 1.f);
 }
 
+// Post-tonemap 4-axis OKLab vibrance with soft-knee chroma roll-off and HDR
+// highlight protection. Replaces pre-tonemap MacLeod-Boynton purity scaling so
+// raising the Saturation slider enriches muted colors (e.g. skin tones, shadows)
+// without turning sunlit scenes yellow or pushing foliage/highlights neon.
+float3 ApplyOKLabVibrance(float3 color_bt709, float saturation) {
+  float sat = max(saturation, 0.f);
+  if (abs(sat - 1.f) < 1e-5f) return color_bt709;
+
+  float3 c_pos = max(color_bt709, 0.f.xxx);
+  if (all(c_pos <= 0.f.xxx)) return c_pos;
+
+  float3 oklab = renodx::color::oklab::from::BT709(c_pos);
+
+  if (sat < 1.f) {
+    oklab.yz *= sat;
+  } else {
+    float c2 = dot(oklab.yz, oklab.yz);
+    float vib_rb = 1.f / (1.f + c2 * 100.f);     // c0 = 0.100 (reds +a, blues/purples -b)
+    float vib_gy = 1.f / (1.f + c2 * 216.263f);  // c0 = 0.068 (greens -a, yellows +b)
+    float hi = 1.f / (1.f + max(oklab.x - 0.85f, 0.f) * 1.5f);
+    float boost_hi = (sat - 1.f) * hi;
+
+    float w_rb = 1.f + boost_hi * 2.35f * vib_rb;
+    float w_g = 1.f + boost_hi * 0.85f * vib_gy;
+    float w_y = 1.f + boost_hi * 0.35f * vib_gy;
+
+    oklab.y *= (oklab.y > 0.f) ? w_rb : w_g;
+    oklab.z *= (oklab.z > 0.f) ? w_y : w_rb;
+  }
+
+  return renodx::color::bt709::clamp::AP1(renodx::color::bt709::from::OkLab(oklab));
+}
+
 float3 PsychoGrade(float3 ungraded_bt709) {
   UserGradingConfig cg_config = CreateColorGradeConfig();
 
   float peak_ratio = RENODX_PEAK_WHITE_NITS / RENODX_DIFFUSE_WHITE_NITS;
   float bleaching = cg_config.flare;
 
+  // Saturation is applied post-tonemap via ApplyOKLabVibrance instead of
+  // pre-tonemap MacLeod-Boynton purity scaling.
   float3 tonemapped = psychotm_test11(
       ungraded_bt709,
       peak_ratio,
@@ -317,7 +352,7 @@ float3 PsychoGrade(float3 ungraded_bt709) {
       cg_config.highlights,
       cg_config.shadows,
       cg_config.contrast,
-      max(cg_config.saturation, 0.f),
+      1.f,
       bleaching,
       65.f,
       1.f,
