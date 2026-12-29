@@ -17,7 +17,7 @@
 
 #include "./shared.h"
 #include "../../shaders/tonemap/psychov/test35.hlsl"
-#include "./include/prism.hlsl"
+#include "./tonemap/prism.hlsl"
 
 static const float TONE_MAP_TYPE_VANILLA = 0.f;
 static const float TONE_MAP_TYPE_NONE = 1.f;
@@ -71,7 +71,7 @@ float3 ApplyRenoDRT(float3 hdr) {
   return SanitizeColor(renodx::draw::ToneMapPass(hdr), clipped);
 }
 
-// Prism 1.1.1 by Jon (include/prism.hlsl, MIT, unchanged but for the include paths so updates drop
+// Prism 1.1.1 by Jon (tonemap/prism.hlsl, MIT, unchanged but for the include paths so updates drop
 // in): 3-matrix midpoint attenuation (low / mid / high inset; outset and XYZ Y weights derived in
 // CreateResolved), tonal grading and a C-infinity shoulder per channel in its own basis, then
 // chroma grading, the gamut expansion guard and the output gamut clip. All its controls come from

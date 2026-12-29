@@ -91,8 +91,8 @@ def ProcessOne(
   except Exception as e:
     return (hash_str, True, None, f"wrap: {e}", False)
 
-  # Normalize relative includes from point_lights/*.hlsl so fxc compiles directly against GAME_DIR.
-  wrapped = wrapped.replace('#include "../', '#include "')
+  # Normalize relative includes from lighting/point_lights/*.hlsl so fxc compiles directly against GAME_DIR.
+  wrapped = wrapped.replace('#include "../', '#include "lighting/')
   if dry_run:
     return (hash_str, True, b"", None, samples_ao)
 
@@ -155,11 +155,12 @@ def main() -> int:
       return 1
     existing_hashes = None
 
-  hand_ported = {re.search(r"0x[0-9A-F]{8}", p.name).group(0) for p in GAME_DIR.glob("*_0x*.ps_5_0.hlsl")}
+  # Only the topic folders: their subfolders (lighting/point_lights) hold the generated ones.
+  hand_ported = {re.search(r"0x[0-9A-F]{8}", p.name).group(0) for p in GAME_DIR.glob("*/*_0x*.ps_5_0.hlsl")}
   include_hash = shader_pack.HashDependencies([
-      GAME_DIR / "point_light_common.hlsli",
-      GAME_DIR / "diffuse_brdf.hlsli",
-      GAME_DIR / "screen_space_shadows.hlsli",
+      GAME_DIR / "lighting" / "point_light_common.hlsli",
+      GAME_DIR / "lighting" / "diffuse_brdf.hlsli",
+      GAME_DIR / "lighting" / "screen_space_shadows.hlsli",
       GAME_DIR / "shared.h",
   ], GAME_DIR, fxc_path)
   cache_dir = args.cache or (GAME_DIR / ".point_light_pack_cache")

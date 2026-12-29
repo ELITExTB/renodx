@@ -5,6 +5,28 @@ up next, human or AI. Read this, `CHANGELOG.md` and the repo's `AGENTS.md` files
 
 State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 
+## Folders
+
+Sorted by topic (Dec 29, 2026). The rest of this file names files without their folder; every file
+name exists only once. Commit hashes and notes from before may still show the old flat paths.
+
+- Main folder: `addon.cpp`, `shared.h`, `common.hlsli`, `user_settings.hpp`, `metadata.json`, the docs.
+- `ao/`: ambient occlusion, sky occlusion, `ao_masks/` (generated), `cortao/`.
+- `lighting/`: sun and local lights, `point_lights/` (generated), diffuse BRDF, contact shadows,
+  background composite, GI, SSR, water reflections.
+- `postprocess/`: bloom, fog, vignette, motion blur, sharpening, scene finish.
+- `tonemap/`: tone map, LUT, gamma and eye adaptation passes, Prism (`prism.hlsl`, `prism_custom.hpp`).
+- `materials/`: material pack, reactive pupils, `irises/` (generated).
+- `ui/`: menu, presets, info and performance pages, update check, debug views.
+- `core/`: state backups, scene copies, positions, shader injection, shader pack loader and ABI, final
+  and swap chain proxy shaders, ReShade before UI.
+- `scripts/`: generators, pack builders, dump tools.
+
+New files go into the topic folder. Shaders are embedded by file name (`__ao_full_main`), found in any
+folder: don't use a name twice. Hand ported `*_0x*.ps_5_0.hlsl` belong directly into a topic folder,
+generated ones into a subfolder of it: that is how the scripts tell them apart. `release_version.h`
+(written by the release workflow) stays in the main folder.
+
 ## Workflow
 
 - **Build:** Windows with fxc (Shader Model 5.0). fxc is stricter than other compilers: declare
@@ -44,7 +66,7 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   inside the light volume. Effects that only one variant has (contact shadows, BRDF) pop in or out
   when the camera crosses the volume.
 - When matching trace hashes against the mod, search recursively: the light wrappers live in
-  `point_lights/` (1573 files), not in the game folder itself.
+  `lighting/point_lights/` (1573 files), not in the game folder itself.
 - Captured resource views (G-buffers, motion blur inputs) must be captured every frame and dropped
   at present. FFXIV pools textures; a stale view shows whatever the game reuses it for.
 - The character window preview draws a second, smaller scene (576x960) with some of the same
@@ -134,13 +156,13 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
 - `PostTonemapPreLUT_0xF8F57F0A` (saturate copy), `LUT_0x1F264D17` (LUT + filters, AO debug view),
   `Vignette_0xCDC56365`, `FullscreenGammaCorrection_0xF6E81A1B`, final/swap chain proxy shaders.
 
-### Ambient occlusion (`ao_full.hpp` + `ao_*` compute shaders, `cortao/`)
+### Ambient occlusion (`ao_full.hpp` + `ao_*` compute shaders, `ao/cortao/`)
 - Replaces the game's half res XeGTAO (`AO_0xB88AE7DF`) with GT-VBAO or CORTAO, half or full res,
   or runs the game's XeGTAO itself at full res (Vanilla Full, see below).
 - Full res: depth + normals captured at `0x18A005E9`, but only the draw right after the AO
   temporal pass `0x595895C7` (`capture_armed`; the character preview draws `0x18A005E9` too).
   The game's AO SRVs are redirected to the mod's result.
-- CORTAO is Daniel Isheden's (MIT, `cortao/LICENSE`).
+- CORTAO is Daniel Isheden's (MIT, `ao/cortao/LICENSE`).
 
 ### Sky occlusion (`sky_occlusion.hpp`, `sky_occlusion*.hlsl`)
 - Sun shadows (trace, outdoors, max settings): one depth atlas 2048x10240, 5 cascades of 2048x2048
@@ -217,7 +239,7 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   (semi transparent), underwater `0x5FA9D33C`, `0x0E4B9506`, `0x71EEC21F`, `0x6A2EEAD2`.
   The fake specular lights share `sun_fake_specular.hlsli` (`SUN_FAKE_SPECULAR_COUNT`).
 - **Generated wrappers & external shader packs** (`shader_pack.hpp`, `scripts/shader_pack.py`,
-  `point_lights/Sun_*.hlsl`, `point_lights.hpp`, `scripts/generate_point_lights.py`,
+  `lighting/point_lights/Sun_*.hlsl`, `point_lights.hpp`, `scripts/generate_point_lights.py`,
   `scripts/build_point_light_pack.py`):
   - Local point/spot/area lights (1,572 variants): disassembled in memory from CRC32-verified
     `.cso` binaries, wrapped via `generate_point_lights.Generate()`, and packed into
@@ -246,7 +268,7 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
     hand too when texture slots (t20/t21, t24), their contents or the meaning of a field change (no
     check sees that), and for a release after a game patch that added AO-reading lights (the add-on
     can't tell that an older pack is incomplete). Raise `kPackVersion` when published packs get new or changed shaders.
-  - `point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
+  - `lighting/point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
     shadowless sun variants kept embedded (~0.2 MB) so sun lighting and G-buffer capture always
     work even without packs.
 - Coverage check (Nov 2026 dump, 1710 pixel shaders with `g_LightParam`): every light shader is
@@ -261,7 +283,7 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   Literals carry 6 decimals (disassembly text). Validated in game: Lambert + contact strength 0
   must look identical with point light contact shadows on and off.
 
-- **AO masks** (`ao_masks/`, Dec 2026): 59 light pre-pass masks read the AO too (57 lamp shadow masks
+- **AO masks** (`ao/ao_masks/`, Dec 2026): 59 light pre-pass masks read the AO too (57 lamp shadow masks
   with `g_OmniShadowParam`, 2 occlusion volume masks; one output o0.x): mask = min(lerp(1, AO.x, k),
   shadow). With the sky occlusion, x holds the sky term, so lamps with shadows got darker under
   cover, and near the distance where the game switches a lamp from the unshadowed light to the
@@ -270,7 +292,7 @@ State: release 1.11.0 (tag `ffxiv-v1.11.0`, created by hand).
   generated lights. 0x42CB8C43 (writes 0 with no color writes) is the stencil marker before the
   lamps' masks and lights; skipping it in the DevKit turns those lights off.
 
-### Reactive pupils (`pupils.hpp`, `irises/`, Dec 2026)
+### Reactive pupils (`pupils.hpp`, `materials/irises/`, Dec 2026)
 - The iris shaders remap the iris texture radially: distance from the iris center normalized to 1
   at the edge (`m_IrisParam[eye].xy` and `g_MaterialParameter[12].w`, the iris radius), then raised
   to `m_IrisParam[eye].z` (eye index from COLOR.y). The edge stays, a larger exponent widens the
@@ -1242,8 +1264,8 @@ mapper pales to white by itself). Fixing needs saturation again = the 1.8/1.9 do
 Removed; After Tone Map stays (Hue Shift White covers the pinker look).
 
 ## Prism 1.0 and tone mapper values per type (Dec 17, 2026)
-- include/prism.hlsl = Jon's Prism 1.0 (tool repo reference/prism.hlsl, MIT header; only the
-  include paths changed for include/). Config changes: gamut_compression_mode became
+- tonemap/prism.hlsl = Jon's Prism 1.0 (tool repo reference/prism.hlsl, MIT header; only the
+  include paths changed for its folder). Config changes: gamut_compression_mode became
   output_gamut_mode (a clip, Off / BT.709 / P3 / BT.2020), new input_gamut_mode (conditioning
   before the inset, default BT.709) and gamut_expansion_guard. 1.0 no longer ships High
   Integration: its matrices moved to common.hlsli next to PRISM_FFXIV_*. PRISM_DEFAULT_* is now
@@ -1283,13 +1305,13 @@ Removed; After Tone Map stays (Hue Shift White covers the pinker look).
 
 - Jon (author of several RenoDX mods, Dragon's Dogma 2 among them) shared `prism.hlsl` on the
   RenoDX Discord for FFXIV and offered to tune new primaries from screenshots of problems.
-- Kept byte for byte in `include/prism.hlsl`, so a new version from Jon just replaces the file.
+- Kept byte for byte in `tonemap/prism.hlsl`, so a new version from Jon just replaces the file.
 - License: MIT, confirmed by Jon in the mod's Discord (Dec 13, 2026); he will add the header to the
   file himself. Credits (README, menu) say "Prism tone mapper by Jon (MIT)". He also posted a second
   primary set tuned for a BT.709 tone mapped game (inset / inset to XYZ / outset matrices, can be
   passed to CreateResolved without touching his file) and his tool
   https://oopydoopy.github.io/Prism-Primary-Tool/ ; Tom tests the default primaries first.
-  Its includes use `../../../shaders/...`, which resolves from `src/games/ffxiv/include/` (not from
+  Its includes use `../../../shaders/...`, which resolves from `src/games/ffxiv/tonemap/` (not from
   the mod folder itself, despite the comment in the file).
 - FFXIV primaries (Dec 13): Prism's default primaries (BT.2020 inset, made for games that tone map
   in BT.709) kept Solution Nine's neon purple. Tom tuned in Jon's tool on a scene EXR: neutral

@@ -4,9 +4,9 @@
 Handles fxc discovery, in-memory DXBC disassembly via d3dcompiler_47.dll, recursive include +
 compiler-identity cache hashing, validated DXBC caching, Windows-LZMS compression via cabinet.dll,
 strict baseline pack validation, and atomic RXMP v4 archive writing matching
-src/games/ffxiv/shader_pack.hpp.
+src/games/ffxiv/core/shader_pack.hpp.
 
-Versions (shader_pack_abi.hpp, shared by all packs, shown as "v<ABI>.<pack version>"):
+Versions (core/shader_pack_abi.hpp, shared by all packs, shown as "v<ABI>.<pack version>"):
   - ABI: the add-on only loads packs with its own ABI. It covers the ShaderInjectData fields the pack
     shaders read; the builders refuse to run when that list or an offset differs from the header, and
     the add-on doesn't compile when a listed field moved. The list comes from the sources (quick, but it
@@ -46,9 +46,9 @@ CACHE_VERSION = b"rxmp-cache-v2\0"
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 GAME_DIR = SCRIPT_DIR.parent
-ABI_HEADER = GAME_DIR / "shader_pack_abi.hpp"
+ABI_HEADER = GAME_DIR / "core" / "shader_pack_abi.hpp"
 # Everything the pack shaders are made of: the shared includes and the scripts with the HLSL they add.
-ABI_INCLUDES = ("point_light_common.hlsli", "screen_space_shadows.hlsli", "ao_bent_common.hlsli")
+ABI_INCLUDES = ("lighting/point_light_common.hlsli", "lighting/screen_space_shadows.hlsli", "ao/ao_bent_common.hlsli")
 ABI_SCRIPTS = ("generate_point_lights.py", "generate_from_asm.py", "build_material_pack.py")
 
 _PAT_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
@@ -253,7 +253,7 @@ def UsedInjectionFields() -> dict[str, int]:
 def RenderAbiHeader(abi: int, pack_version: int, fields: dict[str, int]) -> str:
   return ("// Versions of the external shader packs (renodx\\*.pak), shown as \"v<ABI>.<pack version>\".\n"
           "// The list is written by scripts/shader_pack.py --new-abi, see there when to raise which.\n"
-          "#pragma once\n\n#include <cstddef>\n#include <cstdint>\n\n#include \"./shared.h\"\n\n"
+          "#pragma once\n\n#include <cstddef>\n#include <cstdint>\n\n#include \"../shared.h\"\n\n"
           "namespace shader_pack {\n\n"
           "// The add-on only loads packs built for its ABI.\n"
           f"inline constexpr uint32_t kAbiVersion = {abi}u;\n"

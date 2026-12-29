@@ -8,8 +8,8 @@ Mod column: **replaced** (own HLSL), **hooked** (callbacks on its draw), **skipp
 while the mod's version runs), **known** (traced or read, not touched).
 
 Generated families are not listed one by one; the index tags them from their source files:
-point lights (`point_lights.hpp`, about 1400), iris shaders (`irises.hpp`) and AO masks
-(`ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/generate_from_asm.py`.
+point lights (`lighting/point_lights.hpp`, about 1400), iris shaders (`materials/irises.hpp`) and AO
+masks (`ao/ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/generate_from_asm.py`.
 
 | Hash | Type | Area | Role | Mod |
 |---|---|---|---|---|

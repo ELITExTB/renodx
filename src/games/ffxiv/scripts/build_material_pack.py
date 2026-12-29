@@ -314,7 +314,7 @@ def PatchMaterialHlsl(hlsl: str, asm_text: str) -> tuple[str, bool, bool]:
     hlsl = hlsl[:start] + repl + hlsl[end:]
 
   preamble = (
-      '#include "ao_bent_common.hlsli"\n'
+      '#include "ao/ao_bent_common.hlsli"\n'
       "Texture2D<float4> g_ModBentNormalT : register(t24);\n\n"
   )
   return preamble + hlsl, is_iris, has_multibounce
@@ -409,7 +409,7 @@ def main() -> int:
       return 1
 
   include_hash = shader_pack.HashDependencies(
-      [GAME_DIR / "ao_bent_common.hlsli", GAME_DIR / "shared.h"], GAME_DIR, fxc_path)
+      [GAME_DIR / "ao" / "ao_bent_common.hlsli", GAME_DIR / "shared.h"], GAME_DIR, fxc_path)
   cache_dir = args.cache or (GAME_DIR / ".material_pack_cache")
   if not args.dry_run:
     cache_dir.mkdir(parents=True, exist_ok=True)

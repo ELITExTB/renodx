@@ -5,7 +5,7 @@ For game patches and other builds of the game (e.g. a new benchmark): every hash
 looked up in the dump (by file name, 0x????????.*.asm / .hlsl / .cso) and counted in each trace
 (bind_pipeline lines of a reshade.log written by the DevKit's Trace).
 
-Hashes come from the mod's shader file names (all subfolders, e.g. point_lights/) and from the
+Hashes come from the mod's shader file names (all subfolders, e.g. lighting/point_lights/) and from the
 hash literals in its C++ code (`{0x...`, `(0x...`, `crc32 = 0x...`, `== 0x...`, comments ignored).
 The label is the file name prefix or the comment at the end of the code line.
 
@@ -47,7 +47,7 @@ def mod_hashes(mod):
     label = path.name[:match.start()].rstrip("_") or path.parent.name
     generated = any(part in GENERATED_FOLDERS for part in path.relative_to(mod).parts[:-1])
     hashes.setdefault(normalize(match.group(0)), (label, generated))
-  for path in list(mod.glob("*.cpp")) + list(mod.glob("*.hpp")):
+  for path in list(mod.rglob("*.cpp")) + list(mod.rglob("*.hpp")):
     lines = path.read_text(errors="replace").splitlines()
     for index, line in enumerate(lines):
       for match in CODE_HASH.finditer(strip_comments(line)):

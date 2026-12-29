@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generates the embedded shadowless sun wrappers in point_lights/Sun_*.hlsl and point_lights.hpp,
+"""Generates the embedded shadowless sun wrappers in lighting/point_lights/Sun_*.hlsl and
+lighting/point_lights.hpp,
 and provides the shared Generate() / IsLightShader() / IsShadowlessSun() wrapper logic imported by
 scripts/build_point_light_pack.py (which builds renodx/ffxiv-point-lights.pak for all 1,572 local
 point/spot/area lights directly from CRC32-verified .cso binaries).
@@ -7,7 +8,7 @@ point/spot/area lights directly from CRC32-verified .cso binaries).
 Usage after a game patch:
   1. Embedded shadowless suns (8 wrapped + 6 capture-only):
        python generate_point_lights.py [--allow-removals] <decompiled folder> [<translated folder> ...]
-     Writes point_lights/Sun_0x????????.ps_5_0.hlsl and point_lights.hpp (kSuns only).
+     Writes lighting/point_lights/Sun_0x????????.ps_5_0.hlsl and lighting/point_lights.hpp (kSuns only).
   2. External local point/spot/area lights pack:
        python build_point_light_pack.py <cso folder> <output pak>
      Also checks point_light_ao_hashes.txt (the AO-reading lights) against the dump.
@@ -18,8 +19,8 @@ import re
 import sys
 
 GAME_DIR = pathlib.Path(__file__).resolve().parent.parent
-OUT_DIR = GAME_DIR / "point_lights"
-HEADER = GAME_DIR / "point_lights.hpp"
+OUT_DIR = GAME_DIR / "lighting" / "point_lights"
+HEADER = GAME_DIR / "lighting" / "point_lights.hpp"
 
 SUN_MARKERS = re.compile(r"g_CloudShadowSampler|g_DirectionalShadowParameter|g_UnderWaterParam|g_FakeSpecularParam")
 DIRECTIONAL = re.compile(r"saturate\(dot\([^)]*-g_LightParam\.m_Direction")
@@ -201,7 +202,8 @@ def main() -> int:
     for path in pathlib.Path(folder).glob("0x*.ps_5_0.hlsl"):
       sources.setdefault(path.name.upper(), []).append(path)
 
-  hand_ported = {re.search(r"0x[0-9A-F]{8}", p.name).group(0) for p in GAME_DIR.glob("*_0x*.ps_5_0.hlsl")}
+  # Only the topic folders: their subfolders (lighting/point_lights) hold the generated ones.
+  hand_ported = {re.search(r"0x[0-9A-F]{8}", p.name).group(0) for p in GAME_DIR.glob("*/*_0x*.ps_5_0.hlsl")}
   suns = []  # (crc, G-buffer 1 register, wrapped)
   pending_writes: dict[str, str] = {}  # file name -> HLSL source, written only if generation succeeds
   skipped = []

@@ -44,8 +44,8 @@ RE_ROW = re.compile(r"^\|\s*(0x[0-9A-Fa-f]{8})\s*\|\s*(\w+)\s*\|\s*([^|]*?)\s*\|
 PACK_FOLDER = pathlib.Path(MOD_FOLDER).parents[2] / "build" / "Release" / "renodx"
 PACKS = {"ffxiv-point-lights.pak": (shader_pack.PAK_TYPE_POINT_LIGHTS, "point light (generated)"),
          "ffxiv-materials.pak": (shader_pack.PAK_TYPE_MATERIALS, "material (generated)")}
-GENERATED = {"point_lights.hpp": "point light (generated)", "irises.hpp": "iris (generated)",
-             "ao_masks.hpp": "AO mask (generated)"}
+GENERATED = {"lighting/point_lights.hpp": "point light (generated)", "materials/irises.hpp": "iris (generated)",
+             "ao/ao_masks.hpp": "AO mask (generated)"}
 
 
 def normalize(shader_hash):

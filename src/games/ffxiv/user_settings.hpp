@@ -16,14 +16,14 @@
 
 #include "../../utils/platform.hpp"
 #include "../../utils/settings.hpp"
-#include "./ao_full.hpp"
-#include "./gi.hpp"
-#include "./prism_custom.hpp"
-#include "./pupils.hpp"
-#include "./scene_capture.hpp"
-#include "./scene_finish.hpp"
-#include "./shader_injection.hpp"
-#include "./sky_occlusion.hpp"
+#include "./ao/ao_full.hpp"
+#include "./lighting/gi.hpp"
+#include "./tonemap/prism_custom.hpp"
+#include "./materials/pupils.hpp"
+#include "./core/scene_capture.hpp"
+#include "./postprocess/scene_finish.hpp"
+#include "./core/shader_injection.hpp"
+#include "./ao/sky_occlusion.hpp"
 
 namespace user_settings {
 
