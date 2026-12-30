@@ -73,6 +73,7 @@ void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
   debug_views::OnDrawn(cmd_list);
   scene_capture::OnToneMapDrawn(cmd_list);
   motion_blur::OnToneMapDrawn(cmd_list);
+  puddles::OnToneMapDrawn();
 }
 
 bool OnToneMapDraw(reshade::api::command_list* cmd_list) {

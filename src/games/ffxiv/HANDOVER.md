@@ -381,12 +381,16 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   of 256x256 texels, the splashes not at all. All 14 pixel shaders take the drop's place in the world from
   SV_Position and the camera of the velocity pass (`state.scene_constants`, one buffer for b0 and b1 at PS
   b12) and fade their alpha by `Cover()` (`puddles_cover_map.hlsli`, shared with the mask; maps at PS t23
-  to t27, slots no shader of the game uses). A drop right below a roof is covered too if the roof is 2 m
-  above the ground there (ground map); characters are casters as well, but lower. Unknown ground: counts as
-  a roof. Vanilla without a cover map (Dry Under Cover off) and rings, and on targets of another size.
+  to t26, slots no shader of the game uses). A drop right below a roof is covered too if the roof is 2 m
+  above the ground there (ground map); characters are casters as well, but lower. Ground not in the
+  map, or more than 0.5 m above the drop (a bridge's top: one floor per cell): anything a meter above the
+  drop is a roof. Vanilla without a cover map (Dry Under Cover off) and rings, and on targets of another size.
 - **Splashes on puddles** (`SplashCover`): the game's two splash shaders (rings and spray, no waves) also end
   where the mask has a puddle, while it has rings of its own. Looked up at the ground straight below the
-  pixel: the pixel of a spray that stands up shows the ground behind it.
+  pixel: the pixel of a spray that stands up shows the ground behind it. Below the picture the edge pixel
+  stands in: wrong for 2 to 10 % of those points in the test, "no puddle" for 54 to 91 %.
+- The camera's copy and the depth are only valid until the tone map (`OnToneMapDrawn`, behind all weather in
+  the traces, once a frame also with the character window open).
 - **Rings** (`RainRipples` in `puddles_mask`): 6 layers of cells with one drop per 0.8 s each, a pure
   function of place and `custom_puddle_time` (wraps at 64 s, 80 whole periods). Out as the normal's x and z
   (R8G8 snorm), `puddles_apply` tilts the normal by it. They show while the game draws a rain or splash
@@ -394,7 +398,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - **Numbers of both** (test program): without a cover map the generated shaders draw the same as the game's
   (60 random inputs each; 1 or 2 pixels in a million at the threshold of a discard differ). Mask without
   rings unchanged bit for bit, rings +0.11 ms at Amount 40, +0.18 with everything under water.
-- **In game** (Tom, Dec 30, 2026): roofs, rings and the splashes on puddles.
+- **In game** (Tom, Dec 30, 2026): roofs, rings and the splashes on puddles; again after the review.
 - **Next**: snow on the ground with the same maps (the game leaves none), then the joints from the parallax
   height for puddles and snow together (`ParallaxHit.height`; needs a new parallax pack, once; G-buffer 2 .w
   is free for it). Lit rain drops last.

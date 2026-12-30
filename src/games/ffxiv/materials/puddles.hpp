@@ -58,7 +58,7 @@ inline constexpr uint32_t MAX_IDLE_PRESENTS = 8u;  // without the scene, other w
 inline constexpr std::array<UINT, 2> SCENE_CONSTANT_BYTES = {22u * 16u, 2u * 16u};
 // Slots of the rain's pixel shaders (rain_cover.hlsli) that no shader of the game uses.
 inline constexpr UINT RAIN_CONSTANTS_SLOT = 12u;
-inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask, unused, ground
+inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask, ground
 inline constexpr float RIPPLE_FADE_SECONDS = 2.f;
 inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts on it
 inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (ssr_common.hlsli)
@@ -262,11 +262,12 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     context->CSGetShaderResources(0u, 1u, &state.scene_depth);
   }
   const auto now = std::chrono::steady_clock::now();
-  injection->custom_puddle_seconds = std::min(std::chrono::duration<float>(now - state.last_run).count(), 0.1f);
+  const float seconds = std::chrono::duration<float>(now - state.last_run).count();
+  injection->custom_puddle_seconds = std::min(seconds, 0.1f);
   state.last_run = now;
   state.frame = (state.frame + 1u) % 240u;  // whole rounds of all patterns the shaders take from it
   injection->custom_puddle_frame = static_cast<float>(state.frame);
-  const float fade = injection->custom_puddle_seconds / RIPPLE_FADE_SECONDS;
+  const float fade = seconds / RIPPLE_FADE_SECONDS;  // all of a loading screen: no rings of the last zone's rain
   const bool raining = now - state.last_rain < std::chrono::milliseconds(250);
   state.rain = std::clamp(state.rain + (raining ? fade : -fade), 0.f, 1.f);
   injection->custom_puddle_ripples = setting_ripples * state.rain;
@@ -403,11 +404,10 @@ inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
   texture->GetDesc(&desc);
   if (desc.Width != state.width || desc.Height != state.height) return true;  // not the scene's camera
 
-  const std::array<ID3D11ShaderResourceView*, 5> views = {
+  const std::array<ID3D11ShaderResourceView*, 4> views = {
       reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_tile.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
-      nullptr,
       reinterpret_cast<ID3D11ShaderResourceView*>(state.ground.srv.handle),
   };
   context->PSSetConstantBuffers(RAIN_CONSTANTS_SLOT, 1u, state.scene_constants.GetAddressOf());
@@ -417,7 +417,9 @@ inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
 }
 
 inline bool OnRainDraw(reshade::api::command_list* cmd_list) {
-  state.last_rain = std::chrono::steady_clock::now();
+  if (cmd_list->get_device() == state.device) {
+    state.last_rain = std::chrono::steady_clock::now();
+  }
   return OnSnowDraw(cmd_list);
 }
 
@@ -430,9 +432,16 @@ inline void OnRainDrawn(reshade::api::command_list* cmd_list) {
   state.rain_cover_bound = false;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   ID3D11Buffer* no_buffer = nullptr;
-  constexpr std::array<ID3D11ShaderResourceView*, 5> NO_VIEWS = {};
+  constexpr std::array<ID3D11ShaderResourceView*, 4> NO_VIEWS = {};
   context->PSSetConstantBuffers(RAIN_CONSTANTS_SLOT, 1u, &no_buffer);
   context->PSSetShaderResources(RAIN_VIEWS_SLOT, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
+}
+
+// The end of the scene, behind all weather: the next one has another camera, also if its velocity pass is
+// missing. Not at the present, other windows have their own.
+inline void OnToneMapDrawn() {
+  state.scene_depth.Reset();
+  state.scene_constants_ready = false;
 }
 
 inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,

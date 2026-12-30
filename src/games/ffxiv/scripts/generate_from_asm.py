@@ -71,14 +71,15 @@ def PatchRain(source, text):
   position = re.search(r"float4 (\w+) : SV_Position\w*", source[main:], re.I)
   body = source.index("{", main)
   end = source.rindex("  return;")
-  if position is None or source[end:].split() != ["return;", "}"]:
+  outputs = re.findall(r"out \w+ (\w+) : (\w+)", source[main:body])
+  if (position is None or source[end:].split() != ["return;", "}"] or source.count("return;", main) != 1
+      or outputs not in ([("o0", "SV_TARGET0")], [("o0", "SV_TARGET0"), ("o1", "SV_TARGET1")])):
     return source, 0
-  outputs = re.findall(r"out float4 (o\d) :", source[main:body])
   cover = "RainCover" if "g_RoofSampler.T" in text else "SplashCover"
   # Straight alpha blending: the alpha is enough, in the depth of field's second target too.
   return (f'#include "../rain_cover.hlsli"\n\n{source[:body + 1]}\n'
           f"  const float rain_cover = {cover}({position.group(1)}.xyz);\n  if (rain_cover >= 1.f) discard;\n"
-          + source[body + 1:end] + "".join(f"  {output}.w *= 1.f - rain_cover;\n" for output in outputs)
+          + source[body + 1:end] + "".join(f"  {output}.w *= 1.f - rain_cover;\n" for output, _ in outputs)
           + source[end:]), 1
 
 
