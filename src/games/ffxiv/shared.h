@@ -161,7 +161,6 @@ struct ShaderInjectData {
   float custom_psychov_bleach;    // PsychoV39: 0..1, cone bleaching
   float custom_pad_1;
   float custom_pad_2;
-  float custom_pad_3;
 };
 
 #ifdef __cplusplus

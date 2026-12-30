@@ -1342,7 +1342,8 @@ Numbers (numpy port, checked against the real file compiled as C++ through a sma
 - Sliders 0-2, 1 = neutral: highlights 2^(2(h-1))-1, shadows 2^(1-s)-1 (its positive values darken),
   midtones 2^(m-1)-1. 35's Highlights 0 flattened everything bright to mid gray, 39 doesn't.
 - New shared.h fields come after the ones the packs read: no ABI change.
-Not compiled with fxc yet when this was written.
+Compiled with fxc (Dec 30, 2026): no errors or new warnings in these files. The compiled shader gives the
+numbers above (WARP and GPU), and no invalid colors in 72 slider combinations with 200,000 random colors.
 
 ## Prism 1.0 and tone mapper values per type (Dec 17, 2026)
 - tonemap/prism.hlsl = Jon's Prism 1.0 (tool repo reference/prism.hlsl, MIT header; only the
