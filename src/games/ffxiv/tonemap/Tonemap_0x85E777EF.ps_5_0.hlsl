@@ -100,7 +100,13 @@ void main(
     clip_amount = CUSTOM_HUE_SHIFT * saturate((strongest_in - 1.f) * 2.f);
   }
   if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PSYCHOV) {
-    hdr = ApplyPsychoV(hdr);
+    if (CUSTOM_PSYCHOV_VERSION != 0.f) {
+      // PsychoV39 does the hue shift itself, before its tone curve.
+      hdr = ApplyPsychoV39(hdr, clip_amount);
+      clip_amount = 0.f;
+    } else {
+      hdr = ApplyPsychoV(hdr);
+    }
   } else if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_RENODRT) {
     hdr = ApplyRenoDRT(hdr);
   } else if (RENODX_TONE_MAP_TYPE == TONE_MAP_TYPE_PRISM) {

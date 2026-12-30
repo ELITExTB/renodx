@@ -70,6 +70,9 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Highlights / Shadows *(PsychoV, RenoDRT)* | 50 | Brightens or darkens highlights and shadows (50 = neutral). |
 | Contrast *(PsychoV, RenoDRT)* | 50 | 50 = neutral (PsychoV: cone response, 50 = vanilla contrast). |
 | Saturation *(PsychoV, RenoDRT)* | 50 | 50 = neutral. |
+| Midtones *(Advanced, PsychoV 39)* | 50 | Contrast around mid gray (50 = neutral). |
+| Flare *(Advanced, PsychoV 39)* | 0 | Deepens the darkest shadows, mid gray stays. |
+| Cone Bleach *(Advanced, PsychoV 39)* | 0 | Very bright colors shift like for a dazzled eye. |
 | Highlight Saturation / Blowout / Flare *(RenoDRT)* | 50 / 0 / 0 | Color in highlights (50 = neutral) / desaturates very bright highlights towards white / deepens the darkest shadows. |
 | Prism's grading *(Prism)* | 1 = neutral | In Jon's units, as in his tool: Highlight Intensity, Contrast, Shadow Brightness, Deep Shadow, Saturation, Highlight Saturation; *Advanced:* Highlight Definition, Contrast Function (POW / Anchored), Shadow Softness, Anchor In / Out (0.18). Saturation is gamut aware. |
 | LUT Strength *(Advanced, per tone mapper)* | 100 | Strength of the game's color grading LUT and color filters. |

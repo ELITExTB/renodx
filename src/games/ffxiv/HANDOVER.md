@@ -147,7 +147,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   callbacks. `shared.h`: `ShaderInjectData` (68 floats) and the `CUSTOM_*` macros.
 
 ### Tone mapping and grading
-- `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV / RenoDRT), color grading, film grain,
+- `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV / RenoDRT / Prism), color grading, film grain,
   motion blur (`motion_blur.hlsli`, velocity + depth captured at the AO temporal pass), Hue Shift
   (blends the HDR color towards the clipped vanilla hue and saturation in OKLab, lightness stays
   HDR, fades out on near white; hue alone with HDR chroma turned bright blonde hair lime).
@@ -1319,6 +1319,30 @@ yellow streak at the tube edge (the near-white clip's slight yellow flips the bl
 RenoDRT 569 / Prism 586 flat saturated magenta (hue only keeps full chroma, and neither tone
 mapper pales to white by itself). Fixing needs saturation again = the 1.8/1.9 double paling.
 Removed; After Tone Map stays (Hue Shift White covers the pinker look).
+
+## PsychoV39 (Dec 30, 2026)
+
+`src/shaders/tonemap/psychov/psychov39.hlsl` is ShortFuse's file unchanged (from Discord, not in
+RenoDX's repo yet). `ApplyPsychoV39` (common.hlsli) adapts it; `PsychoV Version (Test)`
+(`custom_psychov_version`) switches between 35 and 39. Not decided yet: after Tom's test drop 35 and
+the switch, or keep 35.
+Numbers (numpy port, checked against the real file compiled as C++ through a small HLSL shim; peak
+1000, game 200):
+- Neutral: grays identical to 35, luminance of colors within about 2%, highlight saturation differs a
+  little.
+- Its hue clip replaces our post tone map Hue Shift. Hue in OKLab, SDR clip / 35 without Hue Shift /
+  39: neon (3, 0.3, 6) 327 / 312 / 328, fire (6, 2.2, 0.35) 108 / 67 / 108, luminance within 1%.
+  In BT.709; its default AP1 turns blue 266 -> 294. Only the hue moves, not the saturation as in
+  ours, so Hue Shift White and Brightness are hidden. A core SDR clips to white stays tinted.
+- Blended in with the same `clip_amount` as before: always on, colors SDR doesn't clip shifted by 3
+  deg on average (8 at p95); with it 0.2, and the ramp around the clip follows SDR within 1-2 deg.
+  Clip point = Exposure, as the game clips before it.
+- No saturation control of its own: ApplyPsychoV39 scales the input around its Yf (as 35 does).
+  Limited to 95% of the way to a zero cone: exactly at zero rounding decided the color.
+- Sliders 0-2, 1 = neutral: highlights 2^(2(h-1))-1, shadows 2^(1-s)-1 (its positive values darken),
+  midtones 2^(m-1)-1. 35's Highlights 0 flattened everything bright to mid gray, 39 doesn't.
+- New shared.h fields come after the ones the packs read: no ABI change.
+Not compiled with fxc yet when this was written.
 
 ## Prism 1.0 and tone mapper values per type (Dec 17, 2026)
 - tonemap/prism.hlsl = Jon's Prism 1.0 (tool repo reference/prism.hlsl, MIT header; only the

@@ -31,6 +31,11 @@ Before a release, `## Unreleased` is renamed to the version.
   automatically). Prism's grading sliders now follow Jon's recommended UI order.
 
 ### Added
+- **PsychoV39**: ShortFuse's new version of PsychoV, the new default (*PsychoV Version (Test)* switches
+  back to 35 to compare). Hue Shift now happens before its tone curve: bright lights take the hue the
+  game's clip gives them (purple neon pink, fire yellow) without changing their brightness. Highlights
+  and Shadows are smoother, tuned sliders look a little different. New in Advanced: **Midtones**
+  (contrast around mid gray), **Flare** (deeper darkest shadows) and **Cone Bleach**.
 - **Thickness Mode: Auto** (GT-VBAO Full, optional, Fixed stays the default): every occluder gets
   its own thickness from its extent on screen, so light reaches behind thin objects (posts,
   railings, leaves) while walls and large objects stay solid. Costs about 2 ms more at 3440x1440.

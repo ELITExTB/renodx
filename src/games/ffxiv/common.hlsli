@@ -16,6 +16,7 @@
 //   proxy       SwapChainPass -> HDR10
 
 #include "./shared.h"
+#include "../../shaders/tonemap/psychov/psychov39.hlsl"
 #include "../../shaders/tonemap/psychov/test35.hlsl"
 #include "./tonemap/prism.hlsl"
 
@@ -60,6 +61,45 @@ float3 ApplyPsychoV(float3 hdr) {
       1.f, 100.f, 1.f, 1.f, 0,
       1.f, 0.18f.xxx, 0.18f.xxx,
       1.f, 1);
+  return SanitizeColor(mapped, clipped);
+}
+
+// PsychoV39 (psychov39.hlsl, by ShortFuse, unchanged). Neutral it matches PsychoV35 (grays exactly).
+// - Hue Shift is its hue clip: the hue turns as if the channels clipped at 1, before the tone curve
+//   and at the same luminance. Measured in BT.709, the game's own clip (its default AP1 turns blue to
+//   purple). hue_shift is the strength for this color, 0 where the game doesn't clip.
+// - It has no saturation control: done here, on the input around its own luminance (Yf), the same
+//   math as PsychoV35's (per contrast, so contrast alone doesn't add saturation).
+// - Highlights, Shadows and Midtones: 1 = neutral, higher = brighter highlights / brighter shadows /
+//   more contrast. The factors keep about the range the sliders had with PsychoV35.
+float3 ApplyPsychoV39(float3 hdr, float hue_shift) {
+  float3 clipped = clamp(hdr, 0.f, PeakRatio());
+  float saturation = RENODX_TONE_MAP_SATURATION / max(RENODX_TONE_MAP_CONTRAST, 0.01f);
+  float3 color = hdr;
+  if (saturation != 1.f) {
+    float3 cones = mul(renodx::tonemap::psychov::PSYCHO39_BT709_TO_LMS_D65, hdr);
+    float3 yf_weights = renodx::color::STOCKMAN_SHARP_LMS_TO_XFYFZF_MAT[1] * renodx::tonemap::psychov::PSYCHO39_WHITE_LMS;
+    float gray = dot(yf_weights, cones) / (yf_weights.x + yf_weights.y + yf_weights.z);
+    float3 chroma = cones - gray;
+    if (saturation > 1.f && gray > 0.f && min(cones.r, min(cones.g, cones.b)) >= 0.f) {
+      // Short of the point where a cone gets to 0: there rounding would decide the color.
+      float lowest = min(chroma.r, min(chroma.g, chroma.b));
+      if (lowest < 0.f) {
+        saturation = clamp(saturation, 1.f, max(0.95f * gray / -lowest, 1.f));
+      }
+    }
+    color = gray + saturation * (hdr - gray);
+  }
+  float3 mapped = renodx::tonemap::psychov::PsychoV39(
+      color, PeakRatio(),
+      1, 1.f,  // gamut fit to BT.2020, full
+      RENODX_TONE_MAP_CONTRAST, 1.f,
+      RENODX_TONE_MAP_EXPOSURE, RENODX_TONE_MAP_FLARE,
+      exp2(2.f * (RENODX_TONE_MAP_HIGHLIGHTS - 1.f)) - 1.f,
+      exp2(1.f - RENODX_TONE_MAP_SHADOWS) - 1.f,
+      exp2(CUSTOM_PSYCHOV_MIDTONES - 1.f) - 1.f,
+      CUSTOM_PSYCHOV_BLEACH,
+      hue_shift, 1, max(RENODX_TONE_MAP_EXPOSURE, 0.01f));  // the game clips before Exposure
   return SanitizeColor(mapped, clipped);
 }
 
