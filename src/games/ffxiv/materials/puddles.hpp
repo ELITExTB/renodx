@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <utility>
 
 #include <include/reshade.hpp>
@@ -64,7 +65,7 @@ inline constexpr UINT RAIN_CONSTANTS_SLOT = 12u;
 inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask, ground
 inline constexpr float RIPPLE_FADE_SECONDS = 2.f;
 inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts on it
-inline constexpr UINT SKY_VISIBILITY_SLOT = 8u;  // PS slot of the composite's G-buffer 3
+inline constexpr UINT SKY_VISIBILITY_SLOT = 1u;  // CS slot of the velocity pass' G-buffer 3
 inline constexpr float SNOW_SECONDS = 90.f;  // from bare ground to a full cover, and back
 inline constexpr float SNOW_PAUSE = 10.f;  // seconds without flakes until it melts: their place may not see the sky
 inline constexpr float SNOW_SCENE_START = 3.f;  // seconds: snow falling by then has been falling for long
@@ -88,7 +89,6 @@ struct State {
 
   std::array<ComPtr<ID3D11ShaderResourceView>, COMPOSITE_SLOTS.size()> gbuffer;
   std::array<ComPtr<ID3D11RenderTargetView>, COMPOSITE_SLOTS.size()> gbuffer_targets;
-  ComPtr<ID3D11ShaderResourceView> sky_visibility;  // G-buffer 3
 
   ao_full::Texture cover_height;
   ao_full::Texture cover_tile;
@@ -101,6 +101,7 @@ struct State {
   ao_full::Texture snow_mask;
   ao_full::Texture snow_roofs;
   ao_full::Texture snow_roofs_seen;
+  ao_full::Texture snow_roofs_tile;
   // From the velocity pass to the water pass behind it: the scene's depth (null: nothing to measure).
   ComPtr<ID3D11ShaderResourceView> scene_depth;
   // Copy of its constants for the passes behind it (b0, then b1): the game writes others into the same
@@ -150,7 +151,6 @@ inline reshade::api::resource_view DebugView() {
 inline void ReleaseGameViews() {
   state.gbuffer = {};
   state.gbuffer_targets = {};
-  state.sky_visibility.Reset();
   state.scene_depth.Reset();
   state.scene_constants_ready = false;
 }
@@ -168,6 +168,7 @@ inline void ReleaseTextures(reshade::api::device* device) {
   ao_full::DestroyTexture(device, state.snow_mask);
   ao_full::DestroyTexture(device, state.snow_roofs);
   ao_full::DestroyTexture(device, state.snow_roofs_seen);
+  ao_full::DestroyTexture(device, state.snow_roofs_tile);
   state.width = 0u;
   state.height = 0u;
   state.ran_this_frame = false;
@@ -209,7 +210,6 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   state.gbuffer = std::move(views);
   state.gbuffer_targets = std::move(targets);
-  context->PSGetShaderResources(SKY_VISIBILITY_SLOT, 1u, &state.sky_visibility);
 }
 
 // Copies the velocity pass' constants (CS b0, b1).
@@ -257,12 +257,12 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   if (!Enabled() || cmd_list->get_device() != state.device || state.ran_this_frame) return;
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
       || state.flatness_pass.handle == 0u || state.mask_pass.handle == 0u || state.water_pass.handle == 0u
-      || state.snow_roofs_pass.handle == 0u || state.snow_pass.handle == 0u
       || state.vertex_shader == nullptr || state.pixel_shader == nullptr || state.blend == nullptr
-      || state.snow_pixel_shader == nullptr || state.snow_blend == nullptr
       || ao_full::state.constants_layout.handle == 0u) {
     return;
   }
+  const bool has_snow = SnowEnabled() && state.snow_roofs_pass.handle != 0u && state.snow_pass.handle != 0u
+                        && state.snow_pixel_shader != nullptr && state.snow_blend != nullptr;
   auto* device = cmd_list->get_device();
   const auto velocity = renodx::utils::state::GetBoundResourceView(
       cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::unordered_access_view, 0u);
@@ -270,13 +270,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   const auto desc = device->get_resource_desc(device->get_resource_from_view(velocity));
   if (desc.texture.width != state.width || desc.texture.height != state.height) {
     ReleaseTextures(device);
-    if (!ao_full::CreateTexture(device, desc.texture.width, desc.texture.height, reshade::api::format::r8g8b8a8_unorm,
-                                state.mask)
-        || !ao_full::CreateTexture(device, desc.texture.width, desc.texture.height, reshade::api::format::r8g8_snorm,
-                                   state.ripples)
-        || !ao_full::CreateTexture(device, desc.texture.width, desc.texture.height,
-                                   reshade::api::format::r8g8b8a8_unorm, state.snow_mask)
-        || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint, state.ground)
+    if (!ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint, state.ground)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
                                    state.ground_candidates)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
@@ -288,6 +282,27 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     state.width = desc.texture.width;
     state.height = desc.texture.height;
     state.idle_presents = MAX_IDLE_PRESENTS;  // clears the new maps
+  }
+  // The textures in the scene's size only for what is switched on.
+  if (!PuddlesEnabled()) {
+    ao_full::DestroyTexture(device, state.mask);
+    ao_full::DestroyTexture(device, state.ripples);
+  } else if (state.ripples.uav.handle == 0u
+             && (!ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8b8a8_unorm,
+                                         state.mask)
+                 || !ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8_snorm,
+                                            state.ripples))) {
+    ao_full::DestroyTexture(device, state.mask);
+    ao_full::DestroyTexture(device, state.ripples);
+    return;
+  }
+  if (!has_snow) {
+    ao_full::DestroyTexture(device, state.snow_mask);
+  } else if (state.snow_mask.uav.handle == 0u
+             && !ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8b8a8_unorm,
+                                        state.snow_mask)) {
+    ao_full::DestroyTexture(device, state.snow_mask);
+    return;
   }
   if (state.gbuffer_targets[0] == nullptr) return;  // from this frame's composite on
 
@@ -323,52 +338,54 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   } else {
     state.snow = std::clamp(state.snow + ((snowing ? seconds : -seconds) / SNOW_SECONDS), 0.f, 1.f);
   }
-  const bool draw_snow = SnowEnabled() && state.snow > 0.f && state.sky_visibility != nullptr;
+  ComPtr<ID3D11ShaderResourceView> sky_visibility;
+  context->CSGetShaderResources(SKY_VISIBILITY_SLOT, 1u, &sky_visibility);
+  const bool draw_snow = has_snow && state.snow > 0.f && sky_visibility != nullptr;
   injection->custom_snow_level = (draw_snow ? setting_snow_amount * state.snow : 0.f);
   {
     auto to_view = [](const ComPtr<ID3D11ShaderResourceView>& view) {
       return reshade::api::resource_view{reinterpret_cast<uint64_t>(view.Get())};
     };
-    bool use_cover = (injection->custom_puddle_dry != 0.f || SnowEnabled()) && sky_occlusion::Enabled();
-    if (SnowEnabled() != (state.snow_roofs.uav.handle != 0u) || state.idle_presents >= MAX_IDLE_PRESENTS) {
-      // Snow switched on or off: it takes the state of its cells from the cover map's tiles, so both start anew.
-      // Also after a loading screen: the next zone has other roofs.
-      ao_full::DestroyTexture(device, state.cover_height);
-      ao_full::DestroyTexture(device, state.cover_tile);
-      ao_full::DestroyTexture(device, state.snow_roofs);
-      ao_full::DestroyTexture(device, state.snow_roofs_seen);
-    }
-    if (use_cover && state.cover_tile.uav.handle == 0u) {
-      use_cover = ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_float,
-                                         state.cover_height)
-                  && ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
-                                            state.cover_tile)
-                  && (!SnowEnabled()
-                      || (ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE,
-                                                 reshade::api::format::r32_float, state.snow_roofs)
-                          && ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE,
-                                                    reshade::api::format::r32_float, state.snow_roofs_seen)));
-      if (use_cover) {
-        constexpr std::array<uint32_t, 4> NO_TILE = {};
-        cmd_list->clear_unordered_access_view_uint(state.cover_tile.uav, NO_TILE.data());
+    // Maps in the cells of the height map, new after a loading screen: the next zone has other roofs.
+    auto prepare_maps = [&](bool enabled, std::initializer_list<ao_full::Texture*> heights, ao_full::Texture* tiles) {
+      if (enabled && tiles->uav.handle != 0u && state.idle_presents < MAX_IDLE_PRESENTS) return;
+      auto destroy_maps = [&] {
+        ao_full::DestroyTexture(device, *tiles);
+        for (auto* height : heights) {
+          ao_full::DestroyTexture(device, *height);
+        }
+      };
+      destroy_maps();
+      if (!enabled) return;
+      bool created = ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
+                                            *tiles);
+      for (auto* height : heights) {
+        created = created && ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE,
+                                                    reshade::api::format::r32_float, *height);
       }
-    }
-    if (!use_cover) {
-      ao_full::DestroyTexture(device, state.cover_height);
-      ao_full::DestroyTexture(device, state.cover_tile);
-      ao_full::DestroyTexture(device, state.snow_roofs);
-      ao_full::DestroyTexture(device, state.snow_roofs_seen);
-    } else if (sky_occlusion::HeightMapReady()) {  // without one (no sun or moon) the maps keep what they know
+      if (!created) {
+        destroy_maps();
+        return;
+      }
+      constexpr std::array<uint32_t, 4> NO_TILE = {};
+      cmd_list->clear_unordered_access_view_uint(tiles->uav, NO_TILE.data());
+    };
+    prepare_maps(injection->custom_puddle_dry != 0.f && sky_occlusion::Enabled(), {&state.cover_height},
+                 &state.cover_tile);
+    prepare_maps(has_snow && sky_occlusion::Enabled(), {&state.snow_roofs, &state.snow_roofs_seen},
+                 &state.snow_roofs_tile);
+    if (sky_occlusion::HeightMapReady()) {  // without one (no sun or moon) the maps keep what they know
       ao_full::PushSrvs(cmd_list, 20u, {sky_occlusion::state.sky_data_srv, sky_occlusion::state.near_map.srv});
-      if (SnowEnabled()) {
-        ao_full::PushSrvs(cmd_list, 24u, {state.cover_tile.srv});
-        ao_full::PushUavs(cmd_list, 0u, {state.snow_roofs.uav, state.snow_roofs_seen.uav});
+      if (state.snow_roofs_tile.uav.handle != 0u) {
+        ao_full::PushUavs(cmd_list, 0u,
+                          {state.snow_roofs.uav, state.snow_roofs_seen.uav, state.snow_roofs_tile.uav});
         ao_full::Dispatch(cmd_list, state.snow_roofs_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
-        ao_full::PushSrvs(cmd_list, 24u, {{0u}});
       }
-      ao_full::PushUavs(cmd_list, 0u, {state.cover_height.uav, state.cover_tile.uav});
-      ao_full::Dispatch(cmd_list, state.cover_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
-      ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
+      if (state.cover_tile.uav.handle != 0u) {
+        ao_full::PushUavs(cmd_list, 0u, {state.cover_height.uav, state.cover_tile.uav, {0u}});
+        ao_full::Dispatch(cmd_list, state.cover_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
+      }
+      ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
     }
     if (state.idle_presents >= MAX_IDLE_PRESENTS) {
       // New maps. Ground (with its candidates) and water map:
@@ -384,7 +401,9 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     ao_full::PushUavs(cmd_list, 0u, {state.ground.uav, state.flatness.uav, state.ground_candidates.uav});
     ao_full::Dispatch(cmd_list, state.ground_pass, (state.width + 3u) / 4u, (state.height + 3u) / 4u);
     ao_full::Dispatch(cmd_list, state.measure_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
-    ao_full::Dispatch(cmd_list, state.flatness_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
+    if (PuddlesEnabled()) {
+      ao_full::Dispatch(cmd_list, state.flatness_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
+    }
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
     ao_full::PushSrvs(cmd_list, 21u, {to_view(state.gbuffer[1]), to_view(state.gbuffer[3]), state.cover_height.srv,
                                       state.cover_tile.srv, state.flatness.srv, state.water.srv, state.ground.srv});
@@ -394,7 +413,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
       ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
     }
     if (draw_snow) {
-      ao_full::PushSrvs(cmd_list, 23u, {state.snow_roofs.srv, state.cover_tile.srv, to_view(state.sky_visibility)});
+      ao_full::PushSrvs(cmd_list, 23u, {state.snow_roofs.srv, state.snow_roofs_tile.srv, to_view(sky_visibility)});
       ao_full::PushUavs(cmd_list, 0u, {state.snow_mask.uav});
       ao_full::Dispatch(cmd_list, state.snow_pass, state.width, state.height);
       ao_full::PushUavs(cmd_list, 0u, {{0u}});
@@ -476,10 +495,8 @@ inline void OnDepthCopyDrawn(reshade::api::command_list* cmd_list) {
 // they end under the roofs of the cover map, splashes on the puddles too when those have rings.
 inline bool BindRainCover(reshade::api::command_list* cmd_list) {
   state.rain_cover_bound = false;
-  // The snow cover needs the map of roofs without Dry Under Cover too.
-  const bool use_cover = injection->custom_puddle_dry != 0.f && state.cover_tile.srv.handle != 0u;
-  if (!Enabled() || cmd_list->get_device() != state.device || state.mask.srv.handle == 0u
-      || !state.scene_constants_ready || (!use_cover && injection->custom_puddle_ripples == 0.f)) {
+  if (!Enabled() || cmd_list->get_device() != state.device || !state.scene_constants_ready
+      || (state.cover_tile.srv.handle == 0u && injection->custom_puddle_ripples == 0.f)) {
     return true;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
@@ -495,8 +512,8 @@ inline bool BindRainCover(reshade::api::command_list* cmd_list) {
   if (desc.Width != state.width || desc.Height != state.height) return true;  // not the scene's camera
 
   const std::array<ID3D11ShaderResourceView*, 4> views = {
-      use_cover ? reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle) : nullptr,
-      use_cover ? reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_tile.srv.handle) : nullptr,
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle),
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_tile.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.ground.srv.handle),
   };

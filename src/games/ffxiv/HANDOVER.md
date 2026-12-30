@@ -409,13 +409,17 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   no other new shader in the snow, and no constant is named after it. So the flakes are the signal
   (`last_snow`): while they are drawn, `state.snow` grows over 90 s, 10 s after the last one it starts to
   melt (they may not be drawn where the sky is out of view). Flakes within 3 s of a new
-  scene (loading screen, resize, switching it on) set it to full at once.
+  scene (loading screen, resize, switching it on with the puddles off) set it to full at once. With the
+  puddles on `state.snow` follows the weather without the snow cover too: switched on, it lies as high as it
+  has snowed.
 - Shares the puddles' G-buffer views and maps (`Enabled()` = one of the two; `PuddlesEnabled()`,
   `SnowEnabled()`). `snow_mask` (compute) and `snow_apply` (one draw) run behind the puddles and cover them;
-  no pass while there is no snow. Dry Under Cover off: the roof map is still built for the snow, but rain and
-  flakes don't get it.
+  no pass while there is no snow. The snow's roof map is its own, built with Dry Under Cover off too. The textures in
+  the scene's size exist only for the effect that is on (mask and ripples 28 MiB, snow mask 19 MiB at
+  3440x1440). G-buffer 3 comes from the velocity pass itself (CS t1).
 - Where: normal up (the mesh's from G-buffer 4 where it is one, else G-buffer 0's), roofs, water map, not on
-  what glows (G-buffer 4 .rgb squared times .w brighter than 0.03). Grass (type 224) too; it was
+  what glows (G-buffer 4 .w > 0, .rgb squared brighter than 0.03; the composite adds that color whatever
+  .w is, .w only goes into the output's alpha). Grass (type 224) too; it was
   left out at first, taken for "nothing drawn".
   Patches from the puddles' noise (`puddles_noise.hlsli`), an amount is a share of the area.
 - What: G-buffer 0 normal, 1 (specular, roughness, metal, wetness), 2 albedo, 4 the normal. With a specular
@@ -423,15 +427,19 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   normal: no soft edges there.
 - Roofs: an own map (`snow_roofs`), the cover map's was restless under trees (Tom, Gridania): the height map
   meets a leaf in one frame and a gap in the next, and other casters when the camera turns. It closes gaps of
-  up to 2 cells, takes the highest caster of a cell's first second in view and all but keeps it then (rises at
-  0.1, sinks at 0.02 m/s), so snow that lies doesn't vanish. While no snow lies it stays open for corrections.
+  up to 2 cells, rises at up to 20 m/s in a cell's first second in view and all but keeps its height then (rises
+  at 0.1, sinks at 0.02 m/s), so snow that lies doesn't vanish. Not the plain maximum of that second: something
+  passing for 6 frames left 27 % of the snow below it 3 s later, 99 % with the limit (test program). Own tiles
+  (`snow_roofs_tile`): with those of the cover map the closed gaps counted as unknown. A cell needs 5 known ones
+  of the 3x3 around it: with a low sun single leaves are lit and the ground isn't, and closing the gaps between
+  them made a roof (10 % leaves: 5 % snow below, now 73 %). While no snow lies it stays open for corrections.
   A roof missed in that second appears over minutes. Tried first: a mean over 30 s (moves with every longer
   change); always the highest (the snow went when a crown was first seen, half of the ground in a second).
 - The game's sky visibility (G-buffer 3 .z, decoded, it may hold a parallax shadow) is `m_SkyVisibility`, one
   value per instance: the snow ended in straight lines at the next piece of ground (Tom, chocobo stable in
   Gridania). Only used beyond the roof map or with the sky occlusion off. Cells without a caster yet (in
-  the shadow of something higher, low sun) count as open where less than half around them is known. Dividing by
-  the known ones alone took open ground at 18:00 for covered: only leaves were lit. The maps are kept
+  the shadow of something higher, low sun) count less and less where less than half around them is known, open below
+  a quarter. Dividing by the known ones alone took open ground at 18:00 for covered: only leaves were lit. The maps are kept
   while no height map is built and start anew after a loading screen.
 - Debug View "Snow" (`SNOW_DEBUG_VIEW`): `snow_mask` writes what keeps the snow away instead of the cover.
 - Open: one piece of ground at the chocobo stable in Gridania counts as below water, with its exact outline.

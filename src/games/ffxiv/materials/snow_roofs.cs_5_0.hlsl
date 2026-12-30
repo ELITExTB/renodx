@@ -1,16 +1,16 @@
 // Snow cover: roofs as in puddles_cover, but all but fixed once they were in view. The height map meets a leaf of a
 // crown in one frame and a gap in the next, and may miss whole trees for a while when the camera turns:
 // puddles_cover follows that, and the snow below changed its shape. Snow that lies must not vanish again.
-// Dispatched before puddles_cover, whose tiles then still tell which cells are new.
+// With its own tiles: the gaps it closes are unknown to puddles_cover.
 #include "./puddles_camera.hlsli"
 #include "./puddles_height_map.hlsli"
 
-Texture2D<uint> g_CoverTileT : register(t24);
 RWTexture2D<float> u_height : register(u0);
 RWTexture2D<float> u_seen : register(u1);  // seconds the cell was in view while snow lay
+RWTexture2D<uint> u_tile : register(u2);
 
 static const float SETTLE_SECONDS = 1.f;
-static const float SETTLE_RISE = 20.f;  // meters per second: the highest caster of that time
+static const float SETTLE_RISE = 20.f;  // meters per second: what only passes (a flying mount) doesn't reach a roof
 static const float RISE = 0.1f;
 static const float SINK = 0.02f;
 static const float SEEN_DISTANCE = 60.f;  // meters, farther roofs may still be too coarse
@@ -30,6 +30,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     }
   }
   uint encoded = 0xFFFFFFFFu;
+  uint known = 0u;  // of the 3x3 cells
   [unroll]
   for (y = 1u; y < 4u; ++y) {
     [unroll]
@@ -40,14 +41,18 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
         highest = max(highest, casters[y + i / 3u - 1u][x + i % 3u - 1u]);
       }
       encoded = min(encoded, highest);
+      known += casters[y][x] != 0u ? 1u : 0u;
     }
   }
-  if (encoded == 0u) return;  // keeps what it has
+  // Keeps what it has. Single casters aren't a roof: with a low sun leaves are lit, but not the open ground below.
+  if (encoded == 0u || known < 5u) return;
 
   const float height = WorldHeight(encoded);
   const int2 cell = HeightMapCell(int2(vThreadID.xy));
   const int2 texel = WorldMapTexel(cell);
-  if (g_CoverTileT.Load(int3(texel, 0)) != CoverTile(cell)) {
+  const uint tile = CoverTile(cell);
+  if (u_tile[texel] != tile) {
+    u_tile[texel] = tile;
     u_height[texel] = height;
     u_seen[texel] = 0.f;
     return;

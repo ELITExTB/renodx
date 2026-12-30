@@ -26,9 +26,10 @@ static const float MOUND_SIZE = 0.6f;    // meters
 static const float MOUND_SLOPE = 0.12f;
 static const float SOFTNESS = 0.4f;      // of the edges, in shares of the area
 
-// 0..1: open to the sky by snow_roofs (bound as the cover map). baked: the game's sky visibility, one value for a
-// whole object with hard edges to the next, so only beyond that map or without it. Over 4x4 nodes with cubic
-// weights: the drift thins out from the edge of a roof to about 2 m below it, and a single cell hardly moves it.
+// 0..1: open to the sky by snow_roofs (its height and tiles bound as the cover map). baked: the game's sky
+// visibility, one value for a whole object with hard edges to the next, so only beyond that map or without it. Over
+// 4x4 nodes with cubic weights: the drift thins out from the edge of a roof to about 2 m below it, and a single cell
+// hardly moves it.
 float SkyExposure(float3 world, float3 camera, float baked) {
   static const int NODE_CELLS = 3;  // 1.5 m apart
   uint2 map_size;
@@ -56,8 +57,9 @@ float SkyExposure(float3 world, float3 camera, float baked) {
     }
   }
   const float2 edge = abs(world.xz - camera.xz) / SKY_NEAR_HALF_EXTENT;
-  // Half covered is the edge itself: full snow there. The root draws the end out. Few known cells don't speak for
-  // the others: with a low sun single leaves are lit and the open ground below them isn't.
+  // Half covered is the edge itself: full snow there. The root draws the end out. With less than half of the cells
+  // known they count less and less, open below a quarter: with a low sun single leaves are lit and the open ground
+  // below them isn't.
   return lerp(baked, sqrt(saturate(2.f - 2.f * covered / max(known, 0.5f))),
               saturate((1.f - max(edge.x, edge.y)) / 0.05f));
 }
@@ -72,11 +74,11 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   u_snow[pixel] = 0.f;
   const bool is_grass = ShaderType(pixel) == SHADER_TYPE_GRASS && g_DepthT.Load(int3(pixel, 0)).x > 0.f;
   if (!is_grass && !IsBackground(pixel)) return;
-  // Emissive (.w > 0 its strength, .rgb the color's root): only what glows visibly stays free, others have a trace.
+  // Emissive (.w > 0, .rgb the color's root, which the composite adds whatever .w is): only what glows visibly
+  // stays free, others have a trace.
   const float4 second = g_GBuffer4T.Load(int3(pixel, 0));
   const bool is_emissive = second.w > 0.f;
-  const bool is_glowing = is_emissive
-                          && dot(second.rgb * second.rgb, float3(0.299f, 0.587f, 0.114f)) * second.w > 0.03f;
+  const bool is_glowing = is_emissive && dot(second.rgb * second.rgb, float3(0.299f, 0.587f, 0.114f)) > 0.03f;
   if (is_glowing && CUSTOM_PUDDLE_DEBUG != SNOW_DEBUG_VIEW) return;
 
   const float3 relief = normalize(g_GBufferT.Load(int3(pixel, 0)).xyz - 0.5f);
