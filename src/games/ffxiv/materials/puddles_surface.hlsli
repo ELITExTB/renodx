@@ -3,14 +3,7 @@
 
 // The visible surface for the puddle passes behind the game's velocity pass 0x4C699FFE, whose camera
 // (b0), screen size (b1) and depth (t0) are still bound.
-cbuffer g_CameraParameter : register(b0) {
-  float4 g_camera[59] : packoffset(c0);  // c3-c5 m_InverseViewMatrix, c14-c17 m_InverseProjectionMatrix,
-                                         // c18-c21 m_ProjectionMatrix
-}
-
-cbuffer g_ScreenParameter : register(b1) {
-  float4 g_ScreenParameter[2] : packoffset(c0);  // [1].xy viewport size, [1].zw inverse viewport size
-}
+#include "./puddles_camera.hlsli"
 
 Texture2D<float4> g_DepthT : register(t0);
 Texture2D<float4> g_GBufferT : register(t20);
@@ -23,15 +16,7 @@ bool IsBackground(int2 pixel) {
 }
 
 float3 ViewPosition(int2 pixel) {
-  const float2 uv = (float2(pixel) + 0.5f) * g_ScreenParameter[1].zw;
-  const float4 clip = float4(uv * float2(2.f, -2.f) + float2(-1.f, 1.f),
-                             max(g_DepthT.Load(int3(pixel, 0)).x, 1e-5f), 1.f);
-  return float3(dot(g_camera[14], clip), dot(g_camera[15], clip), dot(g_camera[16], clip)) / dot(g_camera[17], clip);
-}
-
-float3 WorldPosition(float3 view) {
-  return float3(dot(g_camera[3], float4(view, 1.f)), dot(g_camera[4], float4(view, 1.f)),
-                dot(g_camera[5], float4(view, 1.f)));
+  return ViewPosition(float2(pixel) + 0.5f, max(g_DepthT.Load(int3(pixel, 0)).x, 1e-5f));
 }
 
 // Towards the neighbor on the same surface: the one closer in depth.

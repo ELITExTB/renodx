@@ -227,7 +227,7 @@ glass keep their own reflections. Off by default.
 
 When it rains, puddles form on level ground, everywhere in the open world. They are smooth and a little
 darker, and mirror what is on screen with Screen Space Reflections on (otherwise only the game's
-environment map). They follow the game's own wetness, so they appear and dry up with the weather, keep
+environment map). While it rains, drops leave rings in them. They follow the game's own wetness, so they appear and dry up with the weather, keep
 their place in the world while the camera moves, and stay away from slopes, water and covered ground.
 Off by default.
 
@@ -236,7 +236,8 @@ Off by default.
 | Rain Puddles | Off | Puddles on level ground while the game's world is wet. |
 | Amount | 40 | How much of the level ground is under water when it is fully wet. |
 | Size | 3.0 | Size of the puddles in yalms. |
-| Dry Under Cover | On | Keeps the ground under roofs, bridges and trees dry. Needs Sky Occlusion (its height map); without it only the game's rough idea of where the sky is visible counts. |
+| Rain Ripples | 50 | Strength of the rings rain drops leave in the puddles, only while it rains. They replace the game's splashes there. 0 = still water with the game's splashes. |
+| Dry Under Cover | On | Keeps the ground under roofs, bridges and trees dry, and rain, splashes and snow out. Needs Sky Occlusion (its height map); without it only the game's rough idea of where the sky is visible counts. |
 | Debug View *(Advanced)* | Off | Wetness: the game's wetness in colors. Puddles: where they are. Under Cover: ground kept dry by a roof. |
 
 ### Characters

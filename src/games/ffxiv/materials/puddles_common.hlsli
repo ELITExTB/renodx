@@ -75,6 +75,9 @@ bool DecodeFlatness(uint encoded, uint tile, out float flatness) {
   return (encoded & 0x1FFu) == (0x100u | tile);
 }
 
+// puddles_mask -> puddles_apply: the largest normal .xz of the ripples (8 bit snorm).
+static const float RIPPLE_NORMAL = 0.5f;
+
 // By the height per meter along world x and z.
 float SlopeFlatness(float2 slope) {
   return smoothstep(0.975f, 0.998f, rsqrt(1.f + dot(slope, slope)));

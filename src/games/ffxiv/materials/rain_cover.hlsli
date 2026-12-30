@@ -1,0 +1,46 @@
+#ifndef SRC_GAMES_FFXIV_RAIN_COVER_HLSLI_
+#define SRC_GAMES_FFXIV_RAIN_COVER_HLSLI_
+
+// Roofs above the game's rain, splashes and snow (materials/rain/, materials/snow/; bound by puddles.hpp).
+// The game's own test reads a roof map of 256x256 texels.
+#define SCENE_CONSTANTS_REGISTER b12
+#include "./puddles_camera.hlsli"
+#include "./puddles_cover_map.hlsli"
+
+Texture2D<float4> g_PuddleMaskT : register(t25);  // puddles_mask
+Texture2D<uint> g_GroundT : register(t27);        // puddles_ground
+
+// Height of the ground above (below: negative) a point; false: never on screen so far.
+bool GroundHeight(float3 world, out float height) {
+  const int2 cell = int2(floor(world.xz / GROUND_CELL));
+  return DecodeGround(g_GroundT.Load(int3(WorldMapTexel(cell), 0)), GroundTile(cell), world.y, height);
+}
+
+// position: SV_Position of the drop.
+float RainCover(float3 position) {
+  const float3 world = WorldPosition(ViewPosition(position.xy, position.z));
+  float ground;
+  if (!GroundHeight(world, ground)) {
+    ground = -COVER_MIN_HEIGHT - 1.f;  // whatever is above the drop is a roof
+  }
+  return Cover(world, max(-ground, 0.f), float3(g_camera[3].w, g_camera[4].w, g_camera[5].w));
+}
+
+// Splashes also end on the puddles, which have the rings of their own drops.
+float SplashCover(float3 position) {
+  const float cover = RainCover(position);
+  if (CUSTOM_PUDDLE_RIPPLES == 0.f) return cover;
+
+  // The puddle straight below: the pixel itself shows the ground behind a spray that stands up.
+  float3 world = WorldPosition(ViewPosition(position.xy, position.z));
+  float ground;
+  if (GroundHeight(world, ground) && ground < 0.f && ground > -0.5f) {
+    world.y += ground;
+  }
+  const float3 clip = ClipPosition(world - float3(g_camera[3].w, g_camera[4].w, g_camera[5].w));
+  const float2 size = g_ScreenParameter[1].xy;
+  const float2 pixel = clamp((clip.xy / clip.z * float2(0.5f, -0.5f) + 0.5f) * size, 0.f, size - 1.f);
+  return 1.f - (1.f - cover) * (1.f - g_PuddleMaskT.Load(int3(pixel, 0)).x);
+}
+
+#endif  // SRC_GAMES_FFXIV_RAIN_COVER_HLSLI_

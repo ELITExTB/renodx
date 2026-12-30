@@ -161,10 +161,14 @@ struct ShaderInjectData {
   // Rain puddles (puddles.hpp, puddles_mask)
   float custom_puddle_amount;  // 0..1, share of the wet level ground
   float custom_puddle_size;    // meters
-  float custom_puddle_dry;     // 1 = no wetness under roofs
+  float custom_puddle_dry;     // 1 = no wetness, rain and snow under roofs
   float custom_puddle_debug;   // 1 = wetness, 2 = puddles, 3 = under cover
   float custom_puddle_frame;   // set by the addon: 0..239, counts the puddle passes (presents of other windows don't)
   float custom_puddle_seconds;  // set by the addon: since the last puddle pass
+  float custom_puddle_ripples;  // 0..1, set by the addon: strength of the rain drops' rings, 0 without rain
+  float custom_puddle_time;     // set by the addon: seconds, 0..64 around and around
+  float custom_pad_1;
+  float custom_pad_2;
   float custom_pad_3;
 };
 
@@ -244,6 +248,8 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_PUDDLE_DEBUG        shader_injection.custom_puddle_debug
 #define CUSTOM_PUDDLE_FRAME        shader_injection.custom_puddle_frame
 #define CUSTOM_PUDDLE_SECONDS      shader_injection.custom_puddle_seconds
+#define CUSTOM_PUDDLE_RIPPLES      shader_injection.custom_puddle_ripples
+#define CUSTOM_PUDDLE_TIME         shader_injection.custom_puddle_time
 #define CUSTOM_PARALLAX_SUN        float3(shader_injection.custom_parallax_sun_x, shader_injection.custom_parallax_sun_y, shader_injection.custom_parallax_sun_z)
 #define CUSTOM_BRDF_DIFFUSE        shader_injection.custom_brdf_diffuse
 #define CUSTOM_BRDF_TERMINATOR     shader_injection.custom_brdf_smooth_terminator

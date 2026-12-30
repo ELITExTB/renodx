@@ -1907,14 +1907,27 @@ inline renodx::utils::settings::Settings settings = {
         .is_enabled = &puddles::Enabled,
     },
     new renodx::utils::settings::Setting{
+        .key = "RainRipples",
+        .binding = &puddles::setting_ripples,
+        .default_value = 50.f,
+        .label = "Rain Ripples",
+        .section = "Rain Puddles (Experimental)",
+        .tooltip = "Strength of the rings rain drops leave in the puddles, only while it rains. They replace the\n"
+                   "game's splashes there. 0 = still water with the game's splashes.",
+        .max = 100.f,
+        .is_enabled = &puddles::Enabled,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "RainDryUnderCover",
         .binding = &shader_injection.custom_puddle_dry,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 1.f,
         .label = "Dry Under Cover",
         .section = "Rain Puddles (Experimental)",
-        .tooltip = "Keeps the ground under roofs, bridges and trees dry (the game only knows roughly where the\n"
-                   "sky is visible). Uses the height map of Sky Occlusion, so that has to be on.",
+        .tooltip = "Keeps the ground under roofs, bridges and trees dry, and rain, splashes and snow out (the game\n"
+                   "only knows roughly where the sky is visible). Uses the height map of Sky Occlusion, so that\n"
+                   "has to be on.",
         .is_enabled = []() { return puddles::Enabled() && sky_occlusion::Enabled(); },
     },
     new renodx::utils::settings::Setting{

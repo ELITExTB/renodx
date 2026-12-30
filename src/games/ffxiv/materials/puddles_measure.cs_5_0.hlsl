@@ -16,15 +16,11 @@ bool MeasureGround(float2 center, float3 camera, int2 size, inout float height) 
   bool visible = true;
   [unroll]
   for (uint i = 0u; i < 4u; ++i) {
-    const float3 from_camera = float3(center.x - camera.x, height, center.y - camera.z);
-    const float4 view = float4(from_camera.x * g_camera[3].xyz + from_camera.y * g_camera[4].xyz
-                               + from_camera.z * g_camera[5].xyz, 1.f);
-    const float2 clip = float2(dot(g_camera[18], view), dot(g_camera[19], view));
-    const float w = dot(g_camera[21], view);
-    visible = visible && all(abs(clip) < w);
+    const float3 clip = ClipPosition(float3(center.x - camera.x, height, center.y - camera.z));
+    visible = visible && all(abs(clip.xy) < clip.z);
     [branch]
     if (visible) {
-      const int2 pixel = min(int2((clip / w * float2(0.5f, -0.5f) + 0.5f) * float2(size)), size - 1);
+      const int2 pixel = min(int2((clip.xy / clip.z * float2(0.5f, -0.5f) + 0.5f) * float2(size)), size - 1);
       const float3 surface = ViewPosition(pixel);
       float pixel_size;
       const float3 normal = SurfaceNormal(pixel, size, surface, pixel_size);

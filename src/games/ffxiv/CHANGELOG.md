@@ -36,8 +36,10 @@ Before a release, `## Unreleased` is renamed to the version.
 ### Added
 - **Rain Puddles** (Reflections page, off by default): puddles on level ground while it rains, on every
   ground of the world, following the game's own wetness. They mirror the scene with Screen Space
-  Reflections on. Amount and Size are adjustable, and Dry Under Cover keeps the ground under roofs,
-  bridges and trees dry (needs Sky Occlusion). About 0.3 ms at 3440x1440.
+  Reflections on, and rain drops leave rings in them (Rain Ripples) instead of the game's splashes.
+  Amount and Size are adjustable, and Dry Under Cover keeps the ground under roofs, bridges and trees
+  dry, and the game's rain, splashes and snow out (needs Sky Occlusion). About 0.4 ms at 3440x1440,
+  0.3 without rings.
 - **PsychoV39**: ShortFuse's new version of PsychoV replaces the old one (35). Hue Shift now happens
   before its tone curve: bright lights take the hue the game's clip gives them (purple neon pink, fire
   yellow) without changing their brightness, so PsychoV no longer needs Hue Shift White and Hue Shift

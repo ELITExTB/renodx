@@ -14,6 +14,8 @@
  *   - puddles_apply blends them into G-buffer 0, 1, 2 and 4 in one draw.
  * Behind the game's depth copy 0xC47369C6 that follows the water, puddles_water (compute) keeps the height
  * of the water in another map: no puddles on the ground below it.
+ * The game's rain, splashes and snow (materials/rain/, materials/snow/) read the maps of roofs and ground;
+ * while it rains, puddles_mask puts the rings of the drops into the puddles.
  * The G-buffer is the one last frame's background composite read (PS t5-t9): there the views are the
  * ones really bound, also with the swap chain mod's cloned targets (HDR10).
  */
@@ -28,6 +30,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -51,8 +54,13 @@ using Microsoft::WRL::ComPtr;
 inline constexpr std::array<UINT, 4> COMPOSITE_SLOTS = {5u, 6u, 7u, 9u};
 inline constexpr uint32_t WORLD_MAP_SIZE = 512u;  // puddles_common.hlsli
 inline constexpr uint32_t MAX_IDLE_PRESENTS = 8u;  // without the scene, other windows count too
-// What the shaders read of the velocity pass' constants (puddles_surface.hlsli): camera (b0), screen size (b1).
+// What the shaders read of the velocity pass' constants (puddles_camera.hlsli): camera (b0), screen size (b1).
 inline constexpr std::array<UINT, 2> SCENE_CONSTANT_BYTES = {22u * 16u, 2u * 16u};
+// Slots of the rain's pixel shaders (rain_cover.hlsli) that no shader of the game uses.
+inline constexpr UINT RAIN_CONSTANTS_SLOT = 12u;
+inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask, unused, ground
+inline constexpr float RIPPLE_FADE_SECONDS = 2.f;
+inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts on it
 inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (ssr_common.hlsli)
 
 struct State {
@@ -77,21 +85,28 @@ struct State {
   ao_full::Texture flatness;
   ao_full::Texture water;
   ao_full::Texture mask;
-  // From the velocity pass to the water pass behind it: the scene's depth (null: nothing to measure) and
-  // copies of its constants, the game writes others into the same buffers in between.
+  ao_full::Texture ripples;
+  // From the velocity pass to the water pass behind it: the scene's depth (null: nothing to measure).
   ComPtr<ID3D11ShaderResourceView> scene_depth;
-  std::array<ComPtr<ID3D11Buffer>, SCENE_CONSTANT_BYTES.size()> scene_constants;
+  // Copy of its constants for the passes behind it (b0, then b1): the game writes others into the same
+  // buffers in between.
+  ComPtr<ID3D11Buffer> scene_constants;
+  bool scene_constants_ready = false;
   uint32_t width = 0u;  // of the scene (velocity buffer) and the mask
   uint32_t height = 0u;
   uint32_t idle_presents = 0u;  // since the last scene
   bool ran_this_frame = false;
   uint32_t frame = 0u;
   std::chrono::steady_clock::time_point last_run;
+  std::chrono::steady_clock::time_point last_rain;  // last draw of the game's rain
+  float rain = 0.f;  // 0..1, follows it
+  bool rain_cover_bound = false;
 };
 
 inline State state;
 inline ShaderInjectData* injection = nullptr;
 inline float setting_enabled = 0.f;
+inline float setting_ripples = 0.5f;
 
 inline bool Enabled() {
   return setting_enabled != 0.f;
@@ -107,6 +122,7 @@ inline void ReleaseGameViews() {
   state.gbuffer = {};
   state.gbuffer_targets = {};
   state.scene_depth.Reset();
+  state.scene_constants_ready = false;
 }
 
 inline void ReleaseTextures(reshade::api::device* device) {
@@ -118,6 +134,7 @@ inline void ReleaseTextures(reshade::api::device* device) {
   ao_full::DestroyTexture(device, state.flatness);
   ao_full::DestroyTexture(device, state.water);
   ao_full::DestroyTexture(device, state.mask);
+  ao_full::DestroyTexture(device, state.ripples);
   state.width = 0u;
   state.height = 0u;
   state.ran_this_frame = false;
@@ -161,10 +178,21 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   state.gbuffer_targets = std::move(targets);
 }
 
-// Copies the velocity pass' constants (CS b0, b1) for the water pass.
+// Copies the velocity pass' constants (CS b0, b1).
 inline bool CopySceneConstants(ID3D11DeviceContext* context) {
   ComPtr<ID3D11DeviceContext1> context1;
   context->QueryInterface(IID_PPV_ARGS(&context1));
+  if (state.scene_constants == nullptr) {
+    ComPtr<ID3D11Device> device;
+    context->GetDevice(&device);
+    const D3D11_BUFFER_DESC desc = {
+        .ByteWidth = SCENE_CONSTANT_BYTES[0] + SCENE_CONSTANT_BYTES[1],
+        .Usage = D3D11_USAGE_DEFAULT,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+    };
+    if (FAILED(device->CreateBuffer(&desc, nullptr, &state.scene_constants))) return false;
+  }
+  UINT offset = 0u;
   for (UINT slot = 0u; slot < SCENE_CONSTANT_BYTES.size(); ++slot) {
     ComPtr<ID3D11Buffer> source;
     UINT first_constant = 0u;
@@ -182,18 +210,9 @@ inline bool CopySceneConstants(ID3D11DeviceContext* context) {
     if (end > source_desc.ByteWidth || (num_constants != 0u && num_constants * 16u < SCENE_CONSTANT_BYTES[slot])) {
       return false;
     }
-    if (state.scene_constants[slot] == nullptr) {
-      ComPtr<ID3D11Device> device;
-      context->GetDevice(&device);
-      const D3D11_BUFFER_DESC desc = {
-          .ByteWidth = SCENE_CONSTANT_BYTES[slot],
-          .Usage = D3D11_USAGE_DEFAULT,
-          .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
-      };
-      if (FAILED(device->CreateBuffer(&desc, nullptr, &state.scene_constants[slot]))) return false;
-    }
     const D3D11_BOX box = {.left = begin, .top = 0u, .front = 0u, .right = end, .bottom = 1u, .back = 1u};
-    context->CopySubresourceRegion(state.scene_constants[slot].Get(), 0u, 0u, 0u, 0u, source.Get(), 0u, &box);
+    context->CopySubresourceRegion(state.scene_constants.Get(), 0u, offset, 0u, 0u, source.Get(), 0u, &box);
+    offset += SCENE_CONSTANT_BYTES[slot];
   }
   return true;
 }
@@ -216,6 +235,8 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     ReleaseTextures(device);
     if (!ao_full::CreateTexture(device, desc.texture.width, desc.texture.height, reshade::api::format::r8g8b8a8_unorm,
                                 state.mask)
+        || !ao_full::CreateTexture(device, desc.texture.width, desc.texture.height, reshade::api::format::r8g8_snorm,
+                                   state.ripples)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint, state.ground)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
                                    state.ground_candidates)
@@ -236,7 +257,8 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   // takes it off the compute slots the game reads it at.
   const ComputeBackup compute_backup(cmd_list);
   state.scene_depth.Reset();
-  if (CopySceneConstants(context)) {
+  state.scene_constants_ready = CopySceneConstants(context);
+  if (state.scene_constants_ready) {
     context->CSGetShaderResources(0u, 1u, &state.scene_depth);
   }
   const auto now = std::chrono::steady_clock::now();
@@ -244,6 +266,12 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   state.last_run = now;
   state.frame = (state.frame + 1u) % 240u;  // whole rounds of all patterns the shaders take from it
   injection->custom_puddle_frame = static_cast<float>(state.frame);
+  const float fade = injection->custom_puddle_seconds / RIPPLE_FADE_SECONDS;
+  const bool raining = now - state.last_rain < std::chrono::milliseconds(250);
+  state.rain = std::clamp(state.rain + (raining ? fade : -fade), 0.f, 1.f);
+  injection->custom_puddle_ripples = setting_ripples * state.rain;
+  injection->custom_puddle_time = std::fmod(injection->custom_puddle_time + injection->custom_puddle_seconds,
+                                            RIPPLE_TIME_WRAP);
   {
     auto to_view = [](const ComPtr<ID3D11ShaderResourceView>& view) {
       return reshade::api::resource_view{reinterpret_cast<uint64_t>(view.Get())};
@@ -287,9 +315,9 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
     ao_full::PushSrvs(cmd_list, 21u, {to_view(state.gbuffer[1]), to_view(state.gbuffer[3]), state.cover_height.srv,
                                       state.cover_tile.srv, state.flatness.srv, state.water.srv, state.ground.srv});
-    ao_full::PushUavs(cmd_list, 0u, {state.mask.uav});
+    ao_full::PushUavs(cmd_list, 0u, {state.mask.uav, state.ripples.uav});
     ao_full::Dispatch(cmd_list, state.mask_pass, state.width, state.height);
-    ao_full::PushUavs(cmd_list, 0u, {{0u}});
+    ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
     ao_full::PushSrvs(cmd_list, 20u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
   }
 
@@ -299,7 +327,10 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   for (size_t i = 0u; i < targets.size(); ++i) {
     targets[i] = state.gbuffer_targets[i].Get();
   }
-  auto* mask = reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle);
+  const std::array<ID3D11ShaderResourceView*, 2> puddle_views = {
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.ripples.srv.handle),
+  };
   const std::array<float, 4> blend_factor = {WATER_ROUGHNESS, WATER_ROUGHNESS, WATER_ROUGHNESS, WATER_ROUGHNESS};
   context->IASetInputLayout(nullptr);
   context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -313,7 +344,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   context->OMSetDepthStencilState(nullptr, 0u);
   context->OMSetBlendState(state.blend.Get(), blend_factor.data(), 0xFFFFFFFFu);
   context->PSSetShader(state.pixel_shader.Get(), nullptr, 0u);
-  context->PSSetShaderResources(0u, 1u, &mask);
+  context->PSSetShaderResources(0u, static_cast<UINT>(puddle_views.size()), puddle_views.data());
   context->Draw(3u, 0u);
   state.ran_this_frame = true;
 }
@@ -341,8 +372,7 @@ inline void OnDepthCopyDrawn(reshade::api::command_list* cmd_list) {
   if (source_desc.Width != scene_desc.Width || source_desc.Height != scene_desc.Height) return;  // character window
 
   const ComputeBackup compute_backup(cmd_list);
-  context->CSSetConstantBuffers(0u, 1u, state.scene_constants[0].GetAddressOf());
-  context->CSSetConstantBuffers(1u, 1u, state.scene_constants[1].GetAddressOf());
+  context->CSSetConstantBuffers(0u, 1u, state.scene_constants.GetAddressOf());
   context->CSSetShaderResources(0u, 1u, water_depth.GetAddressOf());
   context->CSSetShaderResources(21u, 1u, state.scene_depth.GetAddressOf());
   ao_full::PushUavs(cmd_list, 0u, {state.water.uav});
@@ -350,6 +380,59 @@ inline void OnDepthCopyDrawn(reshade::api::command_list* cmd_list) {
   ao_full::PushUavs(cmd_list, 0u, {{0u}});
   ao_full::PushSrvs(cmd_list, 21u, {{0u}});
   state.scene_depth.Reset();
+}
+
+// The game's rain with its splashes and its snow (materials/rain/, materials/snow/): behind the puddle passes,
+// they end under the roofs of the cover map, splashes on the puddles too when those have rings.
+inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
+  state.rain_cover_bound = false;
+  if (!Enabled() || cmd_list->get_device() != state.device || state.mask.srv.handle == 0u
+      || !state.scene_constants_ready
+      || (state.cover_tile.srv.handle == 0u && injection->custom_puddle_ripples == 0.f)) {
+    return true;
+  }
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  ComPtr<ID3D11RenderTargetView> target;
+  context->OMGetRenderTargets(1u, &target, nullptr);
+  if (target == nullptr) return true;
+  ComPtr<ID3D11Resource> resource;
+  target->GetResource(&resource);
+  ComPtr<ID3D11Texture2D> texture;
+  if (FAILED(resource.As(&texture))) return true;
+  D3D11_TEXTURE2D_DESC desc;
+  texture->GetDesc(&desc);
+  if (desc.Width != state.width || desc.Height != state.height) return true;  // not the scene's camera
+
+  const std::array<ID3D11ShaderResourceView*, 5> views = {
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle),
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_tile.srv.handle),
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
+      nullptr,
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.ground.srv.handle),
+  };
+  context->PSSetConstantBuffers(RAIN_CONSTANTS_SLOT, 1u, state.scene_constants.GetAddressOf());
+  context->PSSetShaderResources(RAIN_VIEWS_SLOT, static_cast<UINT>(views.size()), views.data());
+  state.rain_cover_bound = true;
+  return true;
+}
+
+inline bool OnRainDraw(reshade::api::command_list* cmd_list) {
+  state.last_rain = std::chrono::steady_clock::now();
+  return OnSnowDraw(cmd_list);
+}
+
+inline bool ReplaceRain(reshade::api::command_list*) {
+  return state.rain_cover_bound;
+}
+
+inline void OnRainDrawn(reshade::api::command_list* cmd_list) {
+  if (!state.rain_cover_bound) return;
+  state.rain_cover_bound = false;
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  ID3D11Buffer* no_buffer = nullptr;
+  constexpr std::array<ID3D11ShaderResourceView*, 5> NO_VIEWS = {};
+  context->PSSetConstantBuffers(RAIN_CONSTANTS_SLOT, 1u, &no_buffer);
+  context->PSSetShaderResources(RAIN_VIEWS_SLOT, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
 }
 
 inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,

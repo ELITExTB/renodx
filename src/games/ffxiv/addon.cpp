@@ -57,6 +57,8 @@
 #include "./materials/parallax.hpp"
 #include "./materials/puddles.hpp"
 #include "./materials/pupils.hpp"
+#include "./materials/rain.hpp"
+#include "./materials/snow.hpp"
 #include "./ao/sky_occlusion.hpp"
 #include "./tonemap/prism_custom.hpp"
 #include "./user_settings.hpp"
@@ -704,6 +706,24 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .crc32 = crc32,
           .code = code,
           .on_replace = [](reshade::api::command_list*) { return pupils::Enabled(); },
+      };
+    }
+    for (const auto& [crc32, code] : rain::kShaders) {
+      custom_shaders[crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = crc32,
+          .code = code,
+          .on_replace = &puddles::ReplaceRain,
+          .on_draw = &puddles::OnRainDraw,
+          .on_drawn = &puddles::OnRainDrawn,
+      };
+    }
+    for (const auto& [crc32, code] : snow::kShaders) {
+      custom_shaders[crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = crc32,
+          .code = code,
+          .on_replace = &puddles::ReplaceRain,
+          .on_draw = &puddles::OnSnowDraw,
+          .on_drawn = &puddles::OnRainDrawn,
       };
     }
     // External compressed point/spot/area light pack (renodx\ffxiv-point-lights.pak): validates

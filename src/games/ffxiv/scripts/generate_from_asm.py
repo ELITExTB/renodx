@@ -15,6 +15,11 @@ input masks wrong without any error), then patched in exactly one place:
   sky term, which is for the ambient light only; they read y (the AO without it) instead, like the
   generated lights (generate_point_lights.py). Variants: g_LightParam and g_SamplerOcclusion with a
   single output (the lights write two).
+- rain (materials/rain/, materials/rain.hpp) and snow (materials/snow/, materials/snow.hpp): the drops with
+  their splashes, and the flakes, end where a roof is above them, the splashes also on the puddles
+  (materials/rain_cover.hlsli). Variants:
+  g_RoofSampler (the game's own, coarse roof map), snow with g_AnimSampler; the two splash shaders have
+  cParam and sSampler3 but no sky.
 
 Nothing is written when a family is empty (wrong folder), a shader fails or existing variants would be
 removed; --allow-removals accepts the last (a game patch).
@@ -53,6 +58,30 @@ def PatchAoMask(source, text):
   return re.subn(r"(g_SamplerOcclusion_T\.Sample\(g_SamplerOcclusion_S_s, [^;]*\))\.x;", r"\1.y;", source)
 
 
+def IsSnow(text):
+  return "g_RoofSampler.T" in text and "g_AnimSampler.T" in text
+
+
+def IsRain(text):
+  return ("g_RoofSampler.T" in text and not IsSnow(text)) or ("sSampler3.T" in text and "cParam" in text and "sSky.T" not in text)
+
+
+def PatchRain(source, text):
+  main = source.index("void main(")
+  position = re.search(r"float4 (\w+) : SV_Position\w*", source[main:], re.I)
+  body = source.index("{", main)
+  end = source.rindex("  return;")
+  if position is None or source[end:].split() != ["return;", "}"]:
+    return source, 0
+  outputs = re.findall(r"out float4 (o\d) :", source[main:body])
+  cover = "RainCover" if "g_RoofSampler.T" in text else "SplashCover"
+  # Straight alpha blending: the alpha is enough, in the depth of field's second target too.
+  return (f'#include "../rain_cover.hlsli"\n\n{source[:body + 1]}\n'
+          f"  const float rain_cover = {cover}({position.group(1)}.xyz);\n  if (rain_cover >= 1.f) discard;\n"
+          + source[body + 1:end] + "".join(f"  {output}.w *= 1.f - rain_cover;\n" for output in outputs)
+          + source[end:]), 1
+
+
 FAMILIES = [
     {
         "name": "irises",
@@ -73,6 +102,24 @@ FAMILIES = [
         "preamble": "// Light pre-pass mask (lamp shadow or occlusion volume). Only change: it multiplies in the AO\n"
                     "// without the sky occlusion (y) instead of the one with it (x).\n",
         "summary": "light pre-pass masks reading the AO without the sky occlusion",
+    },
+    {
+        "name": "rain",
+        "folder": "materials",
+        "prefix": "Rain",
+        "select": IsRain,
+        "patch": PatchRain,
+        "preamble": "// Rain or its splashes. Only change: nothing where a roof is above it, no splashes on puddles.\n",
+        "summary": "rain and its splashes, ending under roofs",
+    },
+    {
+        "name": "snow",
+        "folder": "materials",
+        "prefix": "Snow",
+        "select": IsSnow,
+        "patch": PatchRain,
+        "preamble": "// Snow flakes. Only change: nothing where a roof is above them.\n",
+        "summary": "snow flakes, ending under roofs",
     },
 ]
 

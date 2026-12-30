@@ -1,10 +1,11 @@
 // Rain puddles: the height of the game's water in a map fixed in the world (puddles_common). The puddle
 // pass runs long before the water is drawn and sees the ground below it: puddles there would shine
 // through the surface. Dispatched behind the depth copy that follows the water, for the next frames, with
-// the camera (b0) and screen size (b1) of the velocity pass. One thread per 2x2 pixels, a different one
+// the addon's copy of the velocity pass' camera and screen size (b0). One thread per 2x2 pixels, a different one
 // of them each frame.
 #include "../shared.h"
 #include "./puddles_common.hlsli"
+#define SCENE_CONSTANTS_REGISTER b0
 #include "./puddles_surface.hlsli"
 
 // t0 (g_DepthT): the scene with the water.
