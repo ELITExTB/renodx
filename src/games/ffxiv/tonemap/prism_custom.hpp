@@ -29,6 +29,7 @@
 
 #include "../../../utils/platform.hpp"
 #include "../../../utils/settings.hpp"
+#include "../core/scene_capture.hpp"
 #include "../core/shader_injection.hpp"
 #include "../shared.h"
 
@@ -434,19 +435,30 @@ inline void Load() {
   Apply(active_attenuation);
 }
 
-// Menu: the active slot's tool link, text field, status and, while the text is a valid paste with
-// the tool's grading, the button that applies it (clamped to the sliders' ranges). Returns true when it did (the menu then saves the preset).
+// Menu: scene capture for the tool, link to the tool, the active slot's text field, status and, while
+// the text is a valid paste with the tool's grading, the button that applies it (clamped to the
+// sliders' ranges). Returns true when it did (the menu then saves the preset).
 inline bool Draw() {
   Slot* slot = ActiveSlot();
   if (slot == nullptr) return false;
-  if (ImGui::Button("Open Prism Primary Tool")) {
+  if (ImGui::Button("Save Scene EXR")) {
+    scene_capture::Request();
+  }
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("Saves the image the tone mappers get as an OpenEXR file in the game folder (scene linear\n"
+                      "BT.709, game white = 1, no UI, before exposure, Hue Shift and LUTs), to load it in the\n"
+                      "Prism Tool. The next frame shows the raw image once.");
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Open Prism Tool")) {
     renodx::utils::platform::LaunchURL(kToolUrl);
   }
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("%s", kToolUrl);
   }
-  ImGui::SameLine();
-  ImGui::TextDisabled("Set it up there, press Copy HLSL and paste the text below.");
+  ImGui::PushTextWrapPos(0.f);
+  ImGui::TextDisabled("Set it up in the tool, press Copy HLSL and paste the text below.");
+  ImGui::PopTextWrapPos();
   const size_t index = static_cast<size_t>(slot - slots.data());
   if (ImGui::InputTextMultiline((index == 0u ? "##PrismCustomHlsl1" : "##PrismCustomHlsl2"), slot->text.data(),
                                 slot->text.size(), ImVec2(-FLT_MIN, ImGui::GetTextLineHeightWithSpacing() * 10.f))) {

@@ -1408,7 +1408,7 @@ numbers above (WARP and GPU), and no invalid colors in 72 slider combinations wi
 - Untested in game so far; compile-checked with slangc only.
 
 ## Scene EXR capture (Dec 2026)
-- `scene_capture.hpp`, button "Save Scene EXR" (Display Output, Advanced). Sets
+- `scene_capture.hpp`, button "Save Scene EXR" (Prism Custom 1 / 2, next to "Open Prism Tool"). Sets
   `custom_scene_capture`; Tonemap_0x85E777EF then writes `DecodeGame(encoded)` (the tone mappers'
   input: after the game's exposure, tint LUT and motion blur, before RENODX exposure, Hue Shift and
   the LUT bridge) instead of its output for one draw. OnToneMapDrawn copies the bound RTV

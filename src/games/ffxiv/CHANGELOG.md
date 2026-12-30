@@ -29,6 +29,9 @@ Before a release, `## Unreleased` is renamed to the version.
   **Attenuation** in Tone Mapping, default 0.50, with derived low/mid/high insets for BT.2020 and
   High Integration as well as Prism Default and Custom 1/2 pastes; v1.0 saved custom slots migrate
   automatically). Prism's grading sliders now follow Jon's recommended UI order.
+- **Save Scene EXR** moved from Display Output to Prism's Custom 1 / 2, next to the button that opens
+  Jon's tool (now **Open Prism Tool**).
+- **Info page**: the "Open release page" button has its own line, it was cut off in a narrow window.
 
 ### Added
 - **PsychoV39**: ShortFuse's new version of PsychoV replaces the old one (35). Hue Shift now happens

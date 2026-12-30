@@ -21,7 +21,6 @@
 #include "./tonemap/prism_custom.hpp"
 #include "./materials/parallax.hpp"
 #include "./materials/pupils.hpp"
-#include "./core/scene_capture.hpp"
 #include "./postprocess/scene_finish.hpp"
 #include "./core/shader_injection.hpp"
 #include "./ao/sky_occlusion.hpp"
@@ -1918,16 +1917,6 @@ inline renodx::utils::settings::Settings settings = {
         .tint = 0xFF5F5F,
         .is_visible = []() { return output_mode_setting->GetValue() != active_output_mode; },
         .is_sticky = true,
-    },
-    new renodx::utils::settings::Setting{
-        .value_type = renodx::utils::settings::SettingValueType::BUTTON,
-        .label = "Save Scene EXR",
-        .section = "Display Output",
-        .tooltip = "Saves the image the tone mappers get as an OpenEXR file in the game folder (scene linear\n"
-                   "BT.709, game white = 1, no UI, before exposure, Hue Shift and LUTs), for tuning tone mappers in\n"
-                   "tools like Jon's Prism Primary & Grading Tester. The next frame shows the raw image once.",
-        .on_change = []() { scene_capture::Request(); },
-        .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
         .key = "RememberPreset",

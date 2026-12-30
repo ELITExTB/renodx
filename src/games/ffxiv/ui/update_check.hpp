@@ -256,8 +256,8 @@ inline void Draw() {
         ImGui::TextDisabled("Up to date");
         break;
       }
-      ImGui::SameLine();
-      if (ImGui::SmallButton("Open release page")) {
+      // On its own line: next to the text it was cut off in a narrow window.
+      if (ImGui::Button("Open release page")) {
         renodx::utils::platform::LaunchURL(kReleaseUrl, latest);
       }
       break;
