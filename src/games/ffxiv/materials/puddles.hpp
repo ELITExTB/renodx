@@ -256,13 +256,10 @@ inline bool CopySceneConstants(ID3D11DeviceContext* context) {
 inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   if (!Enabled() || cmd_list->get_device() != state.device || state.ran_this_frame) return;
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
-      || state.flatness_pass.handle == 0u || state.mask_pass.handle == 0u || state.water_pass.handle == 0u
-      || state.vertex_shader == nullptr || state.pixel_shader == nullptr || state.blend == nullptr
+      || state.water_pass.handle == 0u || state.vertex_shader == nullptr
       || ao_full::state.constants_layout.handle == 0u) {
     return;
   }
-  const bool has_snow = SnowEnabled() && state.snow_roofs_pass.handle != 0u && state.snow_pass.handle != 0u
-                        && state.snow_pixel_shader != nullptr && state.snow_blend != nullptr;
   auto* device = cmd_list->get_device();
   const auto velocity = renodx::utils::state::GetBoundResourceView(
       cmd_list, reshade::api::shader_stage::compute, reshade::api::descriptor_type::unordered_access_view, 0u);
@@ -283,26 +280,27 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     state.height = desc.texture.height;
     state.idle_presents = MAX_IDLE_PRESENTS;  // clears the new maps
   }
-  // The textures in the scene's size only for what is switched on.
-  if (!PuddlesEnabled()) {
-    ao_full::DestroyTexture(device, state.mask);
-    ao_full::DestroyTexture(device, state.ripples);
-  } else if (state.ripples.uav.handle == 0u
-             && (!ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8b8a8_unorm,
+  // The textures in the scene's size only for what is switched on. What fails here doesn't stop the other effect.
+  bool has_puddles = PuddlesEnabled() && state.flatness_pass.handle != 0u && state.mask_pass.handle != 0u
+                     && state.pixel_shader != nullptr && state.blend != nullptr;
+  if (has_puddles && state.ripples.uav.handle == 0u) {
+    has_puddles = ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8b8a8_unorm,
                                          state.mask)
-                 || !ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8_snorm,
-                                            state.ripples))) {
+                  && ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8_snorm,
+                                            state.ripples);
+  }
+  if (!has_puddles) {
     ao_full::DestroyTexture(device, state.mask);
     ao_full::DestroyTexture(device, state.ripples);
-    return;
+  }
+  bool has_snow = SnowEnabled() && state.snow_roofs_pass.handle != 0u && state.snow_pass.handle != 0u
+                  && state.snow_pixel_shader != nullptr && state.snow_blend != nullptr;
+  if (has_snow && state.snow_mask.uav.handle == 0u) {
+    has_snow = ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8b8a8_unorm,
+                                      state.snow_mask);
   }
   if (!has_snow) {
     ao_full::DestroyTexture(device, state.snow_mask);
-  } else if (state.snow_mask.uav.handle == 0u
-             && !ao_full::CreateTexture(device, state.width, state.height, reshade::api::format::r8g8b8a8_unorm,
-                                        state.snow_mask)) {
-    ao_full::DestroyTexture(device, state.snow_mask);
-    return;
   }
   if (state.gbuffer_targets[0] == nullptr) return;  // from this frame's composite on
 
@@ -324,7 +322,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   const float fade = seconds / RIPPLE_FADE_SECONDS;  // all of a loading screen: no rings of the last zone's rain
   const bool raining = now - state.last_rain < std::chrono::milliseconds(250);
   state.rain = std::clamp(state.rain + (raining ? fade : -fade), 0.f, 1.f);
-  injection->custom_puddle_ripples = (PuddlesEnabled() ? setting_ripples * state.rain : 0.f);
+  injection->custom_puddle_ripples = (has_puddles ? setting_ripples * state.rain : 0.f);
   injection->custom_puddle_time = std::fmod(injection->custom_puddle_time + injection->custom_puddle_seconds,
                                             RIPPLE_TIME_WRAP);
   if (state.idle_presents >= MAX_IDLE_PRESENTS) {
@@ -401,13 +399,13 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     ao_full::PushUavs(cmd_list, 0u, {state.ground.uav, state.flatness.uav, state.ground_candidates.uav});
     ao_full::Dispatch(cmd_list, state.ground_pass, (state.width + 3u) / 4u, (state.height + 3u) / 4u);
     ao_full::Dispatch(cmd_list, state.measure_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
-    if (PuddlesEnabled()) {
+    if (has_puddles) {
       ao_full::Dispatch(cmd_list, state.flatness_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
     }
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
     ao_full::PushSrvs(cmd_list, 21u, {to_view(state.gbuffer[1]), to_view(state.gbuffer[3]), state.cover_height.srv,
                                       state.cover_tile.srv, state.flatness.srv, state.water.srv, state.ground.srv});
-    if (PuddlesEnabled()) {
+    if (has_puddles) {
       ao_full::PushUavs(cmd_list, 0u, {state.mask.uav, state.ripples.uav});
       ao_full::Dispatch(cmd_list, state.mask_pass, state.width, state.height);
       ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
@@ -437,7 +435,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   context->RSSetViewports(1u, &viewport);
   context->OMSetRenderTargets(static_cast<UINT>(targets.size()), targets.data(), nullptr);
   context->OMSetDepthStencilState(nullptr, 0u);
-  if (PuddlesEnabled()) {
+  if (has_puddles) {
     const std::array<ID3D11ShaderResourceView*, 2> puddle_views = {
         reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
         reinterpret_cast<ID3D11ShaderResourceView*>(state.ripples.srv.handle),

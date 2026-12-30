@@ -17,8 +17,8 @@ static const float SEEN_DISTANCE = 60.f;  // meters, farther roofs may still be 
 
 [numthreads(8, 8, 1)]
 void main(uint3 vThreadID : SV_DispatchThreadID) {
-  // Closes gaps of up to two cells between casters: the lowest of the neighborhoods' highest. Heights
-  // compare as encoded, 0 is not seen by any cascade.
+  // Closes gaps of up to two cells between casters (where nothing at all was seen only small ones, see below): the
+  // lowest of the neighborhoods' highest. Heights compare as encoded, 0 is not seen by any cascade.
   uint casters[5][5];
   uint x;
   uint y;

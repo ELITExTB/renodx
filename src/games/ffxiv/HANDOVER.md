@@ -432,7 +432,9 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   passing for 6 frames left 27 % of the snow below it 3 s later, 99 % with the limit (test program). Own tiles
   (`snow_roofs_tile`): with those of the cover map the closed gaps counted as unknown. A cell needs 5 known ones
   of the 3x3 around it: with a low sun single leaves are lit and the ground isn't, and closing the gaps between
-  them made a roof (10 % leaves: 5 % snow below, now 73 %). While no snow lies it stays open for corrections.
+  them made a roof (10 % leaves: 5 % snow below, now 73 %). So gaps without any caster close only as holes of up
+  to 2x2 cells or 1 cell wide, and new narrow beams and outer corners stay unknown while the ground around isn't
+  lit. First place to look should stripes of snow show below wide roofs. While no snow lies it stays open for corrections.
   A roof missed in that second appears over minutes. Tried first: a mean over 30 s (moves with every longer
   change); always the highest (the snow went when a crown was first seen, half of the ground in a second).
 - The game's sky visibility (G-buffer 3 .z, decoded, it may hold a parallax shadow) is `m_SkyVisibility`, one
