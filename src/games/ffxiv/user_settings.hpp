@@ -695,6 +695,7 @@ inline renodx::utils::settings::Settings settings = {
     }),
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::CUSTOM,
+        .label = "Save Scene EXR, Open Prism Tool, Copy HLSL",  // not shown, for the menu's search
         .section = "Tone Mapping",
         .on_change = []() { ApplyDerivedSettings(); },
         .on_draw = []() { return prism_custom::Draw(); },  // true: the tool's grading was applied (saved)

@@ -54,19 +54,41 @@ float PeakRatio() {
 // PsychoV39 (psychov39.hlsl, by ShortFuse, unchanged):
 // - Hue Shift is its hue clip: the hue turns as if the channels clipped at 1, before the tone curve
 //   and at the same luminance. Measured in BT.709, the game's own clip (its default AP1 turns blue to
-//   purple). hue_shift is the strength for this color, 0 where the game doesn't clip.
+//   purple). hue_shift is the strength for this color, 0 where the game doesn't clip. Done here with
+//   PsychoV39's math because it has to come before Saturation: that can turn channels negative, which
+//   its own step grows until the luminance jumps (blue lights up to 9 times brighter).
 // - It has no saturation control: done here, on the input around its own luminance (Yf), the
 //   math PsychoV35 had (per contrast, so contrast alone doesn't add saturation).
 // - Highlights, Shadows and Midtones: 1 = neutral, higher = brighter highlights / brighter shadows /
 //   more contrast. The factors keep about the range the sliders had with PsychoV35.
 float3 ApplyPsychoV(float3 hdr, float hue_shift) {
   float3 clipped = clamp(hdr, 0.f, PeakRatio());
-  float saturation = RENODX_TONE_MAP_SATURATION / max(RENODX_TONE_MAP_CONTRAST, 0.01f);
+  float3 yf_weights = renodx::color::STOCKMAN_SHARP_LMS_TO_XFYFZF_MAT[1] * renodx::tonemap::psychov::PSYCHO39_WHITE_LMS;
+  yf_weights /= yf_weights.x + yf_weights.y + yf_weights.z;
   float3 color = hdr;
+  if (hue_shift > 0.f) {
+    // The channel in the middle moves to where a soft clip puts it between the other two. It only
+    // rises, so the luminance is never scaled up; negative channels stay out of it.
+    float3 positive = max(hdr, 0.f);
+    float3 soft_clip = positive * rsqrt(1.f + positive * positive);
+    float clip_min = min(soft_clip.r, min(soft_clip.g, soft_clip.b));
+    float clip_range = max(soft_clip.r, max(soft_clip.g, soft_clip.b)) - clip_min;
+    if (clip_range > 1e-12f) {
+      float lowest = min(positive.r, min(positive.g, positive.b));
+      float highest = max(positive.r, max(positive.g, positive.b));
+      float3 shifted = lowest + (soft_clip - clip_min) / clip_range * (highest - lowest);
+      shifted = lerp(positive, shifted, hue_shift) + min(hdr, 0.f);
+      float yf_in = dot(yf_weights, mul(renodx::tonemap::psychov::PSYCHO39_BT709_TO_LMS_D65, hdr));
+      float yf_shifted = dot(yf_weights, mul(renodx::tonemap::psychov::PSYCHO39_BT709_TO_LMS_D65, shifted));
+      if (yf_in > 0.f && yf_shifted > 0.f) {
+        color = shifted * (yf_in / yf_shifted);
+      }
+    }
+  }
+  float saturation = RENODX_TONE_MAP_SATURATION / max(RENODX_TONE_MAP_CONTRAST, 0.01f);
   if (saturation != 1.f) {
-    float3 cones = mul(renodx::tonemap::psychov::PSYCHO39_BT709_TO_LMS_D65, hdr);
-    float3 yf_weights = renodx::color::STOCKMAN_SHARP_LMS_TO_XFYFZF_MAT[1] * renodx::tonemap::psychov::PSYCHO39_WHITE_LMS;
-    float gray = dot(yf_weights, cones) / (yf_weights.x + yf_weights.y + yf_weights.z);
+    float3 cones = mul(renodx::tonemap::psychov::PSYCHO39_BT709_TO_LMS_D65, color);
+    float gray = dot(yf_weights, cones);
     float3 chroma = cones - gray;
     if (saturation > 1.f && gray > 0.f && min(cones.r, min(cones.g, cones.b)) >= 0.f) {
       // Short of the point where a cone gets to 0: there rounding would decide the color.
@@ -75,7 +97,7 @@ float3 ApplyPsychoV(float3 hdr, float hue_shift) {
         saturation = clamp(saturation, 1.f, max(0.95f * gray / -lowest, 1.f));
       }
     }
-    color = gray + saturation * (hdr - gray);
+    color = gray + saturation * (color - gray);
   }
   float3 mapped = renodx::tonemap::psychov::PsychoV39(
       color, PeakRatio(),
@@ -85,8 +107,7 @@ float3 ApplyPsychoV(float3 hdr, float hue_shift) {
       exp2(2.f * (RENODX_TONE_MAP_HIGHLIGHTS - 1.f)) - 1.f,
       exp2(1.f - RENODX_TONE_MAP_SHADOWS) - 1.f,
       exp2(CUSTOM_PSYCHOV_MIDTONES - 1.f) - 1.f,
-      CUSTOM_PSYCHOV_BLEACH,
-      hue_shift, 1, max(RENODX_TONE_MAP_EXPOSURE, 0.01f));  // the game clips before Exposure
+      CUSTOM_PSYCHOV_BLEACH);  // hue clip off, see above
   return SanitizeColor(mapped, clipped);
 }
 

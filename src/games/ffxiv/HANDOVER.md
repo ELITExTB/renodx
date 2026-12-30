@@ -1335,7 +1335,13 @@ Numbers (numpy port, checked against the real file compiled as C++ through a sma
   ours, so PsychoV has no Hue Shift White and Brightness (RenoDRT and Prism do). A core SDR clips to white stays tinted.
 - Blended in with the same `clip_amount` as before: always on, colors SDR doesn't clip shifted by 3
   deg on average (8 at p95); with it 0.2, and the ramp around the clip follows SDR within 1-2 deg.
-  Clip point = Exposure, as the game clips before it.
+  Clip point = the game's 1, before Exposure.
+- The hue clip runs in ApplyPsychoV, before Saturation, with 39's own turned off (Balthasar's review):
+  after Saturation above 50 (or Contrast below 50) negative BT.709 channels grew in it until its
+  luminance match exploded, (0, 0.376, 4) -> (0, 0.377, 4) at Saturation 100 went from 0.54 to 4.85.
+  At 50 the same result as 39's own (1e-4). Fading it out for negative channels also worked but lost
+  the neon hue (Saturation 80: 313 instead of 330 deg).
+- Strong blue (0.1, 0.2, 4) gets 263 deg, SDR 269: 39's soft clip, not our call. Left as it is.
 - No saturation control of its own: ApplyPsychoV scales the input around its Yf (as 35 did).
   Limited to 95% of the way to a zero cone: exactly at zero rounding decided the color.
 - Sliders 0-2, 1 = neutral: highlights 2^(2(h-1))-1, shadows 2^(1-s)-1 (its positive values darken),

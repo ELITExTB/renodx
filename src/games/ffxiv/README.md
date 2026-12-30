@@ -77,7 +77,7 @@ brightness are fixed at 80 nits and the output matches vanilla SDR.
 | Prism's grading *(Prism)* | 1 = neutral | In Jon's units, as in his tool: Highlight Intensity, Contrast, Shadow Brightness, Deep Shadow, Saturation, Highlight Saturation; *Advanced:* Highlight Definition, Contrast Function (POW / Anchored), Shadow Softness, Anchor In / Out (0.18). Saturation is gamut aware. |
 | LUT Strength *(Advanced, per tone mapper)* | 100 | Strength of the game's color grading LUT and color filters. |
 | Black Floor Offset *(Advanced, per tone mapper)* | -0.020 | The game lifts the blacks of darker scenes by about 0.02; -0.02 removes that. Never goes negative. |
-| Hue Shift *(Advanced, per tone mapper)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift applies a softer version of that shift to the hue only, after the tone mapper; saturation and brightness stay HDR. PsychoV does it before its tone curve instead, at the same brightness. 0 keeps the light's own hue. |
+| Hue Shift *(Advanced, per tone mapper)* | 100 | The game clips each color channel, so bright colors shift hue (purple neon turns pink). Hue Shift brings that look to HDR. PsychoV shifts only the hue, before its tone curve and at the same brightness. RenoDRT and Prism take hue and saturation of the clipped color after the tone mapper (*Hue Shift White* and *Hue Shift Brightness* adjust that). 0 keeps the light's own hue. |
 
 ### Effects
 
