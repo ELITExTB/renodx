@@ -1,6 +1,7 @@
 // Tone map pass: exposure, gamma 2.0 decode, luminance driven tint LUT (1024x1), sqrt encode.
 // Vanilla relies on the saturate copy (0xF8F57F0A) afterwards for the SDR clip.
 #include "../common.hlsli"
+#include "../materials/puddles_debug.hlsli"
 #include "../postprocess/motion_blur.hlsli"
 
 cbuffer cCommonTexParam : register(b0) {
@@ -44,6 +45,15 @@ void main(
       int2 gi_pixel = int2(v0.xy * float2(gi_size) / float2(screen_size));
       float3 gi = max(sGIDebugT.Load(int3(gi_pixel, 0)).rgb, 0.f) * 4.f;
       o0 = float4(renodx::draw::RenderIntermediatePass(gi / (1.f + gi)), r0.w);
+      return;
+    }
+  }
+  if (CUSTOM_PUDDLE_DEBUG != 0.f) {
+    uint2 screen_size;
+    sInputT.GetDimensions(screen_size.x, screen_size.y);
+    float3 debug_rgb;
+    if (PuddleDebugView(v0.xy, screen_size, debug_rgb)) {
+      o0 = float4(renodx::draw::RenderIntermediatePass(DecodeGame(debug_rgb)), r0.w);
       return;
     }
   }

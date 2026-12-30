@@ -20,6 +20,7 @@
 #include "./lighting/gi.hpp"
 #include "./tonemap/prism_custom.hpp"
 #include "./materials/parallax.hpp"
+#include "./materials/puddles.hpp"
 #include "./materials/pupils.hpp"
 #include "./postprocess/scene_finish.hpp"
 #include "./core/shader_injection.hpp"
@@ -182,6 +183,7 @@ inline float sss_point_lights_mask = 0.f;
 inline float ao_debug = 0.f;
 inline float gi_debug = 0.f;
 inline float ssr_debug = 0.f;
+inline float puddle_debug = 0.f;
 inline float remember_preset = 0.f;  // global setting: restore the last active preset at start
 
 inline constexpr float kBloomVanilla = 0.f;
@@ -252,6 +254,7 @@ inline void ApplyDerivedSettings() {
   shader_injection.custom_ao_debug = (show_debug ? ao_debug : 0.f);
   shader_injection.custom_gi_debug = (show_debug ? gi_debug : 0.f);
   shader_injection.custom_ssr_debug = (show_debug ? ssr_debug : 0.f);
+  shader_injection.custom_puddle_debug = ((show_debug && puddles::Enabled()) ? puddle_debug : 0.f);
   shader_injection.custom_brdf_diffuse = (show_debug && brdf_lights_off != 0.f) ? 4.f : std::min(brdf_diffuse, 3.f);
   if (sss_point_lights == 0.f) {
     shader_injection.custom_sss_point_lights = 0.f;
@@ -1870,6 +1873,66 @@ inline renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "RainPuddles",
+        .binding = &puddles::setting_enabled,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Rain Puddles",
+        .section = "Rain Puddles (Experimental)",
+        .tooltip = "Puddles on level ground while the game's world is wet (rain). They reflect what is on screen\n"
+                   "with Screen Space Reflections on, else only the game's environment map.",
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "RainPuddleAmount",
+        .binding = &shader_injection.custom_puddle_amount,
+        .default_value = 40.f,
+        .label = "Amount",
+        .section = "Rain Puddles (Experimental)",
+        .tooltip = "How much of the level ground is under water when it is fully wet, in percent.",
+        .max = 100.f,
+        .is_enabled = &puddles::Enabled,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "RainPuddleSize",
+        .binding = &shader_injection.custom_puddle_size,
+        .default_value = 3.f,
+        .label = "Size",
+        .section = "Rain Puddles (Experimental)",
+        .tooltip = "Size of the puddles in world units (yalms).",
+        .min = 1.f,
+        .max = 10.f,
+        .format = "%.1f",
+        .is_enabled = &puddles::Enabled,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "RainDryUnderCover",
+        .binding = &shader_injection.custom_puddle_dry,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Dry Under Cover",
+        .section = "Rain Puddles (Experimental)",
+        .tooltip = "Keeps the ground under roofs, bridges and trees dry (the game only knows roughly where the\n"
+                   "sky is visible). Uses the height map of Sky Occlusion, so that has to be on.",
+        .is_enabled = []() { return puddles::Enabled() && sky_occlusion::Enabled(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "RainPuddleDebug",
+        .binding = &puddle_debug,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Debug View",
+        .section = "Rain Puddles (Experimental)",
+        .tooltip = "Wetness: the game's wetness (black none, blue up to 0.2, green 0.5, yellow 0.8, red above).\n"
+                   "Puddles: where the puddles are (white).\n"
+                   "Under Cover: ground kept dry by a roof above it (white), only shown where it would be wet.",
+        .labels = {"Off", "Wetness", "Puddles", "Under Cover"},
+        .is_enabled = &puddles::Enabled,
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
         .key = "ReactivePupils",
         .binding = &pupils::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -2031,6 +2094,8 @@ inline void OnPresetOff() {
       {"GIDebug", 0.f},
       {"SSREnable", 0.f},
       {"SSRDebug", 0.f},
+      {"RainPuddles", 0.f},
+      {"RainPuddleDebug", 0.f},
       {"AOResolution", 0.f},
       {"AOResolutionVanilla", 0.f},
       {"AOMultiBounce", 0.f},

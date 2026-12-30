@@ -56,11 +56,16 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x264796FF | ps | Water | water reflection blur | known |
 | 0x8DBE0BBF | ps | Water | water reflection mix of trace and blur (`WaterReflectionMix`) | replaced |
 | 0xC2857DD3 | ps | Water | tessellated water surface reading the reflection map | known |
+| 0x3F7A2BBE | ps | Water | water into the second G-buffer (normal, roughness 0.3) and its depth, tessellated | known |
+| 0x700EF5F3 | ps | Water | water into the second G-buffer | known |
+| 0xED8BD360 | ps | Water | water into the second G-buffer | known |
+| 0xC47369C6 | ps | Water | depth copy, three a frame: the scene twice, then the scene with the water (water map of the rain puddles) | hooked |
 | 0x5E653A7C | ps | Water | water surface | replaced |
 | 0xA6445174 | ps | VFX | Black Mage fire orbs (instance blend state) | known |
 | 0xAFEEED16 | ps | VFX | VFX clamping its premultiplied color per channel | known |
 | 0xD7CC9D75 | ps | VFX | VFX clamping its premultiplied color per channel | known |
-| 0x4C699FFE | cs | Motion | velocity buffer (full res) | hooked |
+| 0x1E9355EB | ps | G-buffer | last draw into the G-buffer: fills where nothing was drawn (shader type 224) | known |
+| 0x4C699FFE | cs | Motion | velocity buffer (full res), first pass after the G-buffer (rain puddles behind it) | hooked |
 | 0xD3925C06 | ps | Exposure | luminance chain 64x64 (harmonic mean of 1 / (L + 0.1)) | known |
 | 0xC89A4238 | ps | Exposure | luminance chain 16x4 | known |
 | 0xCC67540A | ps | Exposure | luminance chain 1x1 | known |

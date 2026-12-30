@@ -223,6 +223,22 @@ glass keep their own reflections. Off by default.
 | Max Roughness | 65 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
 | Debug View *(Advanced)* | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
 
+### Rain puddles (Experimental)
+
+When it rains, puddles form on level ground, everywhere in the open world. They are smooth and a little
+darker, and mirror what is on screen with Screen Space Reflections on (otherwise only the game's
+environment map). They follow the game's own wetness, so they appear and dry up with the weather, keep
+their place in the world while the camera moves, and stay away from slopes, water and covered ground.
+Off by default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Rain Puddles | Off | Puddles on level ground while the game's world is wet. |
+| Amount | 40 | How much of the level ground is under water when it is fully wet. |
+| Size | 3.0 | Size of the puddles in yalms. |
+| Dry Under Cover | On | Keeps the ground under roofs, bridges and trees dry. Needs Sky Occlusion (its height map); without it only the game's rough idea of where the sky is visible counts. |
+| Debug View *(Advanced)* | Off | Wetness: the game's wetness in colors. Puddles: where they are. Under Cover: ground kept dry by a roof. |
+
 ### Characters
 
 | Setting | Default | What it does |
@@ -249,6 +265,8 @@ into a CSV file next to the add-on (also with the menu closed) and shows the ave
 
 - Contact shadows, screen space AO, GI and reflections only see what is on screen.
 - Sky Occlusion needs the game's sun shadows; it has no effect where the game draws none.
+- Rain Puddles: ground and water that just came into view can still change for a moment (puddles take
+  up to two seconds to settle on uneven ground, on water one can flash for a frame).
 - Parallax Self Shadows only come from the sun and moon, not from lamps.
 - Forward lit objects (some effects and transparent materials) don't get the new diffuse BRDF or
   contact shadows.

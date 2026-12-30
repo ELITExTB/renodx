@@ -1,10 +1,10 @@
 /*
- * Debug views of the AO and the GI (their Debug View settings) in the tone map pass and the grading
- * pass: AO at t10, GI at t11. The AO view is the mod's full res AO when it is active, else the
- * game's AO texture (u5 of its main pass; after its two denoise passes it holds the final,
- * spatially denoised AO), captured at the main pass. The tone map always runs, the grading pass is
- * skipped in some areas (housing, gpose, some open world zones); where it runs it shows the same
- * views again on top of the tone map's.
+ * Debug views of the AO, the GI and the rain puddles (their Debug View settings) in the tone map pass
+ * and the grading pass: AO at t10, GI at t11, puddle mask at t12. The AO view is the mod's full res AO
+ * when it is active, else the game's AO texture (u5 of its main pass; after its two denoise passes it
+ * holds the final, spatially denoised AO), captured at the main pass. The tone map always runs, the
+ * grading pass is skipped in some areas (housing, gpose, some open world zones); where it runs it
+ * shows the same views again on top of the tone map's.
  */
 
 #pragma once
@@ -18,6 +18,7 @@
 #include "../../../utils/state.hpp"
 #include "../ao/ao_full.hpp"
 #include "../lighting/gi.hpp"
+#include "../materials/puddles.hpp"
 #include "../shared.h"
 
 namespace debug_views {
@@ -79,6 +80,9 @@ inline bool OnDraw(reshade::api::command_list* cmd_list) {
   if (injection->custom_gi_debug != 0.f) {
     PushView(cmd_list, 11u, gi::DebugView());
   }
+  if (injection->custom_puddle_debug != 0.f) {
+    PushView(cmd_list, 12u, puddles::DebugView());
+  }
   return true;
 }
 
@@ -88,6 +92,9 @@ inline void OnDrawn(reshade::api::command_list* cmd_list) {
   }
   if (injection->custom_gi_debug != 0.f) {
     PushView(cmd_list, 11u, {0u});
+  }
+  if (injection->custom_puddle_debug != 0.f) {
+    PushView(cmd_list, 12u, {0u});
   }
 }
 

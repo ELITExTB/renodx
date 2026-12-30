@@ -76,6 +76,7 @@ enum Id : uint32_t {
   GI_SSR_INPUTS,
   BLOOM,
   MOTION_BLUR,
+  PUDDLES,
   SCENE_FINISH,
   // Game passes
   AO_PASS,
@@ -111,6 +112,7 @@ inline constexpr std::array<Row, ID_COUNT> ROWS = {{
     {"GI / SSR Inputs", "Copy of the scene (with mips) and of the view positions for next frame."},
     {"Bloom", "The mod's bloom pyramid (Pyramid, Glare, Convolution)."},
     {"Motion Blur", "Camera velocity pass (the blur itself runs in the tone map)."},
+    {"Rain Puddles", "The maps of roofs, ground and water, the puddle mask and the draw that puts it into the G-buffer."},
     {"Sharpening / Grain / ReShade Before UI", "Passes after the scene is copied into the back buffer."},
     {"AO Pass", "The game's half res AO pass (GT-VBAO when the mod replaces it, else vanilla)."},
     {"Sun Light", "The game's sun light draws with the mod's shaders (diffuse BRDF, contact shadows)."},

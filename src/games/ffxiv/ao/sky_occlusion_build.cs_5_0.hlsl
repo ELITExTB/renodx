@@ -18,10 +18,10 @@ RWBuffer<float4> u_sky_data : register(u0);
 static const uint CASCADE_REGISTERS = 64u;
 static const uint MAIN_VIEW_TO_PROJECTION = 22u;  // c22-c25
 
-// Map center snapped to whole texels (casters land on the same texels while the camera moves),
-// in sky space.
+// Map center in sky space, snapped to whole texels of mip 2: casters land on the same texels up to
+// there while the camera moves (puddles_cover needs mip 2 of the near map fixed in the world).
 float4 PlaceMap(float3 camera, float half_extent) {
-  const float texel = 2.f * half_extent / SKY_HEIGHT_MAP_SIZE;
+  const float texel = 4.f * 2.f * half_extent / SKY_HEIGHT_MAP_SIZE;
   const float2 center = floor(camera.xz / texel + 0.5f) * texel - camera.xz;
   return float4(center.x, -center.y, half_extent, 0.f);
 }
@@ -50,7 +50,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     const float3 camera = float3(inverse_view_x.w, inverse_view_y.w, inverse_view_z.w);
     u_sky_data[SKY_DATA_NEAR_MAP] = PlaceMap(camera, SKY_NEAR_HALF_EXTENT);
     u_sky_data[SKY_DATA_FAR_MAP] = PlaceMap(camera, SkyFarHalfExtent());
-    u_sky_data[SKY_DATA_PARAMS] = float4(range, 0.f, 0.f, 0.f);
+    u_sky_data[SKY_DATA_PARAMS] = float4(range, camera);
   }
 
   // Cascade clip -> main view: the inverse of the cascade's m_MainViewToProjectionMatrix, an

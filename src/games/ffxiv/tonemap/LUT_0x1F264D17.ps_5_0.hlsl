@@ -2,6 +2,7 @@
 // blended with the input by cLutParam.z (7.2+). Input and output are in the intermediate
 // (converted by the tone map 0x85E777EF). Not drawn in housing and some other places.
 #include "../common.hlsli"
+#include "../materials/puddles_debug.hlsli"
 
 cbuffer cFilter : register(b0) {
   row_major float3x4 cFilter : packoffset(c0);
@@ -104,6 +105,16 @@ void main(
       int2 gi_pixel = int2(v0.xy * float2(gi_size) / float2(screen_size));
       float3 gi = max(sGIDebugT.Load(int3(gi_pixel, 0)).rgb, 0.f) * 4.f;
       o0.xyz = renodx::draw::RenderIntermediatePass(gi / (1.f + gi));
+      return;
+    }
+  }
+
+  if (CUSTOM_PUDDLE_DEBUG != 0.f) {
+    uint2 screen_size;
+    sInputT.GetDimensions(screen_size.x, screen_size.y);
+    float3 debug_rgb;
+    if (PuddleDebugView(v0.xy, screen_size, debug_rgb)) {
+      o0.xyz = renodx::draw::RenderIntermediatePass(DecodeGame(debug_rgb));
       return;
     }
   }

@@ -16,7 +16,7 @@ name exists only once. Commit hashes and notes from before may still show the ol
   background composite, GI, SSR, water reflections.
 - `postprocess/`: bloom, fog, vignette, motion blur, sharpening, scene finish.
 - `tonemap/`: tone map, LUT, gamma and eye adaptation passes, Prism (`prism.hlsl`, `prism_custom.hpp`).
-- `materials/`: material pack, parallax pack, reactive pupils, `irises/` (generated).
+- `materials/`: material pack, parallax pack, rain puddles, reactive pupils, `irises/` (generated).
 - `ui/`: menu, presets, info and performance pages, update check, debug views.
 - `core/`: state backups, scene copies, positions, shader injection, shader pack loader and ABI, final
   and swap chain proxy shaders, ReShade before UI.
@@ -329,6 +329,44 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   more than 0.002. In game by Tom: several zones, times and weathers, about 1 FPS.
   After the review fixes also switching the shadows off and on and changing zones. Not tested: Dalamud
   windows outside the game window (multi-monitor option, Tom doesn't use it) and a device change.
+
+### Rain puddles (`puddles.hpp`, `puddles_*`, Dec 2026)
+- **Where**: a pass over the finished G-buffer behind the velocity pass 0x4C699FFE, the first one after
+  it, so AO, lights and reflections all see the puddles and none of the 5232 background materials is
+  touched. The G-buffer views come from last frame's background composite (PS t5, t6, t7, t9).
+  `ComputeBackup` spans the draw too: binding the G-buffer as render targets takes it off the game's CS
+  slots.
+- **Wetness**: the game has one value for the world; every background material writes it to G-buffer 1 .w,
+  times "faces up" and a sky visibility baked into the mesh. Open ground in the rain > 0.8.
+  G-buffer 0 .w is the shader type / 255: background >= 128, 224 = nothing drawn, below = characters.
+- **Puddle**: noise fixed in the world as the ground's height, water level from wetness, Amount, slope
+  and cover. Drawn as normal up, roughness 0.04, half the albedo, no wetness left. G-buffer 4 only where
+  it holds a normal (as `SsrLoadSurface`).
+- **World maps** (512x512, a cell always at the same texel, tile bits tell which one it is). Everything
+  taken around the pixel on screen moved with the view, so all of these are maps:
+  - cover (0.5 m): roofs from the sky occlusion's near map, mip 2. That map is fitted to the view each
+    frame, so heights rise at 2 m/s and sink at 0.25 m/s. Its center now snaps to mip 2 texels, else a
+    cell held other casters after every 12.5 cm.
+  - ground (0.4 m) + flatness: `puddles_ground` finds cells, `puddles_flatness` measures each known one
+    at its center (reprojected, averaged, characters left out by shader type) and fits a plane to 5x5
+    cells. The flatness moves at 0.5 per second, so puddles fade instead of jumping.
+  - water (1 m): the puddle pass runs long before the water, the G-buffer holds the ground below it, and
+    puddles there shone through. The game draws water into a second G-buffer with a copy of the depth,
+    then copies that depth with 0xC47369C6 before hair and glass follow. `puddles_water` runs there
+    with the velocity pass' constants (not written in between, checked in the trace) and keeps the
+    water's height for the next frame. Ground below it gets no puddle.
+  Ground, flatness and water are cleared after 8 presents without the scene (loading screen).
+- **Tried and dropped**: slope per pixel (straight triangle edges cut the puddles); slope from a ring of
+  samples on screen (the character's outline, restless on uneven ground); a ground map with its latest
+  value (jumps); guessing hidden cells from their neighbors (depends on the order they were found in).
+- **Numbers** (test program with the built shaders, uneven ground, pixels changing > 0.1 per frame):
+  turning the camera 0.19 % with the ring, 0.01 % now; walking 0.14 % and 0.002 %. Puddle pixels below
+  water ~103,000 before, ~10 now (up to ~130 while turning, ~8,000 for one frame after a hard cut).
+  At 3440x1440: mask 0.24, ground + flatness 0.04, water 0.05 ms, without cover pass and draw.
+- **In game** (Tom, Dec 30, 2026): roof edges, uneven ground in Gridania, the character in front of
+  puddles, water. Not tested: HDR10 output, a device change.
+- **Next**: stage 2, puddles in the joints from the parallax height (`ParallaxHit.height`; needs a new
+  parallax pack, G-buffer 2 .w is free for it); stage 3, ripples and lit rain drops.
 
 ### Reactive pupils (`pupils.hpp`, `materials/irises/`, Dec 2026)
 - The iris shaders remap the iris texture radially: distance from the iris center normalized to 1
@@ -733,8 +771,8 @@ Open, not changed:
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
   formats, texture groups Global (4), Near (5), Far (20, probably local lights), Distance (5).
-- **Parallax**: in and verified as a shader pack, see Architecture. Next idea (Tom): reflecting puddles in
-  the rain from the same height map (`ParallaxHit.height` is there for it, not used yet).
+- **Parallax**: in and verified as a shader pack, see Architecture. Rain puddles
+  could follow its height map (stage 2, see Rain puddles; `ParallaxHit.height` is there, not used yet).
   Tried and dropped (Dec 2026): a recipe for the separate DirectXShaderPatcher addon
   (github.com/Izueh/DirectXShaderPatcher, runtime DXBC patching, MIT), removed again in git history
   (commit 40c9a08f has the working version). It swapped constants only: `mad r, r, l(42), l(8)`

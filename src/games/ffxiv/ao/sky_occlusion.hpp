@@ -59,6 +59,7 @@ namespace sky_occlusion {
 inline constexpr uint32_t kHeightMapSize = 2048u;  // SKY_HEIGHT_MAP_SIZE (mips: ao_full::kPyramidMips)
 inline constexpr uint32_t kSkyDataCascades = 8u;   // SKY_DATA_CASCADES
 inline constexpr uint32_t kReadbackFrames = 3u;    // frames between the copy and the map
+inline constexpr uint32_t kMaxMapAge = 8u;         // presents (other windows count too), see HeightMapReady
 inline constexpr uint32_t kMaxCascades = 8u;       // SKY_MAX_CASCADES
 inline constexpr uint32_t kSkyDataSize = 8u + (4u * kMaxCascades);  // float4, see sky_occlusion_common.hlsli
 inline constexpr uint32_t kCascadeCameraBytes = 1024u;  // 64 registers per cascade in the copy
@@ -93,6 +94,8 @@ struct State {
   ao_full::Pyramid near_map;  // r32_uint, EncodeSkyHeight
   ao_full::Pyramid far_map;
   ao_full::Texture result;    // half resolution: r8_unorm visibility (GT-VBAO), r32g32_uint horizons (CORTAO)
+
+  uint32_t map_age = kMaxMapAge;  // presents since the height maps were built
 
   // The game's cascade atlas and the mod's view of it.
   reshade::api::resource atlas = {0u};
@@ -179,6 +182,7 @@ inline void OnInitDevice(reshade::api::device* device) {
 inline void DestroyHeightMaps(reshade::api::device* device) {
   ao_full::DestroyPyramid(device, state.near_map);
   ao_full::DestroyPyramid(device, state.far_map);
+  state.map_age = kMaxMapAge;
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
@@ -203,6 +207,12 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   }
   if (state.gather_sampler.handle != 0u) device->destroy_sampler(state.gather_sampler);
   state = {};
+}
+
+// Whether the near map and the sky data hold a height map of the last frames (puddles.hpp reads them
+// before this frame's are built).
+inline bool HeightMapReady() {
+  return state.near_map.srv.handle != 0u && state.map_age < kMaxMapAge;
 }
 
 inline bool ResourcesReady() {
@@ -474,6 +484,8 @@ inline void OnAoMainPassDrawn(reshade::api::command_list* cmd_list) {
   }
   ao_full::PushUavs(cmd_list, 0, {{0u}, {0u}, {0u}, {0u}, {0u}});
 
+  state.map_age = 0u;
+
   // Sky pass.
   scope.reset();
   scope.emplace(cmd_list, performance::SKY_SEARCH);
@@ -498,6 +510,9 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
   auto* device = queue->get_device();
   if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (state.map_age < kMaxMapAge) {
+    ++state.map_age;
+  }
   // The height maps exist only while the feature is on.
   if (Enabled() && state.near_map.resource.handle == 0u) {
     if (!ao_full::CreatePyramid(device, kHeightMapSize, kHeightMapSize, reshade::api::format::r32_uint, state.near_map)

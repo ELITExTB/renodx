@@ -55,6 +55,7 @@
 #include "./ui/menu.hpp"
 #include "./lighting/point_lights.hpp"
 #include "./materials/parallax.hpp"
+#include "./materials/puddles.hpp"
 #include "./materials/pupils.hpp"
 #include "./ao/sky_occlusion.hpp"
 #include "./tonemap/prism_custom.hpp"
@@ -152,6 +153,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list),
                     ao_full::CompositeBentNormalView(cmd_list));
   parallax::OnCompositeDraw(cmd_list, composite::state.bound);
+  puddles::OnBackgroundCompositeDraw(cmd_list);
   return true;
 }
 
@@ -225,10 +227,24 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x4C699FFE,
          .on_drawn =
              [](reshade::api::command_list* cmd_list) {
+               {
+                 const performance::Scope scope(cmd_list, performance::PUDDLES, puddles::Enabled());
+                 puddles::OnVelocityPassDrawn(cmd_list);
+               }
                const performance::Scope scope(cmd_list, performance::MOTION_BLUR, motion_blur::Enabled());
                motion_blur::OnVelocityPassDrawn(cmd_list);
              },
-     }},  // Velocity buffer (not replaced), camera only velocity behind it (motion blur split)
+     }},  // Velocity buffer (not replaced), the first pass after the G-buffer: rain puddles, then the
+          // camera only velocity (motion blur split)
+    {0xC47369C6,
+     {
+         .crc32 = 0xC47369C6,
+         .on_drawn =
+             [](reshade::api::command_list* cmd_list) {
+               const performance::Scope scope(cmd_list, performance::PUDDLES, puddles::Enabled());
+               puddles::OnDepthCopyDrawn(cmd_list);
+             },
+     }},  // Depth copy (not replaced), the one behind the water: water map of the rain puddles
     {0x18A005E9,
      {
          .crc32 = 0x18A005E9,
@@ -840,6 +856,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   bloom::Use(fdw_reason, &shader_injection);
   pupils::Use(fdw_reason, &shader_injection);
   parallax::Use(fdw_reason, &shader_injection);
+  puddles::Use(fdw_reason, &shader_injection);
   renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {

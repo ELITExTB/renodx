@@ -17,7 +17,7 @@ static const uint SKY_MAX_CASCADES = 8u;
 // Sky data (Buffer<float4>, written by sky_occlusion_build):
 //   [0-3]          rows of main view -> sky space
 //   [4], [5]       near, far map: xy center (sky space), z half extent (m)
-//   [6]            x vertical range (m)
+//   [6]            x vertical range (m), yzw the camera's world position (puddles_cover, a frame later)
 //   [8 + 4c .. +3] rows of cascade c clip -> sky space (all zero: cascade not captured)
 static const uint SKY_DATA_MAIN_VIEW = 0u;
 static const uint SKY_DATA_NEAR_MAP = 4u;
