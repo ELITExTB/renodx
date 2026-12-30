@@ -52,8 +52,11 @@ inline void OnDraw(reshade::api::command_list* cmd_list, bool replaced,
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
 
-  // Not bound (the replacement then doesn't draw, CompositeReady in addon.cpp) until all succeeded.
+  // Not bound (the replacement then only draws in an emergency, CompositeReady in addon.cpp) until all succeeded.
+  // It must not read what others left at the slots then.
   state.bound = false;
+  constexpr std::array<ID3D11ShaderResourceView*, 4> NO_VIEWS = {};
+  context->PSSetShaderResources(PROBE_SLOT, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
   ComPtr<ID3D11Buffer> ambient;
   UINT first_constant = 0u;
   UINT num_constants = 0u;  // 0: the whole buffer (D3D11.0 binding)

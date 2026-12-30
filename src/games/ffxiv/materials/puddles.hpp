@@ -207,6 +207,7 @@ inline void ReleaseTextures(reshade::api::device* device) {
   state.width = 0u;
   state.height = 0u;
   state.ran_this_frame = false;
+  state.has_covers = false;
 }
 
 // Remembers the scene's G-buffer for the next frame. The character window's preview draws the same
@@ -334,6 +335,7 @@ inline bool CameraJumped(ID3D11DeviceContext* context) {
 // velocity buffer (u0) are still bound.
 inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   if (!Enabled() || cmd_list->get_device() != state.device || state.ran_this_frame) return;
+  state.has_covers = false;  // still set after a frame without the tone map
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
       || state.water_pass.handle == 0u || state.vertex_shader == nullptr
       || ao_full::state.constants_layout.handle == 0u) {
