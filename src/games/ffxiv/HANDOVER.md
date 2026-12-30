@@ -305,6 +305,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - `scripts/build_parallax_pack.py` translates them, puts `TraceParallax` in place of every block and
   `EncodeParallaxShadow` around `o3.z`; it stops when a shader doesn't have exactly the known form.
   Candidates are found by the constant 42 or by a loop with `sample_d`, so a changed march is reported.
+  After changes to the patcher run `scripts/test_parallax_patcher.py <cso folder>` (2 s): it breaks some
+  shaders in the ways a game patch could, every one has to be refused.
   Improved Parallax off = the game's march; both switches off = the game's shaders.
 - **Self shadows**: the material marches from the hit towards the sun and stores 15 shadow levels in
   G-buffer 3 .z (RGBA16F) as sign and integer part, next to the sky visibility the game keeps there
@@ -316,8 +318,9 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   texture: compared by resource in both traces (title screen, character editor, Solution Nine). The
   decals that draw into G-buffer 3 there write 0 to .z, with the blend state of the solid materials.
 - Changes wait for the composite: a present between the materials and the composite (another window)
-  keeps everything. If the mod's composite can't draw (probes missing), the game's one reads packed
-  values for that one frame, then the shadows stop. Not handled further, never seen.
+  keeps everything. At the 8th one without a composite the scene is given up and the shadows stop.
+  If the mod's composite can't draw (probes missing), the game's one reads packed values for that one
+  frame, then the shadows stop; ReShade.log gets one warning. Not handled further, never seen.
 - The sun shaders read it at t25 (view kept from `0xADE72072`, which draws right before them). The sun
   direction the materials need is read back from the sun's constants, 3 frames old, in world space.
   No sun for 8 presents (interiors, loading): no shadows.

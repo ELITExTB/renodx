@@ -60,6 +60,7 @@ struct State {
   bool scene_open = false;  // materials wrote shadows, the composite hasn't drawn yet
   uint32_t scene_presents = 0u;  // while it is open
   bool composite_failed = false;
+  bool logged_composite_failure = false;
   uint32_t idle_sun = MAX_IDLE_PRESENTS;
   uint32_t idle_composite = MAX_IDLE_PRESENTS;
   uint32_t idle_gbuffer3 = MAX_IDLE_PRESENTS;
@@ -95,12 +96,13 @@ inline bool DecodeNeeded() {
   return ShadowsWanted() || injection->custom_parallax_shadow > 0.f;
 }
 
-inline bool OnMaterialReplace(reshade::api::command_list*) {
-  if (injection->custom_parallax_shadow > 0.f) {
+inline bool OnMaterialReplace(reshade::api::command_list* cmd_list) {
+  if (injection->custom_parallax_shadow <= 0.f) return injection->custom_parallax != 0.f;
+  // Not behind this frame's composite (idle 0 until the present): nothing would close the scene again.
+  if (state.idle_composite != 0u && cmd_list->get_device() == state.device) {
     state.scene_open = true;
-    return true;
   }
-  return injection->custom_parallax != 0.f;
+  return true;
 }
 
 inline bool OnSkyVisibilityReplace(reshade::api::command_list*) {
@@ -109,8 +111,9 @@ inline bool OnSkyVisibilityReplace(reshade::api::command_list*) {
 
 // SkyVisibility_0xADE72072, before the sun light: G-buffer 3 at t0.
 inline bool OnSkyVisibilityDraw(reshade::api::command_list* cmd_list) {
+  if (cmd_list->get_device() != state.device) return true;
   state.gbuffer3.Reset();
-  if (!DecodeNeeded() || cmd_list->get_device() != state.device) return true;
+  if (!DecodeNeeded()) return true;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   ComPtr<ID3D11ShaderResourceView> view;
   context->PSGetShaderResources(0u, 1u, &view);
@@ -186,20 +189,28 @@ inline void OnSunLightDrawn(reshade::api::command_list* cmd_list) {
 }
 
 // The composite draws: the mod's (it decodes the sky visibility) or, should that fail, the game's.
-inline void OnCompositeDraw(bool is_replaced) {
+inline void OnCompositeDraw(reshade::api::command_list* cmd_list, bool is_replaced) {
+  if (cmd_list->get_device() != state.device) return;
   state.scene_open = false;
+  state.scene_presents = 0u;
   if (is_replaced) {
     state.idle_composite = 0u;
-  } else if (DecodeNeeded()) {
-    state.composite_failed = true;
+    return;
   }
+  if (injection->custom_parallax_shadow <= 0.f) return;
+  state.composite_failed = true;
+  if (state.logged_composite_failure) return;
+  state.logged_composite_failure = true;
+  reshade::log::message(reshade::log::level::warning,
+                        "ffxiv: parallax shadows: the mod's composite couldn't draw, shadows stop (logged once)");
 }
 
-// Everything but the device, the buffers and the logged format: the sun has to be read anew.
+// Everything but the device, the buffers and what was logged: the sun has to be read anew.
 inline void ResetTracking() {
   state = {
       .device = state.device,
       .readback = std::move(state.readback),
+      .logged_composite_failure = state.logged_composite_failure,
       .logged_format = state.logged_format,
   };
   injection->custom_parallax_shadow = 0.f;
@@ -238,16 +249,14 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
   if (injection == nullptr || state.device == nullptr || queue->get_device() != state.device) return;
   // Between the materials and the composite: another window's present, nothing may change now.
-  // Limited, the composite can be missing (loading).
+  // Limited, the composite can be missing (loading): the scene is given up then.
   if (state.scene_open && ++state.scene_presents < MAX_IDLE_PRESENTS) return;
-  if (!ShadowsWanted()) {
+  if (state.scene_open || !ShadowsWanted()) {
     ResetTracking();
     return;
   }
   state.gbuffer3.Reset();
   state.copied_this_frame = false;
-  state.scene_open = false;
-  state.scene_presents = 0u;
   if (state.composite_failed) {
     state.composite_failed = false;
     state.idle_composite = MAX_IDLE_PRESENTS;

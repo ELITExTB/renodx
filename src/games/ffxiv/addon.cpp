@@ -151,7 +151,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list),
                     ao_full::CompositeBentNormalView(cmd_list));
-  parallax::OnCompositeDraw(composite::state.bound);
+  parallax::OnCompositeDraw(cmd_list, composite::state.bound);
   return true;
 }
 

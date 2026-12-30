@@ -142,9 +142,18 @@ def PatchParallaxHlsl(hlsl: str) -> str:
     name = f"_mod_layer{index}"
     if len(loops) == 2 and index == 1:
       shadow_weight = weight
-      assigned = re.findall(rf"^ *{re.escape(first_weight)} = (.*);$", hlsl[:edits[0][0]], re.M)
-      if not assigned or assigned[-1] != f"-{weight} + 1.0":
+      # Both layers' step counts use the first weight, the second one is only its source.
+      complement = list(re.finditer(rf"^ *{re.escape(first_weight)} = -{re.escape(weight)} \+ 1\.0;$",
+                                    hlsl[:edits[0][0]], re.M))
+      if not complement:
         raise ValueError(f"the layer weights {first_weight} and {weight} aren't complementary")
+      One(re.compile(rf" = -{re.escape(first_weight)} \+ 1\.0;"), hlsl[edits[0][0]:edits[0][1]], "first layer's weight")
+      first_register, first_component = first_weight.split(".")
+      squared = One(re.compile(rf"^ *({first_register}\.\w*{first_component}\w*) = -\1 \* \1 \+ \(float2\)\(1\.0\);$", re.M),
+                    block[:axes.start()], "second layer's weight")
+      if (Writes(hlsl[complement[-1].end():start], first_weight) or Writes(hlsl[complement[-1].end():start], weight)
+          or Writes(block[:squared.start()], first_weight)):
+        raise ValueError(f"the layer weights {first_weight} and {weight} change before their use")
     first_weight = weight
     edits.append((start, end,
                   f"const ParallaxHit {name} = TraceParallax(\n"
