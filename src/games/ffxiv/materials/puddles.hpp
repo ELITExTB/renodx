@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <utility>
 
@@ -69,6 +70,15 @@ inline constexpr UINT SKY_VISIBILITY_SLOT = 1u;  // CS slot of the velocity pass
 inline constexpr float SNOW_SECONDS = 90.f;  // from bare ground to a full cover, and back
 inline constexpr float SNOW_PAUSE = 10.f;  // seconds without flakes until it melts: their place may not see the sky
 inline constexpr float SNOW_SCENE_START = 3.f;  // seconds: snow falling by then has been falling for long
+// Another place: the camera moved farther than this in a frame, in meters. A teleport has no pause in the scene's
+// passes, the game draws on while it loads. Also far cuts of cutscenes.
+inline constexpr float CAMERA_JUMP = 50.f;
+inline constexpr UINT CAMERA_ROWS_OFFSET = 3u * 16u;  // of the camera (b0): 3 rows, their .w is its place
+inline constexpr UINT CAMERA_ROWS_BYTES = 3u * 16u;
+// Seconds of flakes in another place: bare until the first, covered a second later; until the second one the snow
+// goes at once when they stop.
+inline constexpr float SNOW_ARRIVAL_DELAY = 0.5f;
+inline constexpr float SNOW_ARRIVAL_END = 3.f;
 inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (ssr_common.hlsli)
 
 struct State {
@@ -108,6 +118,10 @@ struct State {
   // buffers in between.
   ComPtr<ID3D11Buffer> scene_constants;
   bool scene_constants_ready = false;
+  std::array<ComPtr<ID3D11Buffer>, 4> camera_readback;  // ring, read when it comes around again
+  uint32_t camera_copies = 0u;
+  std::array<float, 3> camera = {};  // its place, a few frames ago
+  bool has_camera = false;
   uint32_t width = 0u;  // of the scene (velocity buffer) and the mask
   uint32_t height = 0u;
   uint32_t idle_presents = 0u;  // since the last scene
@@ -119,6 +133,8 @@ struct State {
   std::chrono::steady_clock::time_point scene_start;
   std::chrono::steady_clock::time_point last_snow;  // last draw of the game's flakes
   float snow = 0.f;  // 0..1, how much of it lies on the ground
+  bool is_snow_arriving = false;  // another place, not known yet whether it was snowing there before
+  float arrival_seconds = 0.f;  // of flakes in it
   bool rain_cover_bound = false;
 };
 
@@ -148,6 +164,16 @@ inline reshade::api::resource_view DebugView() {
   return injection->custom_snow_level > 0.f ? state.snow_mask.srv : reshade::api::resource_view{0u};
 }
 
+// What covers the ground this frame, for the parallax relief's sun shadows: puddles_mask and snow_mask, null: none.
+inline std::array<ID3D11ShaderResourceView*, 2> CoverViews() {
+  if (!state.ran_this_frame) return {};
+  return {
+      reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
+      (injection->custom_snow_level > 0.f ? reinterpret_cast<ID3D11ShaderResourceView*>(state.snow_mask.srv.handle)
+                                          : nullptr),
+  };
+}
+
 inline void ReleaseGameViews() {
   state.gbuffer = {};
   state.gbuffer_targets = {};
@@ -155,20 +181,24 @@ inline void ReleaseGameViews() {
   state.scene_constants_ready = false;
 }
 
-inline void ReleaseTextures(reshade::api::device* device) {
-  ReleaseGameViews();
+inline void ReleaseWorldMaps(reshade::api::device* device) {
   ao_full::DestroyTexture(device, state.cover_height);
   ao_full::DestroyTexture(device, state.cover_tile);
   ao_full::DestroyTexture(device, state.ground);
   ao_full::DestroyTexture(device, state.ground_candidates);
   ao_full::DestroyTexture(device, state.flatness);
   ao_full::DestroyTexture(device, state.water);
-  ao_full::DestroyTexture(device, state.mask);
-  ao_full::DestroyTexture(device, state.ripples);
-  ao_full::DestroyTexture(device, state.snow_mask);
   ao_full::DestroyTexture(device, state.snow_roofs);
   ao_full::DestroyTexture(device, state.snow_roofs_seen);
   ao_full::DestroyTexture(device, state.snow_roofs_tile);
+}
+
+inline void ReleaseTextures(reshade::api::device* device) {
+  ReleaseGameViews();
+  ReleaseWorldMaps(device);
+  ao_full::DestroyTexture(device, state.mask);
+  ao_full::DestroyTexture(device, state.ripples);
+  ao_full::DestroyTexture(device, state.snow_mask);
   state.width = 0u;
   state.height = 0u;
   state.ran_this_frame = false;
@@ -251,6 +281,50 @@ inline bool CopySceneConstants(ID3D11DeviceContext* context) {
   return true;
 }
 
+// The camera's place out of the scene constants into the ring.
+inline void CopyCamera(ID3D11DeviceContext* context) {
+  auto& readback = state.camera_readback[state.camera_copies % state.camera_readback.size()];
+  if (readback == nullptr) {
+    ComPtr<ID3D11Device> device;
+    context->GetDevice(&device);
+    const D3D11_BUFFER_DESC desc = {
+        .ByteWidth = CAMERA_ROWS_BYTES,
+        .Usage = D3D11_USAGE_STAGING,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_READ,
+    };
+    if (FAILED(device->CreateBuffer(&desc, nullptr, &readback))) return;
+  }
+  constexpr D3D11_BOX ROWS = {
+      .left = CAMERA_ROWS_OFFSET,
+      .top = 0u,
+      .front = 0u,
+      .right = CAMERA_ROWS_OFFSET + CAMERA_ROWS_BYTES,
+      .bottom = 1u,
+      .back = 1u,
+  };
+  context->CopySubresourceRegion(readback.Get(), 0u, 0u, 0u, 0u, state.scene_constants.Get(), 0u, &ROWS);
+  ++state.camera_copies;
+}
+
+// Reads the ring's oldest copy, not waited for. Whether the camera is in another place than in the one before.
+inline bool CameraJumped(ID3D11DeviceContext* context) {
+  if (state.camera_copies < state.camera_readback.size()) return false;
+  auto* readback = state.camera_readback[state.camera_copies % state.camera_readback.size()].Get();
+  D3D11_MAPPED_SUBRESOURCE mapped = {};
+  if (FAILED(context->Map(readback, 0u, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped))) return false;
+  std::array<float, CAMERA_ROWS_BYTES / sizeof(float)> rows;
+  std::memcpy(rows.data(), mapped.pData, CAMERA_ROWS_BYTES);
+  context->Unmap(readback, 0u);
+  const std::array<float, 3> camera = {rows[3], rows[7], rows[11]};
+  const float distance = std::hypot(camera[0] - state.camera[0], camera[1] - state.camera[1],
+                                    camera[2] - state.camera[2]);
+  if (!std::isfinite(distance)) return false;
+  const bool has_jumped = state.has_camera && distance > CAMERA_JUMP;
+  state.camera = camera;
+  state.has_camera = true;
+  return has_jumped;
+}
+
 // Behind the game's velocity pass 0x4C699FFE: camera (b0), screen size (b1), depth (t0) and the
 // velocity buffer (u0) are still bound.
 inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
@@ -267,17 +341,25 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   const auto desc = device->get_resource_desc(device->get_resource_from_view(velocity));
   if (desc.texture.width != state.width || desc.texture.height != state.height) {
     ReleaseTextures(device);
+    state.width = desc.texture.width;
+    state.height = desc.texture.height;
+  }
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  const bool has_jumped = CameraJumped(context);
+  if (has_jumped) {
+    ReleaseWorldMaps(device);
+  }
+  if (state.ground.uav.handle == 0u) {
     if (!ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint, state.ground)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
                                    state.ground_candidates)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
                                    state.flatness)
-        || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint, state.water)) {
+        || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
+                                   state.water)) {
       ReleaseTextures(device);
       return;
     }
-    state.width = desc.texture.width;
-    state.height = desc.texture.height;
     state.idle_presents = MAX_IDLE_PRESENTS;  // clears the new maps
   }
   // The textures in the scene's size only for what is switched on. What fails here doesn't stop the other effect.
@@ -304,18 +386,20 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   }
   if (state.gbuffer_targets[0] == nullptr) return;  // from this frame's composite on
 
-  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   // The game's bindings back at the end, also behind the draw: binding the G-buffer as render targets
   // takes it off the compute slots the game reads it at.
   const ComputeBackup compute_backup(cmd_list);
   state.scene_depth.Reset();
   state.scene_constants_ready = CopySceneConstants(context);
   if (state.scene_constants_ready) {
+    CopyCamera(context);
     context->CSGetShaderResources(0u, 1u, &state.scene_depth);
   }
   const auto now = std::chrono::steady_clock::now();
   const float seconds = std::chrono::duration<float>(now - state.last_run).count();
   injection->custom_puddle_seconds = std::min(seconds, 0.1f);
+  // Drawn behind this pass. By frames too: loading makes some very long.
+  const bool has_flakes = state.last_snow > state.last_run || now - state.last_snow < std::chrono::milliseconds(100);
   state.last_run = now;
   state.frame = (state.frame + 1u) % 240u;  // whole rounds of all patterns the shaders take from it
   injection->custom_puddle_frame = static_cast<float>(state.frame);
@@ -327,13 +411,30 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
                                             RIPPLE_TIME_WRAP);
   if (state.idle_presents >= MAX_IDLE_PRESENTS) {
     state.scene_start = now;
-    state.snow = 0.f;
+    state.is_snow_arriving = true;
+    state.arrival_seconds = 0.f;
+    if (!has_jumped) {  // else it stays until the flakes tell: a cutscene's cut
+      state.snow = 0.f;
+    }
   }
-  const bool snowing = state.last_snow > state.scene_start
-                       && std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
-  if (snowing && std::chrono::duration<float>(now - state.scene_start).count() < SNOW_SCENE_START) {
-    state.snow = 1.f;
+  const bool has_snowed = state.last_snow > state.scene_start;
+  if (state.is_snow_arriving) {
+    if (has_snowed && has_flakes) {
+      state.arrival_seconds += injection->custom_puddle_seconds;
+      state.is_snow_arriving = state.arrival_seconds < SNOW_ARRIVAL_END;
+      state.snow = std::max(state.snow, std::clamp(state.arrival_seconds - SNOW_ARRIVAL_DELAY, 0.f, 1.f));
+    } else if (has_snowed) {  // they were the last place's
+      state.scene_start = now;
+      state.arrival_seconds = 0.f;
+      state.snow = 0.f;
+    } else {
+      state.is_snow_arriving = std::chrono::duration<float>(now - state.scene_start).count() < SNOW_SCENE_START;
+      if (!has_flakes) {
+        state.snow = 0.f;
+      }
+    }
   } else {
+    const bool snowing = has_snowed && std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
     state.snow = std::clamp(state.snow + ((snowing ? seconds : -seconds) / SNOW_SECONDS), 0.f, 1.f);
   }
   ComPtr<ID3D11ShaderResourceView> sky_visibility;
@@ -404,7 +505,8 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     }
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
     ao_full::PushSrvs(cmd_list, 21u, {to_view(state.gbuffer[1]), to_view(state.gbuffer[3]), state.cover_height.srv,
-                                      state.cover_tile.srv, state.flatness.srv, state.water.srv, state.ground.srv});
+                                      state.cover_tile.srv, state.flatness.srv, state.water.srv, state.ground.srv,
+                                      to_view(sky_visibility)});
     if (has_puddles) {
       ao_full::PushUavs(cmd_list, 0u, {state.mask.uav, state.ripples.uav});
       ao_full::Dispatch(cmd_list, state.mask_pass, state.width, state.height);
@@ -416,7 +518,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
       ao_full::Dispatch(cmd_list, state.snow_pass, state.width, state.height);
       ao_full::PushUavs(cmd_list, 0u, {{0u}});
     }
-    ao_full::PushSrvs(cmd_list, 20u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
+    ao_full::PushSrvs(cmd_list, 20u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
   }
 
   const D3D11StateBackup state_backup(context);

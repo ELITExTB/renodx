@@ -92,7 +92,8 @@ inline void Unload(Pack* pack, std::string status_text = "not installed") {
 }
 
 inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, const char* display_name,
-                 uint32_t expected_type, uint32_t allowed_flags, const char* fallback_label) {
+                 uint32_t expected_type, uint32_t allowed_flags, const char* fallback_label,
+                 uint32_t min_pack_version = 1u) {
   if (pack == nullptr) return;
   const std::string fallback = (fallback_label != nullptr && fallback_label[0] != '\0'
                                     ? " (" + std::string(fallback_label) + ")"
@@ -162,6 +163,17 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
       reshade::log::message(reshade::log::level::warning,
                             ("ffxiv: " + rel_path + " is " + version_text + ", this add-on needs v"
                              + std::to_string(kAbiVersion) + ".x; update " + update)
+                                .c_str());
+      return;
+    }
+
+    if (header.pack_version < min_pack_version) {
+      const std::string needed_text = "v" + std::to_string(kAbiVersion) + "." + std::to_string(min_pack_version);
+      pack->status = version_text + " is too old for this add-on (needs " + needed_text + ") — update "
+                     + std::string(display_name) + fallback;
+      reshade::log::message(reshade::log::level::warning,
+                            ("ffxiv: " + rel_path + " is " + version_text + ", this add-on needs " + needed_text
+                             + "; update the pack")
                                 .c_str());
       return;
     }

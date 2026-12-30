@@ -1974,6 +1974,18 @@ inline renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "WeatherFollowRelief",
+        .binding = &parallax::setting_follow_relief,
+        .default_value = 70.f,
+        .label = "Follow Relief",
+        .section = "Puddles and Snow (Experimental)",
+        .tooltip = "Water and snow gather in the joints between the stones first and leave their tops for last\n"
+                   "(0 = off). Only on floors with the game's parallax mapping. Requires renodx\\ffxiv-parallax.pak.",
+        .max = 100.f,
+        .is_enabled = []() { return parallax::pack.Loaded() && puddles::Enabled(); },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "ReactivePupils",
         .binding = &pupils::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,

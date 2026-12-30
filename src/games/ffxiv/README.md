@@ -252,6 +252,12 @@ none. Surface only: no real height and no footprints. Off by default.
 | Snow Cover | Off | Snow stays on the ground, grass, roofs and rocks while it snows. Sky Occlusion keeps it out from under roofs, bridges and trees; without it only the game's rough idea of where the sky is visible does. |
 | Snow Amount | 80 | How much of the level ground is white in the end. 100 = a closed cover. |
 
+### Puddles and snow (Experimental)
+
+| Setting | Default | What it does |
+|---|---|---|
+| Follow Relief | 70 | Water and snow gather in the joints between the stones first and leave their tops for last. 0 = off. Only on floors with the game's parallax mapping, needs `renodx\ffxiv-parallax.pak` v1.2. |
+
 ### Characters
 
 | Setting | Default | What it does |

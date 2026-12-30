@@ -37,6 +37,9 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Snow Cover** (Weather page, off by default): snow stays on everything that faces the sky while the game
   lets it snow, grows in patches within about 90 seconds and melts afterwards. Not under roofs, bridges and
   trees (needs Sky Occlusion), on water or characters.
+- **Follow Relief** (Weather page): puddles and snow gather in the joints between the stones first and leave
+  their tops for last, on floors with the game's parallax mapping. Needs `renodx\ffxiv-parallax.pak` v1.2;
+  older parallax packs are no longer loaded.
 - **Rain Puddles** (Weather page, off by default): puddles on level ground while it rains, on every
   ground of the world, following the game's own wetness. They mirror the scene with Screen Space
   Reflections on, and rain drops leave rings in them (Rain Ripples) instead of the game's splashes.

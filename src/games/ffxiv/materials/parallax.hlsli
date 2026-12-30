@@ -2,15 +2,18 @@
 #define SRC_GAMES_FFXIV_MATERIALS_PARALLAX_HLSLI_
 // Parallax occlusion mapping of the background materials (renodx\ffxiv-parallax.pak): the game's own
 // march, optionally improved, and sun shadows inside the relief. scripts/build_parallax_pack.py puts
-// TraceParallax in place of the game's block, once per texture layer.
+// TraceParallax in place of the game's block, once per texture layer. It also tells how high the pixel lies in
+// the relief, for puddles and snow.
 
 #include "./parallax_shadow.hlsli"
+
+static const float RELIEF_CONTRAST = 3.f;  // a joint is a third of the height map's range below the stones around it
 
 struct ParallaxHit {
   float2 offset;  // added to the uv
   float cavity;   // the game's darkening of hollows, 0..1
   float shadow;   // sun shadow by the relief, 0..1
-  float height;   // of the relief at the hit, -0.5..0.5 (0: the mesh's surface)
+  float height;   // of the relief against its surroundings, -1 (joint)..1, 0: flat or not known
 };
 
 // uv, uv_ddx, uv_ddy: undisplaced. view, sun: towards the camera / the sun along the axes of the uv
@@ -80,8 +83,8 @@ ParallaxHit TraceParallax(Texture2D<float4> normal_map, SamplerState normal_samp
     }
     const float over = above.x - above.y;
     const float under = below.x - below.y;
-    hit.height = (over == under ? -0.5f : (below.x * over - above.x * under) / (over - under));
-    hit.offset = hit.height * fade * slope;
+    const float height = (over == under ? -0.5f : (below.x * over - above.x * under) / (over - under));
+    hit.offset = height * fade * slope;
 
     const float2 cavity_uv = uv + hit.offset;
     const float corners = normal_map.SampleLevel(normal_sampler, cavity_uv, mip, int2(-1, -1)).z
@@ -92,6 +95,11 @@ ParallaxHit TraceParallax(Texture2D<float4> normal_map, SamplerState normal_samp
     hit.cavity = saturate((corners - center * 4.f) * scale * 70.f);
     if (improved) {
       hit.cavity *= 1.f - smoothstep(3.f, max_mip, mip);  // the game cuts it off at its last mip
+    }
+    if (CUSTOM_PARALLAX_HEIGHT > 0.f) {
+      // The surroundings: an eighth of the texture, some stones with their joints.
+      const float mean = normal_map.SampleLevel(normal_sampler, cavity_uv, max(log2(max(size.x, size.y)) - 3.f, mip)).z;
+      hit.height = clamp((center - mean) * RELIEF_CONTRAST, -1.f, 1.f) * (1.f - flatness) * saturate(fade);
     }
     hit.offset *= saturate(n_dot_v * 5.f);
 

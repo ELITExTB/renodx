@@ -142,7 +142,7 @@ void main(
   r4.xyzw = g_SamplerGBuffer1_T.Sample(g_SamplerGBuffer1_S_s, r0.xy).xyzw;
   r5.xyz = g_SamplerGBuffer2_T.Sample(g_SamplerGBuffer2_S_s, r0.xy).xyz;
   r6.zw = g_SamplerGBuffer3_T.Sample(g_SamplerGBuffer3_S_s, r0.xy).zw;
-  if (CUSTOM_PARALLAX_SHADOW > 0.f) r6.z = LoadSkyVisibility(g_SamplerGBuffer3_T, r0.xy);  // mod: also holds the parallax shadows
+  if (CUSTOM_PARALLAX_SHADOW > 0.f || CUSTOM_PARALLAX_HEIGHT > 0.f) r6.z = LoadSkyVisibility(g_SamplerGBuffer3_T, r0.xy);  // mod: also holds the parallax shadows and heights
   r7.xyzw = g_SamplerGBuffer4_T.Sample(g_SamplerGBuffer4_S_s, r0.xy).xyzw;
   r8.xyz = r5.xyz * r5.xyz;
   r7.xyz = r7.xyz * r7.xyz;

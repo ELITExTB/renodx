@@ -6,10 +6,12 @@
 // Their shape is noise fixed in the world; more wetness raises the water, slopes lower it. The slope is
 // taken over a meter (flatness map): per pixel it jumps between the triangles of uneven ground, whose edges
 // then cut straight through the puddles, and around the pixel on screen it depends on the view.
+// Water fills the joints of the parallax relief first and leaves the stones for last.
 //
 // Out: x puddle, y share of the wetness to take away, z puddle where G-buffer 4 holds a second normal,
 // w the game's wetness (debug view).
 #include "../core/reflection_normal.hlsli"
+#include "./parallax_shadow.hlsli"
 #include "./puddles_common.hlsli"
 #include "./puddles_cover_map.hlsli"
 #include "./puddles_noise.hlsli"
@@ -20,6 +22,7 @@ Texture2D<float4> g_GBuffer1T : register(t21);
 Texture2D<float4> g_GBuffer4T : register(t22);
 Texture2D<uint> g_FlatnessT : register(t25);  // puddles_flatness
 Texture2D<uint> g_GroundT : register(t27);    // puddles_ground, the ground the flatness belongs to
+Texture2D<float4> g_GBuffer3T : register(t28);
 RWTexture2D<float4> u_mask : register(u0);
 RWTexture2D<float2> u_ripples : register(u1);  // world x and z of the water's normal, by RIPPLE_NORMAL
 
@@ -113,12 +116,15 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   float puddle = 0.f;
   if (level > 0.f && footprint < 2.f) {
     const float ground_height = GroundHeight(world.xz / CUSTOM_PUDDLE_SIZE, footprint);
-    if (level + ground_height > 1.f) {  // under water if it is level
+    // Fades in with the first water: no wet joints on dry ground.
+    const float water = level - DecodeParallax(g_GBuffer3T.Load(int3(pixel, 0)).z).height * CUSTOM_PARALLAX_HEIGHT
+                                    * RELIEF_DEPTH * saturate(level * 4.f);
+    if (water + ground_height > 1.f) {  // under water if it is level
       float flatness;
       if (!GroundFlatness(world, flatness)) {
         flatness = SlopeFlatness(normal.xz / normal.y);
       }
-      puddle = smoothstep(0.f, 0.05f + footprint, level * flatness - 1.f + ground_height) * saturate(2.f - footprint)
+      puddle = smoothstep(0.f, 0.05f + footprint, water * flatness - 1.f + ground_height) * saturate(2.f - footprint)
                * (1.f - Submerged(world));
     }
   }

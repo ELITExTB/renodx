@@ -168,7 +168,7 @@ struct ShaderInjectData {
   float custom_puddle_ripples;  // 0..1, set by the addon: strength of the rain drops' rings, 0 without rain
   float custom_puddle_time;     // set by the addon: seconds, 0..64 around and around
   float custom_snow_level;      // 0..1, set by the addon: share of the ground under snow
-  float custom_pad_2;
+  float custom_parallax_height;  // 0..1, set by the addon: how much puddles and snow follow the relief, 0: not written
   float custom_pad_3;
 };
 
@@ -242,6 +242,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_PARALLAX            shader_injection.custom_parallax
 #define CUSTOM_PARALLAX_DEPTH      shader_injection.custom_parallax_depth
 #define CUSTOM_PARALLAX_SHADOW     shader_injection.custom_parallax_shadow
+#define CUSTOM_PARALLAX_HEIGHT     shader_injection.custom_parallax_height
 #define CUSTOM_PUDDLE_AMOUNT       shader_injection.custom_puddle_amount
 #define CUSTOM_PUDDLE_SIZE         shader_injection.custom_puddle_size
 #define CUSTOM_PUDDLE_DRY          shader_injection.custom_puddle_dry

@@ -1,16 +1,19 @@
 /*
  * Parallax occlusion mapping of the background materials (external renodx\ffxiv-parallax.pak): a
- * better march than the game's and sun shadows inside the relief, each with its own switch.
+ * better march than the game's and sun shadows inside the relief, each with its own switch, and the
+ * relief's height for rain puddles and snow (puddles.hpp).
  *
- * The materials trace towards the sun (parallax.hlsli) and leave the shadow in G-buffer 3 .z next to
+ * The materials trace towards the sun (parallax.hlsli) and leave shadow and height in G-buffer 3 .z next to
  * the sky visibility the game keeps there (parallax_shadow.hlsli). Its two readers decode it: the
  * background composite (Composite_0x3ED01E99) and SkyVisibility_0xADE72072, which runs right before
  * the sun light and already binds G-buffer 3; its view is kept for the sun shaders (t25).
  * The materials draw before the sun, so they get its direction from a few frames ago: read back from
  * the sun's constants into world space (it moves slowly, the camera's rotation is taken out).
  * Shadows are only written (custom_parallax_shadow > 0, changed at present) while both readers ran
- * replaced a moment ago, the sun is known and the G-buffer is RGBA16F. Should the mod's composite fail
- * in a frame that already has them, the game's one reads the packed values; they stop with that frame.
+ * replaced a moment ago, the sun is known and the G-buffer is RGBA16F. The heights
+ * (custom_parallax_height) need the composite and the format only: they stay without a sun. Should the
+ * mod's composite fail in a frame that already has them, the game's one reads the packed values; they
+ * stop with that frame.
  */
 
 #pragma once
@@ -31,12 +34,14 @@
 
 #include "../core/shader_pack.hpp"
 #include "../shared.h"
+#include "./puddles.hpp"
 
 namespace parallax {
 
 using Microsoft::WRL::ComPtr;
 
-inline constexpr UINT SUN_SHADOW_SLOT = 25u;  // parallax_sun_shadow.hlsli
+inline constexpr UINT SUN_SHADOW_SLOT = 25u;  // parallax_sun_shadow.hlsli: G-buffer 3, puddles, snow
+inline constexpr uint32_t MIN_PACK_VERSION = 2u;  // older ones write G-buffer 3 .z differently
 inline constexpr UINT CAMERA_SLOT = 1u;       // of the sun shaders: g_CameraParameter, m_InverseViewMatrix
 inline constexpr UINT CAMERA_OFFSET = 48u;
 inline constexpr UINT CAMERA_BYTES = 48u;
@@ -57,7 +62,7 @@ struct State {
   uint32_t read_copies = 0u;
   bool copied_this_frame = false;
   bool sun_bound = false;
-  bool scene_open = false;  // materials wrote shadows, the composite hasn't drawn yet
+  bool scene_open = false;  // materials wrote shadows or heights, the composite hasn't drawn yet
   uint32_t scene_presents = 0u;  // while it is open
   bool composite_failed = false;
   bool logged_composite_failure = false;
@@ -73,6 +78,7 @@ inline shader_pack::Pack pack;
 inline ShaderInjectData* injection = nullptr;
 inline float setting_shadows = 0.f;
 inline float setting_shadow_strength = 100.f;  // percent
+inline float setting_follow_relief = 0.7f;
 
 inline const std::string& StatusText() {
   return pack.StatusText();
@@ -84,20 +90,30 @@ inline void Unload(std::string status_text = "not installed (vanilla parallax)")
 
 inline void Load(HMODULE addon_module) {
   shader_pack::Load(&pack, addon_module, L"ffxiv-parallax.pak", "ffxiv-parallax.pak",
-                    shader_pack::kTypeParallax, 0u, "vanilla parallax");
+                    shader_pack::kTypeParallax, 0u, "vanilla parallax", MIN_PACK_VERSION);
 }
 
 inline bool ShadowsWanted() {
   return pack.Loaded() && setting_shadows != 0.f && setting_shadow_strength > 0.f;
 }
 
-// Whether G-buffer 3 .z may hold shadows, so its readers have to decode it.
+// Heights for the rain puddles and the snow cover.
+inline bool HeightsWanted() {
+  return pack.Loaded() && setting_follow_relief > 0.f && puddles::Enabled();
+}
+
+// Whether the materials write shadows or heights into G-buffer 3 .z.
+inline bool Encoding() {
+  return injection->custom_parallax_shadow > 0.f || injection->custom_parallax_height > 0.f;
+}
+
+// Whether G-buffer 3 .z may hold them, so its readers have to decode it.
 inline bool DecodeNeeded() {
-  return ShadowsWanted() || injection->custom_parallax_shadow > 0.f;
+  return ShadowsWanted() || HeightsWanted() || Encoding();
 }
 
 inline bool OnMaterialReplace(reshade::api::command_list* cmd_list) {
-  if (injection->custom_parallax_shadow <= 0.f) return injection->custom_parallax != 0.f;
+  if (!Encoding()) return injection->custom_parallax != 0.f;
   // Not behind this frame's composite (idle 0 until the present): nothing would close the scene again.
   if (state.idle_composite != 0u && cmd_list->get_device() == state.device) {
     state.scene_open = true;
@@ -123,7 +139,9 @@ inline bool OnSkyVisibilityDraw(reshade::api::command_list* cmd_list) {
   if (desc.Format != state.logged_format) {
     state.logged_format = desc.Format;
     const std::string message = "ffxiv: parallax shadows: G-buffer 3 has format " + std::to_string(desc.Format)
-                                + (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ? "" : " (not supported, shadows stay off)");
+                                + (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT
+                                       ? ""
+                                       : " (not supported, shadows and heights stay off)");
     reshade::log::message(reshade::log::level::info, message.c_str());
   }
   if (desc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT) return true;
@@ -153,12 +171,15 @@ inline bool CopyConstants(ID3D11DeviceContext* context, UINT slot, UINT offset, 
   return true;
 }
 
-// Sun light draws of the opaque scene: binds G-buffer 3 and copies the first one's direction.
+// Sun light draws of the opaque scene: binds G-buffer 3 with what covers the relief and copies the first one's
+// direction.
 inline void OnSunLightDraw(reshade::api::command_list* cmd_list) {
   if (!DecodeNeeded() || cmd_list->get_device() != state.device) return;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   // Also without a G-buffer: whatever the game left at the slot must not be read.
-  context->PSSetShaderResources(SUN_SHADOW_SLOT, 1u, state.gbuffer3.GetAddressOf());
+  const auto covers = puddles::CoverViews();
+  const std::array<ID3D11ShaderResourceView*, 3> views = {state.gbuffer3.Get(), covers[0], covers[1]};
+  context->PSSetShaderResources(SUN_SHADOW_SLOT, static_cast<UINT>(views.size()), views.data());
   state.sun_bound = true;
   if (state.gbuffer3 == nullptr || state.copied_this_frame) return;
 
@@ -184,8 +205,8 @@ inline void OnSunLightDrawn(reshade::api::command_list* cmd_list) {
   if (!state.sun_bound) return;
   state.sun_bound = false;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  ID3D11ShaderResourceView* const null_view = nullptr;
-  context->PSSetShaderResources(SUN_SHADOW_SLOT, 1u, &null_view);
+  constexpr std::array<ID3D11ShaderResourceView*, 3> NO_VIEWS = {};
+  context->PSSetShaderResources(SUN_SHADOW_SLOT, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
 }
 
 // The composite draws: the mod's (it decodes the sky visibility) or, should that fail, the game's.
@@ -197,12 +218,13 @@ inline void OnCompositeDraw(reshade::api::command_list* cmd_list, bool is_replac
     state.idle_composite = 0u;
     return;
   }
-  if (injection->custom_parallax_shadow <= 0.f) return;
+  if (!Encoding()) return;
   state.composite_failed = true;
   if (state.logged_composite_failure) return;
   state.logged_composite_failure = true;
   reshade::log::message(reshade::log::level::warning,
-                        "ffxiv: parallax shadows: the mod's composite couldn't draw, shadows stop (logged once)");
+                        "ffxiv: parallax shadows: the mod's composite couldn't draw, "
+                        "shadows and heights stop (logged once)");
 }
 
 // Everything but the device, the buffers and what was logged: the sun has to be read anew.
@@ -214,6 +236,7 @@ inline void ResetTracking() {
       .logged_format = state.logged_format,
   };
   injection->custom_parallax_shadow = 0.f;
+  injection->custom_parallax_height = 0.f;
   injection->custom_parallax_sun_x = 0.f;
   injection->custom_parallax_sun_y = 0.f;
   injection->custom_parallax_sun_z = 0.f;
@@ -251,7 +274,7 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
   // Between the materials and the composite: another window's present, nothing may change now.
   // Limited, the composite can be missing (loading): the scene is given up then.
   if (state.scene_open && ++state.scene_presents < MAX_IDLE_PRESENTS) return;
-  if (state.scene_open || !ShadowsWanted()) {
+  if (state.scene_open || (!ShadowsWanted() && !HeightsWanted())) {
     ResetTracking();
     return;
   }
@@ -278,8 +301,12 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
   }
 
   const bool has_sun = state.sun != std::array<float, 3>{};
-  injection->custom_parallax_shadow = ((has_composite && has_gbuffer3 && has_sun)
+  injection->custom_parallax_shadow = ((ShadowsWanted() && has_composite && has_gbuffer3 && has_sun)
                                            ? setting_shadow_strength / 100.f
+                                           : 0.f);
+  injection->custom_parallax_height = ((HeightsWanted() && has_composite
+                                        && state.logged_format == DXGI_FORMAT_R16G16B16A16_FLOAT)
+                                           ? setting_follow_relief
                                            : 0.f);
   injection->custom_parallax_sun_x = state.sun[0];
   injection->custom_parallax_sun_y = state.sun[1];

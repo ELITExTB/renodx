@@ -303,14 +303,16 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   `(8 + 42 * (1 - N.V)^2) / (mip + 1)` steps (fewer for flat reliefs and weak layers), one secant step,
   only below mip 3.5 with an unclamped smoothstep fade from mip 0.5, and a cavity term from 4 texels.
 - `scripts/build_parallax_pack.py` translates them, puts `TraceParallax` in place of every block and
-  `EncodeParallaxShadow` around `o3.z`; it stops when a shader doesn't have exactly the known form.
+  `EncodeParallax` around `o3.z`; it stops when a shader doesn't have exactly the known form.
   Candidates are found by the constant 42 or by a loop with `sample_d`, so a changed march is reported.
   After changes to the patcher run `scripts/test_parallax_patcher.py <cso folder>` (2 s): it breaks some
   shaders in the ways a game patch could, every one has to be refused.
   Improved Parallax off = the game's march; both switches off = the game's shaders.
 - **Self shadows**: the material marches from the hit towards the sun and stores 15 shadow levels in
-  G-buffer 3 .z (RGBA16F) as sign and integer part, next to the sky visibility the game keeps there
-  (error up to 0.004). Only two shaders read .z, both decode it: the composite (replaced while the
+  G-buffer 3 .z (RGBA16F), next to the sky visibility the game keeps there (error up to 0.004) and the
+  relief's height. All half floats from 2 up are in use (16 x 15 x 128 values), the channel is full.
+  Pixels with neither shadow nor height keep the game's value. Packs before v1.2 wrote it differently:
+  `MIN_PACK_VERSION` refuses them. Only two shaders read .z, both decode it: the composite (replaced while the
   shadows are on) and `SkyVisibility_0xADE72072`. A new reader after a game patch would see values
   outside 0..1: check the G-buffer 3 readers in the new dump. The albedo's alpha isn't free (dither
   resolve `0x1BD53681` and TSCMAA `0x7CF8E3A9` read it).
@@ -400,16 +402,34 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (60 random inputs each; 1 or 2 pixels in a million at the threshold of a discard differ). Mask without
   rings unchanged bit for bit, rings +0.11 ms at Amount 40, +0.18 with everything under water.
 - **In game** (Tom, Dec 30, 2026): roofs, rings and the splashes on puddles; again after the review.
-- **Next**: the joints from the parallax
-  height for puddles and snow together (`ParallaxHit.height`; needs a new parallax pack, once; G-buffer 2 .w
-  is free for it). Lit rain drops last.
+- **Next**: lit rain drops.
+
+### Follow Relief: puddles and snow in the joints (Dec 2026)
+- `TraceParallax` compares the height map at the hit with its mean over an eighth of the texture (one more
+  sample per layer): -1 joint .. 1, 0 where it is flat, unknown or too far. In G-buffer 3 .z, see Self shadows;
+  not G-buffer 2 .w, two later passes and the decals use it.
+- `puddles_mask` raises the water by it, `snow_mask` the snow (`RELIEF_DEPTH`), both fade in with the first
+  water or snow; a closed snow cover hides the joints. `custom_parallax_height` = the slider, 0 while the
+  composite or the RGBA16F G-buffer is missing; it doesn't need a sun. At 0 both masks are bit for bit as before.
+- `parallax_sun_shadow` drops the relief's shadows under water and snow (masks at t26, t27).
+- Test program, synthetic paving, wet ground, Amount 40: under water 46 % of the joints and stones before,
+  82 % and 33 % at 70.
+- **Checked** (Dec 30, 2026): all 1,632 shaders of pack v1.2 against the game's again (as under Parallax mapping);
+  writing the height changes no other output. In game by Tom with a test pack of 57 shaders.
 
 ### Snow cover (`puddles.hpp`, `snow_*`, Dec 2026)
 - The game only draws flakes (`materials/snow/`): a trace of the same place clear, foggy, rainy and snowy has
   no other new shader in the snow, and no constant is named after it. So the flakes are the signal
   (`last_snow`): while they are drawn, `state.snow` grows over 90 s, 10 s after the last one it starts to
   melt (they may not be drawn where the sky is out of view). Flakes within 3 s of a new
-  scene (loading screen, resize, switching it on with the puddles off) set it to full at once. With the
+  scene mean it snowed there before: bare for 0.5 s of flakes, covered a second later; until 3 s of them the
+  snow goes at once when they stop.
+- A teleport is no pause in the scene's passes (log: no 8 presents without them, the game draws on while it
+  loads), so the last zone's snow lay in one without any. A new scene is also a camera that moved more than 50 m
+  in a frame (`CameraJumped`, `m_InverseViewMatrix` read back 4 frames later without waiting): the maps are made
+  anew, the snow stays until the flakes tell, so a far cut in a cutscene doesn't blink. In game by Tom (Dec 30,
+  2026; log: 1016 m, flakes stopped just before). Not noticed: a zone change that leaves the camera's
+  coordinates within 50 m, the snow then melts over 100 s as before. With the
   puddles on `state.snow` follows the weather without the snow cover too: switched on, it lies as high as it
   has snowed.
 - Shares the puddles' G-buffer views and maps (`Enabled()` = one of the two; `PuddlesEnabled()`,
@@ -454,7 +474,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   while walking. Undersides (palm leaves, normals of the upper side) get none: triangle normal from the depth
   and the view (up to 40 m, fades out to 80). At first only above the camera: a straight line
   through the trees at its height.
-- Not done: height, footprints, snow in the joints (see Next above).
+- Not done: height, footprints.
 
 ### Reactive pupils (`pupils.hpp`, `materials/irises/`, Dec 2026)
 - The iris shaders remap the iris texture radially: distance from the iris center normalized to 1
@@ -860,7 +880,7 @@ Open, not changed:
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
   formats, texture groups Global (4), Near (5), Far (20, probably local lights), Distance (5).
 - **Parallax**: in and verified as a shader pack, see Architecture. Rain puddles
-  could follow its height map (stage 2, see Rain puddles; `ParallaxHit.height` is there, not used yet).
+  and snow follow its height map, see Follow Relief.
   Tried and dropped (Dec 2026): a recipe for the separate DirectXShaderPatcher addon
   (github.com/Izueh/DirectXShaderPatcher, runtime DXBC patching, MIT), removed again in git history
   (commit 40c9a08f has the working version). It swapped constants only: `mad r, r, l(42), l(8)`

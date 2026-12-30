@@ -1,6 +1,6 @@
 // Sky visibility (G-buffer 3 .z), faded in with the view distance, into the sun shadow mask's target.
 // Rebuilt from the disassembly; only the decoding of .z is new: the parallax materials keep their sun
-// shadows in it (materials/parallax_shadow.hlsli). Replaced only while those are on.
+// shadows and heights in it (materials/parallax_shadow.hlsli). Replaced only while those are on.
 #include "../materials/parallax_shadow.hlsli"
 
 cbuffer g_CommonParameter : register(b0) {

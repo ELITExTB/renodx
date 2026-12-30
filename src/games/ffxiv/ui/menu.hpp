@@ -35,7 +35,7 @@ namespace menu {
 struct Page {
   const char* name;
   const char* description;
-  std::array<std::string_view, 3> sections;  // the settings' sections shown on the page
+  std::array<std::string_view, 4> sections;  // the settings' sections shown on the page
 };
 
 // Sections listed nowhere (Options, About) are on the first page.
@@ -55,7 +55,8 @@ inline constexpr Page kPages[] = {
      .sections = {"Screen Space Reflections"}},
     {.name = "Weather",
      .description = "Fog, rain puddles and snow cover (experimental).",
-     .sections = {"Fog", "Rain Puddles (Experimental)", "Snow Cover (Experimental)"}},
+     .sections = {"Fog", "Rain Puddles (Experimental)", "Snow Cover (Experimental)",
+                  "Puddles and Snow (Experimental)"}},
     {.name = "Lights",
      .description = "Diffuse and specular shading of the lights, contact shadows, parallax mapping (experimental).",
      .sections = {"Lighting (Experimental)", "Contact Shadows", "Parallax Mapping (Experimental)"}},

@@ -111,7 +111,7 @@ bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index
 // composite's pipeline state is restored before its own draw.
 // Whether the mod's copy of the background composite draws (Composite_0x3ED01E99; composite.hpp binds
 // its ambient probes and the screen space reflections): SSR, Multi-Bounce AO, Bent Normals, Specular
-// Occlusion and the parallax sun shadows need it, else the game's own one draws.
+// Occlusion, the parallax sun shadows and heights need it, else the game's own one draws.
 bool ReplaceComposite(reshade::api::command_list*) {
   return ssr::Enabled()
          || parallax::DecodeNeeded()
@@ -350,7 +350,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
 #undef SUN_LIGHT_ENTRY
     // The semi transparent layer has its own G-buffers: no parallax sun shadows.
     {0xABA675C4, {.crc32 = 0xABA675C4, .code = __0xABA675C4, .on_draw = &light_prepass::OnSunLightDraw<4u>}},
-    // Sky visibility before the sun light: decodes G-buffer 3 .z while it holds the parallax sun shadows.
+    // Sky visibility before the sun light: decodes G-buffer 3 .z while it holds the parallax sun shadows or heights.
     {0xADE72072,
      {
          .crc32 = 0xADE72072,

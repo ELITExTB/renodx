@@ -4,7 +4,7 @@
 The game's background materials with parallax occlusion mapping share one block per texture layer
 (1632 pixel shaders in the Dec 2026 dump, one or two layers). Translates them from the dump's bytecode
 (asm_to_hlsl.py), puts TraceParallax (materials/parallax.hlsli) in place of every block and writes the
-sun shadow inside the relief next to the sky visibility in o3.z (materials/parallax_shadow.hlsli).
+sun shadow inside the relief and its height next to the sky visibility in o3.z (materials/parallax_shadow.hlsli).
 
 Usage:
   python build_parallax_pack.py <cso or asm folder> <output pak> [--dry-run] [--fxc <path>] [--cache <dir>] [--jobs <N>] [--allow-removals]
@@ -162,15 +162,17 @@ def PatchParallaxHlsl(hlsl: str) -> str:
                   f"      float3(dot({axes['x']}, _mod_sun), dot({axes['y']}, _mod_sun), dot({axes['n']}, _mod_sun)),\n"
                   f"      {factors['ndv']}, {factors['scale']}, {weight});\n"
                   + (f"  const float _mod_shadow = lerp(_mod_layer0.shadow, _mod_layer1.shadow, {weight});\n"
+                     f"  const float _mod_height = lerp(_mod_layer0.height, _mod_layer1.height, {weight});\n"
                      if shadow_weight is not None else "")
                   + f"  {uv} = {name}.offset;\n"
                   f"  {cavity.pop()} = {name}.cavity;"))
   if len(loops) == 1:
     start, end, text = edits[0]
-    edits[0] = (start, end, text + "\n  const float _mod_shadow = _mod_layer0.shadow;")
+    edits[0] = (start, end, text + "\n  const float _mod_shadow = _mod_layer0.shadow;"
+                                 "\n  const float _mod_height = _mod_layer0.height;")
 
   sky = One(PAT_SKY, hlsl, "sky visibility output")
-  edits.append((sky.start(), sky.end(), f"  o3.z = EncodeParallaxShadow({sky.group(1)}, _mod_shadow);"))
+  edits.append((sky.start(), sky.end(), f"  o3.z = EncodeParallax({sky.group(1)}, _mod_shadow, _mod_height);"))
 
   body = re.search(r"^  o4 = 0;\n", hlsl, re.M)
   if body is None:

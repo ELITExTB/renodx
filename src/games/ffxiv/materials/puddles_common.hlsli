@@ -75,6 +75,10 @@ bool DecodeFlatness(uint encoded, uint tile, out float flatness) {
   return (encoded & 0x1FFu) == (0x100u | tile);
 }
 
+// How far a joint of the parallax relief is ahead of level ground at Follow Relief 100, in shares of the way from
+// dry (bare) to all under water (snow).
+static const float RELIEF_DEPTH = 0.5f;
+
 // puddles_mask -> puddles_apply: the largest normal .xz of the ripples (8 bit snorm).
 static const float RIPPLE_NORMAL = 0.5f;
 

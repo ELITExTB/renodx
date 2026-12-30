@@ -103,7 +103,8 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
                                 saturate(length(view) / 40.f - 1.f))
                            * lerp(1.f, smoothstep(-0.3f, -0.1f, dot(mesh, to_camera)),
                                   smoothstep(0.5f, 0.8f, dot(surface, mesh)));
-  const float baked = smoothstep(0.05f, 0.4f, DecodeParallaxShadow(g_GBuffer3T.Load(int3(pixel, 0)).z).x);
+  const ParallaxData parallax = DecodeParallax(g_GBuffer3T.Load(int3(pixel, 0)).z);
+  const float baked = smoothstep(0.05f, 0.4f, parallax.sky_visibility);
   const float exposure = SkyExposure(world, camera, baked);
   const float dry = 1.f - Submerged(world);
   if (CUSTOM_PUDDLE_DEBUG == SNOW_DEBUG_VIEW) {
@@ -134,7 +135,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const float grain = GradientNoise(world.xz / GRAIN_SIZE) * saturate(2.f - 2.f * pixel_size / GRAIN_SIZE);
   // Fine detail fades out as late as pixels can hold it: its fading changes the patches' shape on the way.
   const float depth = level * (1.f + SOFTNESS) - 1.f + GroundHeight(world.xz / PATCH_SIZE, footprint * 0.5f)
-                      + ((relief.y - mesh.y) * 0.3f + grain * 0.15f) * (1.f - 0.7f * level);
+                      + ((relief.y - mesh.y) * 0.3f + grain * 0.15f) * (1.f - 0.7f * level)
+                      // First and longest in the joints of the parallax relief, a closed cover hides them.
+                      - parallax.height * CUSTOM_PARALLAX_HEIGHT * RELIEF_DEPTH * saturate(level * 4.f) * (1.f - level);
   // Far away a pixel holds many patches: their share.
   float cover = lerp(smoothstep(0.f, SOFTNESS, depth), level, saturate(2.f * footprint - 1.f));
   // G-buffer 4 holds a color there, which doesn't mix with a normal: all or nothing.
