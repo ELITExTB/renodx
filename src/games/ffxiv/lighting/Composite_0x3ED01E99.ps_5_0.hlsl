@@ -9,9 +9,11 @@
 // (Jimenez et al. 2016) colors and lifts the diffuse SH ambient occlusion from the surface albedo,
 // and full-res bent normals (ao_full.hpp, t23) optionally steer the diffuse ambient SH and compute
 // cone-based specular occlusion on the cubemap IBL. Replaced while SSR, Multi-Bounce AO, Bent
-// Normals or Specular Occlusion is on (addon.cpp).
+// Normals, Specular Occlusion or the parallax sun shadows (G-buffer 3 .z, parallax_shadow.hlsli) are
+// on (addon.cpp).
 
 #include "../ao/ao_bent_common.hlsli"
+#include "../materials/parallax_shadow.hlsli"
 #include "./ssr_sample.hlsli"
 
 struct ShaderTypeParameter
@@ -140,6 +142,7 @@ void main(
   r4.xyzw = g_SamplerGBuffer1_T.Sample(g_SamplerGBuffer1_S_s, r0.xy).xyzw;
   r5.xyz = g_SamplerGBuffer2_T.Sample(g_SamplerGBuffer2_S_s, r0.xy).xyz;
   r6.zw = g_SamplerGBuffer3_T.Sample(g_SamplerGBuffer3_S_s, r0.xy).zw;
+  r6.z = DecodeParallaxShadow(g_SamplerGBuffer3_T.Load(int3(v0.xy, 0)).z).x;  // mod: also holds the parallax shadows
   r7.xyzw = g_SamplerGBuffer4_T.Sample(g_SamplerGBuffer4_S_s, r0.xy).xyzw;
   r8.xyz = r5.xyz * r5.xyz;
   r7.xyz = r7.xyz * r7.xyz;

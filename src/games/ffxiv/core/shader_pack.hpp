@@ -39,6 +39,7 @@ inline constexpr std::array<char, 4> kDxbcMagic = {'D', 'X', 'B', 'C'};
 inline constexpr uint32_t kVersion = 4u;
 inline constexpr uint32_t kTypeMaterials = 1u;
 inline constexpr uint32_t kTypePointLights = 2u;
+inline constexpr uint32_t kTypeParallax = 3u;
 inline constexpr uint32_t kAlgoLzms = COMPRESS_ALGORITHM_LZMS;
 inline constexpr uint32_t kMaxEntryCount = 65536u;
 inline constexpr uint32_t kMinDxbcBytes = 32u;

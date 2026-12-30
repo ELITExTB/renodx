@@ -72,6 +72,11 @@ Before a release, `## Unreleased` is renamed to the version.
     is absent so vanilla local lights are never darkened by sky-occluded AO.
   - Packs carry a version (e.g. `v1.1`, shown on the Info page). One that doesn't fit the add-on isn't
     loaded, and the Info page says which of the two to update.
+- **Parallax Mapping** (Lights, off by default; needs `renodx\ffxiv-parallax.pak`,
+  `scripts/build_parallax_pack.py`, all 1,632 background materials with a relief):
+  - *Improved Parallax*: finer steps with a refined hit and a later fade out for the raised stones and
+    joints of floors and walls, with a Depth slider.
+  - *Self Shadows*: the sun and moon cast shadows inside the relief, also with the vanilla one.
 - **Point Light Specular** (Lighting, 0–100%, 100 = vanilla; Scope: *Floors* / *Smooth World* /
   *World (Non-Metallic)*): scales only the specular highlight of local point, spot and area lights
   (`o1`) on non-metallic world surfaces (*Floors* targets upward-facing surfaces including

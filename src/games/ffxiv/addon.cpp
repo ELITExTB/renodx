@@ -54,6 +54,7 @@
 #include "./materials/material_pack.hpp"
 #include "./ui/menu.hpp"
 #include "./lighting/point_lights.hpp"
+#include "./materials/parallax.hpp"
 #include "./materials/pupils.hpp"
 #include "./ao/sky_occlusion.hpp"
 #include "./tonemap/prism_custom.hpp"
@@ -105,10 +106,11 @@ bool OnDrawIndexedLetterbox(reshade::api::command_list* cmd_list, uint32_t index
 // Bounce light into the game's light buffer before the background composite (gi.hpp); the
 // composite's pipeline state is restored before its own draw.
 // Whether the mod's copy of the background composite draws (Composite_0x3ED01E99; composite.hpp binds
-// its ambient probes and the screen space reflections): SSR, Multi-Bounce AO, Bent Normals and
-// Specular Occlusion need it, else the game's own one draws.
+// its ambient probes and the screen space reflections): SSR, Multi-Bounce AO, Bent Normals, Specular
+// Occlusion and the parallax sun shadows need it, else the game's own one draws.
 bool ReplaceComposite(reshade::api::command_list*) {
   return ssr::Enabled()
+         || parallax::DecodeNeeded()
          || shader_injection.custom_ao_multi_bounce > 0.f
          || (ao_full::BentNormalsActive()
              && (shader_injection.custom_ao_bent_normals > 0.f
@@ -149,6 +151,17 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list),
                     ao_full::CompositeBentNormalView(cmd_list));
+  if (composite::state.bound) {
+    parallax::OnCompositeReplaced();
+  }
+  return true;
+}
+
+// Sun light of the opaque scene: the G-buffers for the point lights, then the parallax sun shadows.
+template <uint32_t kGBuffer1Slot>
+bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
+  light_prepass::OnSunLightDraw<kGBuffer1Slot>(cmd_list);
+  parallax::OnSunLightDraw(cmd_list);
   return true;
 }
 
@@ -309,16 +322,25 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
-#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &light_prepass::OnSunLightDraw<4u>}}
+#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw<4u>, .on_drawn = &parallax::OnSunLightDrawn}}
     SUN_LIGHT_ENTRY(0x9DC59665),  // opaque, 3 fake specular lights (main)
     SUN_LIGHT_ENTRY(0xEEB01C17),  // opaque, 2 fake specular lights
     SUN_LIGHT_ENTRY(0xEFF706B6),  // opaque, 1 fake specular light
-    SUN_LIGHT_ENTRY(0xABA675C4),  // semi transparent layer
     SUN_LIGHT_ENTRY(0x5FA9D33C),  // underwater
     SUN_LIGHT_ENTRY(0x0E4B9506),  // underwater, 1 fake specular light
     SUN_LIGHT_ENTRY(0x71EEC21F),  // underwater, 2 fake specular lights
     SUN_LIGHT_ENTRY(0x6A2EEAD2),  // underwater, 3 fake specular lights
 #undef SUN_LIGHT_ENTRY
+    // The semi transparent layer has its own G-buffers: no parallax sun shadows.
+    {0xABA675C4, {.crc32 = 0xABA675C4, .code = __0xABA675C4, .on_draw = &light_prepass::OnSunLightDraw<4u>}},
+    // Sky visibility before the sun light: decodes G-buffer 3 .z while it holds the parallax sun shadows.
+    {0xADE72072,
+     {
+         .crc32 = 0xADE72072,
+         .code = __0xADE72072,
+         .on_replace = &parallax::OnSkyVisibilityReplace,
+         .on_draw = &parallax::OnSkyVisibilityDraw,
+     }},
 };
 
 bool initialized = false;
@@ -647,7 +669,8 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
       custom_shaders[sun.crc32] = renodx::mods::shader::CustomShader{
           .crc32 = sun.crc32,
           .code = sun.code,
-          .on_draw = (sun.gbuffer1_slot == 3u ? &light_prepass::OnSunLightDraw<3u> : &light_prepass::OnSunLightDraw<5u>),
+          .on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>),
+          .on_drawn = &parallax::OnSunLightDrawn,
       };
     }
     // Lamp shadow and occlusion volume masks multiply in the AO; with the sky occlusion they read the
@@ -743,6 +766,22 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .on_drawn = &material_pack::OnDrawn,
       };
     }
+    // External compressed parallax material pack (renodx\ffxiv-parallax.pak), checked the same way.
+    parallax::Load(h_module);
+    for (const auto& entry : parallax::pack.entries) {
+      if (!custom_shaders.contains(entry.crc32)) continue;
+      parallax::Unload("conflicting pack hash (vanilla parallax)");
+      reshade::log::message(reshade::log::level::warning,
+                            "ffxiv: renodx\\ffxiv-parallax.pak collides with an existing mod shader; ignoring pack");
+      break;
+    }
+    for (const auto& entry : parallax::pack.entries) {
+      custom_shaders[entry.crc32] = renodx::mods::shader::CustomShader{
+          .crc32 = entry.crc32,
+          .code = entry.code,
+          .on_replace = &parallax::OnMaterialReplace,
+      };
+    }
   }
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     // The game draws the mod replaces, timed for the Performance page (game passes): the few
@@ -799,6 +838,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
   pupils::Use(fdw_reason, &shader_injection);
+  parallax::Use(fdw_reason, &shader_injection);
   renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {
@@ -807,6 +847,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexedLetterbox);
     light_prepass::UnloadPack();
     material_pack::Unload();
+    parallax::Unload();
   }
 
   return TRUE;

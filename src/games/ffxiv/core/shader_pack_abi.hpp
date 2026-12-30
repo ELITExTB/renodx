@@ -32,5 +32,11 @@ static_assert(offsetof(ShaderInjectData, custom_point_light_specular) == 516u, "
 static_assert(offsetof(ShaderInjectData, custom_point_light_specular_scope) == 520u, "moved: packs would read it wrong, see above");
 static_assert(offsetof(ShaderInjectData, custom_ao_bent_normals) == 524u, "moved: packs would read it wrong, see above");
 static_assert(offsetof(ShaderInjectData, custom_ao_specular_occlusion) == 528u, "moved: packs would read it wrong, see above");
+static_assert(offsetof(ShaderInjectData, custom_parallax) == 532u, "moved: packs would read it wrong, see above");
+static_assert(offsetof(ShaderInjectData, custom_parallax_depth) == 536u, "moved: packs would read it wrong, see above");
+static_assert(offsetof(ShaderInjectData, custom_parallax_shadow) == 540u, "moved: packs would read it wrong, see above");
+static_assert(offsetof(ShaderInjectData, custom_parallax_sun_x) == 544u, "moved: packs would read it wrong, see above");
+static_assert(offsetof(ShaderInjectData, custom_parallax_sun_y) == 548u, "moved: packs would read it wrong, see above");
+static_assert(offsetof(ShaderInjectData, custom_parallax_sun_z) == 552u, "moved: packs would read it wrong, see above");
 
 }  // namespace shader_pack

@@ -154,6 +154,7 @@ Texture2D<float4> g_SamplerShadowMask_T : register(t8);
 
 #define cmp -
 #include "./screen_space_shadows.hlsli"
+#include "./parallax_sun_shadow.hlsli"
 
 
 void main(
@@ -297,7 +298,7 @@ void main(
   r0.y = r0.y * r2.w + r0.x;
   r0.x = min(r0.y, r0.x);
   r0.xy = r0.xx * r6.xy;
-  if (r0.x + r0.y > 0.f) r0.xy *= ScreenSpaceShadow(v0.xy, r2.xyz, r1.xyz, g_LightParam.m_Direction.xyz);  // mod: contact shadows (skipped if already shadowed)
+  if (r0.x + r0.y > 0.f) r0.xy *= ScreenSpaceShadow(v0.xy, r2.xyz, r1.xyz, g_LightParam.m_Direction.xyz) * ParallaxSunVisibility(v0.xy);  // mod: contact and parallax shadows (skipped if already shadowed)
   r2.w = r0.x + r0.y;
   r2.w = cmp(0 < r2.w);
   r2.w = (int)r8.x | (int)r2.w;

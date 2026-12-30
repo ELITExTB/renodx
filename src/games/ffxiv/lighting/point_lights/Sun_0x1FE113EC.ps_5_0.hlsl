@@ -637,6 +637,7 @@ void LightMain(
 }
 
 #include "../screen_space_shadows.hlsli"
+#include "../parallax_sun_shadow.hlsli"
 
 void main(
   float4 v0 : SV_POSITION0,
@@ -661,8 +662,8 @@ void main(
   float3 albedo = g_SamplerGBuffer2_T.SampleLevel(g_SamplerGBuffer2_S_s, uv, 0).xyz;
   o0.xyz *= DiffuseBrdfScale(n, pos, g_LightParam.m_Direction.xyz,
                              g_SamplerGBuffer1_T.SampleLevel(g_SamplerGBuffer1_S_s, uv, 0).y, albedo * albedo);
-  // mod: contact shadows, squared like the game's sun shadows (see ScreenSpaceShadow)
-  float contact = ScreenSpaceShadow(v0.xy, pos, n, g_LightParam.m_Direction.xyz);
+  // mod: contact and parallax shadows, squared like the game's sun shadows (see ScreenSpaceShadow)
+  float contact = ScreenSpaceShadow(v0.xy, pos, n, g_LightParam.m_Direction.xyz) * ParallaxSunVisibility(v0.xy);
   contact *= contact;
   o0.xyz *= contact;
   o1.xyz *= contact;

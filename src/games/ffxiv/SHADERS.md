@@ -10,6 +10,8 @@ while the mod's version runs), **known** (traced or read, not touched).
 Generated families are not listed one by one; the index tags them from their source files:
 point lights (`lighting/point_lights.hpp`, about 1400), iris shaders (`materials/irises.hpp`) and AO
 masks (`ao/ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/generate_from_asm.py`.
+The materials (`scripts/build_material_pack.py`) and the parallax materials
+(`scripts/build_parallax_pack.py`) are tagged from the packs in `build/Release/renodx`.
 
 | Hash | Type | Area | Role | Mod |
 |---|---|---|---|---|
@@ -33,6 +35,7 @@ masks (`ao/ao_masks.hpp`), see `scripts/generate_point_lights.py` and `scripts/g
 | 0x42CB8C43 | ps | Lights | stencil marker before the point lights (writes 0, no color writes) | known |
 | 0x7A648F90 | ps | Skin | subsurface light diffuse (`g_SamplerSubsurfaceKernel`) | known |
 | 0x9A9F3429 | ps | Skin | subsurface light diffuse | known |
+| 0xADE72072 | ps | Sun | sky visibility (G-buffer 3 .z, faded in by distance), right before the sun light (`SkyVisibility`) | replaced |
 | 0x3ED01E99 | ps | Composite | background composite (cubemap + SH + AO, fullscreen, twice per frame) | replaced (A/B) |
 | 0x57A9C406 | ps | Fog | fullscreen fog (vs 0x9A5C99E7) | replaced |
 | 0xDB1A07BF | ps | Fog | fullscreen fog variant (no sky texture / volume map) | replaced |

@@ -163,6 +163,7 @@ Texture2D<float4> g_SamplerCaustics_T : register(t9);
 
 #define cmp -
 #include "./screen_space_shadows.hlsli"
+#include "./parallax_sun_shadow.hlsli"
 
 
 void main(
@@ -340,7 +341,7 @@ void main(
   r2.w = cmp(0 < r2.w);
   r2.w = (int)r8.x | (int)r2.w;
   if (r2.w != 0) {
-    if (r0.x + r0.y > 0.f) r0.xy *= ScreenSpaceShadow(v0.xy, r2.xyz, r1.xyz, g_LightParam.m_Direction.xyz);  // mod: contact shadows
+    if (r0.x + r0.y > 0.f) r0.xy *= ScreenSpaceShadow(v0.xy, r2.xyz, r1.xyz, g_LightParam.m_Direction.xyz) * ParallaxSunVisibility(v0.xy);  // mod: contact and parallax shadows
     r12.xy = r0.xy * r0.xy;
     r12.z = saturate(dot(r1.xyz, g_LightParam.m_Direction.xyz));
     brdf_factor = DiffuseBrdfFactor(r1.xyz, r2.xyz, g_LightParam.m_Direction.xyz, brdf_roughness, brdf_albedo, r12.z);  // mod

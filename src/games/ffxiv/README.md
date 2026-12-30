@@ -174,6 +174,19 @@ tone down artificial local specular highlights, and add contact shadows.
 | Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. |
 | Shadow Mask (Debug) *(Advanced)* | Off | Shows the contact shadow mask of those lights instead of their light. |
 
+### Parallax mapping (Experimental)
+
+The game gives many floors and walls a relief (parallax occlusion mapping: stones, joints, planks).
+With `renodx\ffxiv-parallax.pak` alongside the add-on the mod can trace it more precisely and let
+the sun cast shadows inside it. Without the pack the relief stays vanilla.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Improved Parallax | Off | Finer steps with a refined hit (less smearing at flat angles), and the relief fades out further away. |
+| Depth | 100 | Depth of the relief with Improved Parallax (100 = vanilla). High values can distort at flat angles. |
+| Self Shadows | Off | Sun and moon shadows of the raised parts onto the relief around them. Works with the vanilla and the improved relief. |
+| Shadow Strength | 100 | Strength of these shadows. |
+
 ### Global illumination (Experimental)
 
 Screen space bounce light: lit surfaces light their surroundings in their own color (a sunlit wall
@@ -233,6 +246,7 @@ into a CSV file next to the add-on (also with the menu closed) and shows the ave
 
 - Contact shadows, screen space AO, GI and reflections only see what is on screen.
 - Sky Occlusion needs the game's sun shadows; it has no effect where the game draws none.
+- Parallax Self Shadows only come from the sun and moon, not from lamps.
 - Forward lit objects (some effects and transparent materials) don't get the new diffuse BRDF or
   contact shadows.
 - HDR10 output: Dalamud plugin windows look wrong, use scRGB with Dalamud.

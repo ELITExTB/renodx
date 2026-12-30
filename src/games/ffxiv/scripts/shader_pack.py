@@ -36,6 +36,7 @@ PAK_MAGIC = b"RXMP"
 PAK_VERSION = 4
 PAK_TYPE_MATERIALS = 1
 PAK_TYPE_POINT_LIGHTS = 2
+PAK_TYPE_PARALLAX = 3
 PAK_ALGO_LZMS = 5  # COMPRESS_ALGORITHM_LZMS (Windows cabinet.dll)
 PAK_MAX_ENTRIES = 65536
 PAK_MIN_DXBC_BYTES = 32
@@ -50,8 +51,10 @@ GAME_DIR = SCRIPT_DIR.parent
 CACHE_ROOT = GAME_DIR.parents[2] / "build" / "ffxiv-pack-cache"
 ABI_HEADER = GAME_DIR / "core" / "shader_pack_abi.hpp"
 # Everything the pack shaders are made of: the shared includes and the scripts with the HLSL they add.
-ABI_INCLUDES = ("lighting/point_light_common.hlsli", "lighting/screen_space_shadows.hlsli", "ao/ao_bent_common.hlsli")
-ABI_SCRIPTS = ("generate_point_lights.py", "generate_from_asm.py", "build_material_pack.py")
+ABI_INCLUDES = ("lighting/point_light_common.hlsli", "lighting/screen_space_shadows.hlsli", "ao/ao_bent_common.hlsli",
+                "materials/parallax.hlsli")
+ABI_SCRIPTS = ("generate_point_lights.py", "generate_from_asm.py", "build_material_pack.py",
+               "build_parallax_pack.py")
 
 _PAT_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 
@@ -455,10 +458,11 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, expected_type: int, allowed_fl
 
 
 def InstalledPackHashes() -> dict[str, set[str]]:
-  """The shader hashes of both packs in build/Release/renodx by family; warns when one is missing."""
+  """The shader hashes of the packs in build/Release/renodx by family; warns when one is missing."""
   families = {}
   for family, file_name, pack_type in (("point light", "ffxiv-point-lights.pak", PAK_TYPE_POINT_LIGHTS),
-                                       ("material", "ffxiv-materials.pak", PAK_TYPE_MATERIALS)):
+                                       ("material", "ffxiv-materials.pak", PAK_TYPE_MATERIALS),
+                                       ("parallax", "ffxiv-parallax.pak", PAK_TYPE_PARALLAX)):
     path = GAME_DIR.parents[2] / "build" / "Release" / "renodx" / file_name
     try:
       hashes = ReadExistingPakHashes(path, pack_type, 0xFFFFFFFF)

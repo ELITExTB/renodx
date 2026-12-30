@@ -149,9 +149,14 @@ struct ShaderInjectData {
   float custom_point_light_specular_scope;  // 0 = floors, 1 = smooth world (SSR roughness), 2 = world (non-metallic)
   float custom_ao_bent_normals;  // 0..1, bent normal blend for world ambient SH (CORTAO / GT-VBAO Full)
   float custom_ao_specular_occlusion;  // 0..1, bent-normal + roughness specular occlusion on world IBL
+  // Parallax occlusion mapping of the background materials (parallax.hpp, parallax.hlsli)
+  float custom_parallax;         // 0 = the game's march, 1 = improved
+  float custom_parallax_depth;   // depth of the relief, 1 = vanilla (improved only)
+  float custom_parallax_shadow;  // 0..1, sun shadows inside the relief; set by the addon, 0 while they can't work
+  float custom_parallax_sun_x;   // set by the addon: world direction towards the sun, 0 = none
+  float custom_parallax_sun_y;
+  float custom_parallax_sun_z;
   float custom_pad_1;
-  float custom_pad_2;
-  float custom_pad_3;
 };
 
 #ifdef __cplusplus
@@ -221,6 +226,10 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_AO_MULTI_BOUNCE     shader_injection.custom_ao_multi_bounce
 #define CUSTOM_AO_BENT_NORMALS     shader_injection.custom_ao_bent_normals
 #define CUSTOM_AO_SPECULAR_OCCLUSION shader_injection.custom_ao_specular_occlusion
+#define CUSTOM_PARALLAX            shader_injection.custom_parallax
+#define CUSTOM_PARALLAX_DEPTH      shader_injection.custom_parallax_depth
+#define CUSTOM_PARALLAX_SHADOW     shader_injection.custom_parallax_shadow
+#define CUSTOM_PARALLAX_SUN        float3(shader_injection.custom_parallax_sun_x, shader_injection.custom_parallax_sun_y, shader_injection.custom_parallax_sun_z)
 #define CUSTOM_BRDF_DIFFUSE        shader_injection.custom_brdf_diffuse
 #define CUSTOM_BRDF_TERMINATOR     shader_injection.custom_brdf_smooth_terminator
 #define CUSTOM_POINT_LIGHT_SPECULAR       shader_injection.custom_point_light_specular

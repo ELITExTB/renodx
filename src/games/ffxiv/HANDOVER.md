@@ -16,7 +16,7 @@ name exists only once. Commit hashes and notes from before may still show the ol
   background composite, GI, SSR, water reflections.
 - `postprocess/`: bloom, fog, vignette, motion blur, sharpening, scene finish.
 - `tonemap/`: tone map, LUT, gamma and eye adaptation passes, Prism (`prism.hlsl`, `prism_custom.hpp`).
-- `materials/`: material pack, reactive pupils, `irises/` (generated).
+- `materials/`: material pack, parallax pack, reactive pupils, `irises/` (generated).
 - `ui/`: menu, presets, info and performance pages, update check, debug views.
 - `core/`: state backups, scene copies, positions, shader injection, shader pack loader and ABI, final
   and swap chain proxy shaders, ReShade before UI.
@@ -49,7 +49,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   writes `release_version.h` from the tag (the version the Info page shows and the update check
   compares), builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
   notes from the CHANGELOG section plus a link to the README at that tag), no manual build needed. The
-  workflow neither builds nor attaches the two shader packs (`renodx\*.pak`; they need the shader dump):
+  workflow neither builds nor attaches the three shader packs (`renodx\*.pak`; they need the shader dump):
   build them locally and attach them to the release by hand. If the branch already has newer
   commits, the tag must point at the release commit: the release form's target list only shows
   the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
@@ -262,14 +262,15 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
     `v<ABI>.<pack version>`): pack shaders are compiled against the byte offsets of
     `ShaderInjectData`, so a pack from before a layout change would read wrong settings. The add-on
     only loads packs with its own `kAbiVersion`; the same ABI with another pack version loads (an
-    older one is noted on the Info page). The header lists the 15 fields the packs read as
+    older one is noted on the Info page). The header lists the 21 fields the packs read as
     `static_assert`s: the add-on doesn't compile when one moved, and the builders refuse to run when
     the list differs from the sources. That list is found by text search, so the builders also check
     every compiled shader (`CheckInjectionReads`: the `cb13` reads in the bytecode, cached ones too)
     and name the shader and byte when one reads a field that isn't listed. New sliders: add their fields after
-    `custom_ao_specular_occlusion` (or use a pad), then nothing needs a rebuild. Otherwise
-    `python scripts/shader_pack.py --new-abi`, rebuild both packs and the add-on. Raise the ABI by
-    hand too when texture slots (t20/t21, t24), their contents or the meaning of a field change (no
+    `custom_parallax_sun_z` (or use a pad), then nothing needs a rebuild. New fields that only a new
+    pack reads can be added to the list by hand with the same ABI: the older packs don't read them. Otherwise
+    `python scripts/shader_pack.py --new-abi`, rebuild all packs and the add-on. Raise the ABI by
+    hand too when texture slots (t20/t21, t24, t25), their contents or the meaning of a field change (no
     check sees that), and for a release after a game patch that added AO-reading lights (the add-on
     can't tell that an older pack is incomplete). Raise `kPackVersion` when published packs get new or changed shaders.
   - `lighting/point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
@@ -295,6 +296,27 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (Tom, Ul'dah at night, Dec 2026). Replaced while the sky occlusion is on, reading y like the
   generated lights. 0x42CB8C43 (writes 0 with no color writes) is the stencil marker before the
   lamps' masks and lights; skipping it in the DevKit turns those lights off.
+
+### Parallax mapping (`parallax.hpp`, `parallax*.hlsli`, Dec 2026)
+- **The game's POM**: 1,632 background materials (352 with one texture layer, 1,280 with two), all with
+  the same block per layer: height in NormalMap .z, depth `g_MaterialParameter[14].w` / `[15].w`,
+  `(8 + 42 * (1 - N.V)^2) / (mip + 1)` steps (fewer for flat reliefs and weak layers), one secant step,
+  only below mip 3.5 with an unclamped smoothstep fade from mip 0.5, and a cavity term from 4 texels.
+- `scripts/build_parallax_pack.py` translates them, puts `TraceParallax` in place of every block and
+  `EncodeParallaxShadow` around `o3.z`; it stops when a shader doesn't have exactly the known form.
+  Improved Parallax off = the game's march; both switches off = the game's shaders.
+- **Self shadows**: the material marches from the hit towards the sun and stores 15 shadow levels in
+  G-buffer 3 .z (RGBA16F) as sign and integer part, next to the sky visibility the game keeps there
+  (error up to 0.004). Only two shaders read .z, both decode it: the composite (replaced while the
+  shadows are on) and `SkyVisibility_0xADE72072`. A new reader after a game patch would see values
+  outside 0..1: check the G-buffer 3 readers in the new dump. The albedo's alpha isn't free (dither
+  resolve `0x1BD53681` and TSCMAA `0x7CF8E3A9` read it).
+- The sun shaders read it at t25 (view kept from `0xADE72072`, which draws right before them). The sun
+  direction the materials need is read back from the sun's constants, 3 frames old, in world space.
+  No sun for 8 presents (interiors, loading): no shadows.
+- **Checked** (Dec 30, 2026): every shader of the pack rendered against the game's with synthetic
+  textures at five angles and distances: with both switches off at most 0.1 % of the values differ by
+  more than 0.002. In game by Tom: several zones, times and weathers, about 1 FPS.
 
 ### Reactive pupils (`pupils.hpp`, `materials/irises/`, Dec 2026)
 - The iris shaders remap the iris texture radially: distance from the iris center normalized to 1
@@ -338,7 +360,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 ### After a game patch
 0. `python compare_hashes.py <dump folder> [trace.log ...]`: which hooked shaders still exist in the
    dump and how often each is bound in the traces (named shaders one per line, the generated light
-   wrappers and both shader packs as counts, `--all` lists them; run it before rebuilding the packs). `python parse_trace.py <reshade.log> <folder>` writes each trace (one
+   wrappers and the shader packs as counts, `--all` lists them; run it before rebuilding the packs). `python parse_trace.py <reshade.log> <folder>` writes each trace (one
    frame each) as trace_<name>.txt, one line per draw/dispatch (shaders, render targets, SRVs,
    UAVs, viewport) to grep a pass's inputs and outputs; it lists the traces (log time, draws,
    known areas) and asks for a name for each. Both were used for the Dawntrail benchmark port
@@ -699,11 +721,8 @@ Open, not changed:
   256 m; open: interiors with sun cascades. FFXIV shadow facts (BetterShadows, facts
   only): cascaded sun shadows, up to 5 split distances with blending, 512-4096 resolution, depth
   formats, texture groups Global (4), Near (5), Far (20, probably local lights), Distance (5).
-- **Parallax (parked, too big)**: ~1630 bg material variants (528 decompiled, 1104 asm only, all
-  with the same POM: height in NormalMap .z, scale `g_MaterialParameter[14].w`, linear march with
-  `8 + 42 * (1 - N.V)^2` steps divided by (mip + 1), one linear refinement, only below mip 3.5,
-  faded from mip 0.5). Improvable (steps, binary refinement, distance, strength) only with a
-  generator over all variants; not worth the addon size and the risk.
+- **Parallax**: in and verified as a shader pack, see Architecture. Next idea (Tom): reflecting puddles in
+  the rain from the same height map (`ParallaxHit.height` is there for it, not used yet).
   Tried and dropped (Dec 2026): a recipe for the separate DirectXShaderPatcher addon
   (github.com/Izueh/DirectXShaderPatcher, runtime DXBC patching, MIT), removed again in git history
   (commit 40c9a08f has the working version). It swapped constants only: `mad r, r, l(42), l(8)`
@@ -1005,7 +1024,7 @@ Open, not changed:
   - gi_temporal validates the history by view distance only: add a normal check (packed normal in
     the gi_prepass geometry) so two surfaces at the same depth (wall / floor in a corner) don't
     share history; the 3x3 clamp already limits it (Balthasar).
-- Smaller: POM, AO stability, Godot SSCS (waits for a confirmed MIT merge).
+- Smaller: AO stability, Godot SSCS (waits for a confirmed MIT merge).
 - **Maintenance round (after the open fixes, when there is time; Tom, Dec 13)**: split addon.cpp
   (settings, shader table, hooks, presets) into modules, and make every module save and restore
   its compute state the same way (ComputeBackup everywhere instead of ao_full's SaveUavs and the

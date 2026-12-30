@@ -807,10 +807,12 @@ class Translator:
       a = self.Read(operands[1], self.Full(operands[1])[:size], "f")
       b = self.Read(operands[2], self.Full(operands[2])[:size], "f")
       self.Write(dest, f"dot({a}, {b})", "f", saturate)
-    elif base_name in ("rsq", "rcp", "sqrt", "log", "exp", "frc", "round_z", "round_ni", "round_pi", "round_ne"):
+    elif base_name in ("rsq", "rcp", "sqrt", "log", "exp", "frc", "round_z", "round_ni", "round_pi", "round_ne",
+                       "deriv_rtx_coarse", "deriv_rty_coarse"):
       # fxc compiles round() to round_ne.
       function = {"rsq": "rsqrt", "rcp": "rcp", "sqrt": "sqrt", "log": "log2", "exp": "exp2", "frc": "frac",
-                  "round_z": "trunc", "round_ni": "floor", "round_pi": "ceil", "round_ne": "round"}
+                  "round_z": "trunc", "round_ni": "floor", "round_pi": "ceil", "round_ne": "round",
+                  "deriv_rtx_coarse": "ddx_coarse", "deriv_rty_coarse": "ddy_coarse"}
       self.Write(dest, f"{function[base_name]}({Src(1)})", "f", saturate)
     elif base_name == "mov":
       self.Write(dest, Src(1), "f", saturate)
@@ -918,6 +920,13 @@ class Translator:
       call = f"{texture}.SampleLevel({sampler_name}, {uv}, {self.Read(operands[4], operands[4].swizzle[0], 'f')})"
     elif base_name == "sample_b":
       call = f"{texture}.SampleBias({sampler_name}, {uv}, {self.Read(operands[4], operands[4].swizzle[0], 'f')})"
+    elif base_name == "sample_d":
+      ddx, ddy = (self.Read(operand, self.Full(operand)[:dims], "f") for operand in operands[4:6])
+      call = f"{texture}.SampleGrad({sampler_name}, {uv}, {ddx}, {ddy})"
+    elif base_name == "sample_l_aoffimmi" and dims == 2:
+      offset = re.search(r"\((-?\d+),(-?\d+),-?\d+\)", opcode)
+      level = self.Read(operands[4], operands[4].swizzle[0], "f")
+      call = f"{texture}.SampleLevel({sampler_name}, {uv}, {level}, int2({offset[1]}, {offset[2]}))"
     elif base_name in ("sample_c_lz", "sample_c"):
       method = "SampleCmpLevelZero" if base_name == "sample_c_lz" else "SampleCmp"
       reference = self.Read(operands[4], operands[4].swizzle[0], "f")

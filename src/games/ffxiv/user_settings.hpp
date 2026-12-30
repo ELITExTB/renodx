@@ -19,6 +19,7 @@
 #include "./ao/ao_full.hpp"
 #include "./lighting/gi.hpp"
 #include "./tonemap/prism_custom.hpp"
+#include "./materials/parallax.hpp"
 #include "./materials/pupils.hpp"
 #include "./core/scene_capture.hpp"
 #include "./postprocess/scene_finish.hpp"
@@ -1616,6 +1617,49 @@ inline renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "ParallaxImproved",
+        .binding = &shader_injection.custom_parallax,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Improved Parallax",
+        .section = "Parallax Mapping (Experimental)",
+        .tooltip = "The raised stones and joints of floors and walls (the game's parallax occlusion mapping):\n"
+                   "finer steps with a refined hit, so less smearing at flat angles, and the relief fades out\n"
+                   "further away. Requires renodx\\ffxiv-parallax.pak.",
+        .is_enabled = []() { return parallax::pack.Loaded(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ParallaxDepth",
+        .binding = &shader_injection.custom_parallax_depth,
+        .default_value = 100.f,
+        .label = "Depth",
+        .section = "Parallax Mapping (Experimental)",
+        .tooltip = "Depth of the relief with Improved Parallax (100 = vanilla).",
+        .max = 200.f,
+        .is_enabled = []() { return parallax::pack.Loaded() && shader_injection.custom_parallax != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ParallaxShadows",
+        .binding = &parallax::setting_shadows,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Self Shadows",
+        .section = "Parallax Mapping (Experimental)",
+        .tooltip = "Sun (and moon) shadows of the raised parts onto the relief around them. Works with the game's\n"
+                   "parallax and the improved one. Requires renodx\\ffxiv-parallax.pak.",
+        .is_enabled = []() { return parallax::pack.Loaded(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "ParallaxShadowStrength",
+        .binding = &parallax::setting_shadow_strength,
+        .default_value = 100.f,
+        .label = "Shadow Strength",
+        .section = "Parallax Mapping (Experimental)",
+        .max = 100.f,
+        .is_enabled = []() { return parallax::pack.Loaded() && parallax::setting_shadows != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "GIEnable",
         .binding = &shader_injection.custom_gi,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -1958,6 +2002,8 @@ inline void OnPresetOff() {
       {"PointLightSpecular", 100.f},
       {"SSSEnable", 0.f},
       {"SSSPointLightsMask", 0.f},
+      {"ParallaxImproved", 0.f},
+      {"ParallaxShadows", 0.f},
       {"GIEnable", 0.f},
       {"GIDebug", 0.f},
       {"SSREnable", 0.f},
