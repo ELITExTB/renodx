@@ -11,9 +11,8 @@
  * the sun's constants into world space (it moves slowly, the camera's rotation is taken out).
  * Shadows are only written (custom_parallax_shadow > 0, changed at present) while both readers ran
  * replaced a moment ago, the sun is known and the G-buffer is RGBA16F. The heights
- * (custom_parallax_height) need the composite and the format only: they stay without a sun. Should the
- * mod's composite fail in a frame that already has them, the game's one reads the packed values; they
- * stop with that frame.
+ * (custom_parallax_height) need the composite and the format only: they stay without a sun. Should its
+ * probes be missing in a frame that already has them, it draws too dark once and they stop with that frame.
  */
 
 #pragma once
@@ -41,7 +40,6 @@ namespace parallax {
 using Microsoft::WRL::ComPtr;
 
 inline constexpr UINT SUN_SHADOW_SLOT = 25u;  // parallax_sun_shadow.hlsli: G-buffer 3, puddles, snow
-inline constexpr uint32_t MIN_PACK_VERSION = 2u;  // older ones write G-buffer 3 .z differently
 inline constexpr UINT CAMERA_SLOT = 1u;       // of the sun shaders: g_CameraParameter, m_InverseViewMatrix
 inline constexpr UINT CAMERA_OFFSET = 48u;
 inline constexpr UINT CAMERA_BYTES = 48u;
@@ -90,7 +88,7 @@ inline void Unload(std::string status_text = "not installed (vanilla parallax)")
 
 inline void Load(HMODULE addon_module) {
   shader_pack::Load(&pack, addon_module, L"ffxiv-parallax.pak", "ffxiv-parallax.pak",
-                    shader_pack::kTypeParallax, 0u, "vanilla parallax", MIN_PACK_VERSION);
+                    shader_pack::kTypeParallax, 0u, "vanilla parallax");
 }
 
 inline bool ShadowsWanted() {
@@ -209,12 +207,13 @@ inline void OnSunLightDrawn(reshade::api::command_list* cmd_list) {
   context->PSSetShaderResources(SUN_SHADOW_SLOT, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
 }
 
-// The composite draws: the mod's (it decodes the sky visibility) or, should that fail, the game's.
-inline void OnCompositeDraw(reshade::api::command_list* cmd_list, bool is_replaced) {
+// The composite draws. Without its probes the mod's one still draws a frame with packed values (CompositeReady in
+// addon.cpp), too dark, then the shadows and heights stop.
+inline void OnCompositeDraw(reshade::api::command_list* cmd_list, bool has_probes) {
   if (cmd_list->get_device() != state.device) return;
   state.scene_open = false;
   state.scene_presents = 0u;
-  if (is_replaced) {
+  if (has_probes) {
     state.idle_composite = 0u;
     return;
   }
@@ -223,7 +222,7 @@ inline void OnCompositeDraw(reshade::api::command_list* cmd_list, bool is_replac
   if (state.logged_composite_failure) return;
   state.logged_composite_failure = true;
   reshade::log::message(reshade::log::level::warning,
-                        "ffxiv: parallax shadows: the mod's composite couldn't draw, "
+                        "ffxiv: parallax shadows: the composite's probes are missing, "
                         "shadows and heights stop (logged once)");
 }
 

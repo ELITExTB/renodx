@@ -79,6 +79,7 @@ inline constexpr UINT CAMERA_ROWS_BYTES = 3u * 16u;
 // goes at once when they stop.
 inline constexpr float SNOW_ARRIVAL_DELAY = 0.5f;
 inline constexpr float SNOW_ARRIVAL_END = 3.f;
+inline constexpr float SNOW_ARRIVAL_GAP = 0.5f;  // seconds without flakes that don't count: some start 0.2 s late
 inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (ssr_common.hlsli)
 
 struct State {
@@ -126,6 +127,7 @@ struct State {
   uint32_t height = 0u;
   uint32_t idle_presents = 0u;  // since the last scene
   bool ran_this_frame = false;
+  bool has_covers = false;  // from the masks to the end of the scene, also across other windows' presents
   uint32_t frame = 0u;
   std::chrono::steady_clock::time_point last_run;
   std::chrono::steady_clock::time_point last_rain;  // last draw of the game's rain
@@ -166,7 +168,7 @@ inline reshade::api::resource_view DebugView() {
 
 // What covers the ground this frame, for the parallax relief's sun shadows: puddles_mask and snow_mask, null: none.
 inline std::array<ID3D11ShaderResourceView*, 2> CoverViews() {
-  if (!state.ran_this_frame) return {};
+  if (!state.has_covers) return {};
   return {
       reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
       (injection->custom_snow_level > 0.f ? reinterpret_cast<ID3D11ShaderResourceView*>(state.snow_mask.srv.handle)
@@ -195,6 +197,9 @@ inline void ReleaseWorldMaps(reshade::api::device* device) {
 
 inline void ReleaseTextures(reshade::api::device* device) {
   ReleaseGameViews();
+  // The next scene may be elsewhere: with the last one's places its new maps would be made twice.
+  state.camera_copies = 0u;
+  state.has_camera = false;
   ReleaseWorldMaps(device);
   ao_full::DestroyTexture(device, state.mask);
   ao_full::DestroyTexture(device, state.ripples);
@@ -398,8 +403,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   const auto now = std::chrono::steady_clock::now();
   const float seconds = std::chrono::duration<float>(now - state.last_run).count();
   injection->custom_puddle_seconds = std::min(seconds, 0.1f);
-  // Drawn behind this pass. By frames too: loading makes some very long.
-  const bool has_flakes = state.last_snow > state.last_run || now - state.last_snow < std::chrono::milliseconds(100);
+  const bool drew_flakes = state.last_snow > state.last_run;  // they draw behind this pass
   state.last_run = now;
   state.frame = (state.frame + 1u) % 240u;  // whole rounds of all patterns the shaders take from it
   injection->custom_puddle_frame = static_cast<float>(state.frame);
@@ -419,8 +423,10 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   }
   const bool has_snowed = state.last_snow > state.scene_start;
   if (state.is_snow_arriving) {
+    const bool has_flakes = drew_flakes
+                            || std::chrono::duration<float>(now - state.last_snow).count() < SNOW_ARRIVAL_GAP;
     if (has_snowed && has_flakes) {
-      state.arrival_seconds += injection->custom_puddle_seconds;
+      state.arrival_seconds += (drew_flakes ? injection->custom_puddle_seconds : 0.f);
       state.is_snow_arriving = state.arrival_seconds < SNOW_ARRIVAL_END;
       state.snow = std::max(state.snow, std::clamp(state.arrival_seconds - SNOW_ARRIVAL_DELAY, 0.f, 1.f));
     } else if (has_snowed) {  // they were the last place's
@@ -556,6 +562,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     context->Draw(3u, 0u);
   }
   state.ran_this_frame = true;
+  state.has_covers = true;
 }
 
 // Behind the game's depth copies 0xC47369C6. Three a frame: twice the scene, then the scene with the water
@@ -654,6 +661,7 @@ inline void OnRainDrawn(reshade::api::command_list* cmd_list) {
 // The end of the scene, behind all weather: the next one has another camera, also if its velocity pass is
 // missing. Not at the present, other windows have their own.
 inline void OnToneMapDrawn() {
+  state.has_covers = false;
   state.scene_depth.Reset();
   state.scene_constants_ready = false;
 }

@@ -311,8 +311,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - **Self shadows**: the material marches from the hit towards the sun and stores 15 shadow levels in
   G-buffer 3 .z (RGBA16F), next to the sky visibility the game keeps there (error up to 0.004) and the
   relief's height. All half floats from 2 up are in use (16 x 15 x 128 values), the channel is full.
-  Pixels with neither shadow nor height keep the game's value. Packs before v1.2 wrote it differently:
-  `MIN_PACK_VERSION` refuses them. Only two shaders read .z, both decode it: the composite (replaced while the
+  Pixels with neither shadow nor height keep the game's value. Packs with ABI 1 wrote it differently, and
+  add-ons with ABI 1 can't read this one, hence ABI 2. Only two shaders read .z, both decode it: the composite (replaced while the
   shadows are on) and `SkyVisibility_0xADE72072`. A new reader after a game patch would see values
   outside 0..1: check the G-buffer 3 readers in the new dump. The albedo's alpha isn't free (dither
   resolve `0x1BD53681` and TSCMAA `0x7CF8E3A9` read it).
@@ -321,8 +321,9 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   decals that draw into G-buffer 3 there write 0 to .z, with the blend state of the solid materials.
 - Changes wait for the composite: a present between the materials and the composite (another window)
   keeps everything. At the 8th one without a composite the scene is given up and the shadows stop.
-  If the mod's composite can't draw (probes missing), the game's one reads packed values for that one
-  frame, then the shadows stop; ReShade.log gets one warning. Not handled further, never seen.
+  If the composite's probes are missing, the mod's one still draws that frame (`CompositeReady`), too dark,
+  then the shadows and heights stop; ReShade.log gets one warning. Never seen. The game's one would take
+  the packed values for a sky visibility of up to 65504.
 - The sun shaders read it at t25 (view kept from `0xADE72072`, which draws right before them). The sun
   direction the materials need is read back from the sun's constants, 3 frames old, in world space.
   No sun for 8 presents (interiors, loading): no shadows.
@@ -414,7 +415,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - `parallax_sun_shadow` drops the relief's shadows under water and snow (masks at t26, t27).
 - Test program, synthetic paving, wet ground, Amount 40: under water 46 % of the joints and stones before,
   82 % and 33 % at 70.
-- **Checked** (Dec 30, 2026): all 1,632 shaders of pack v1.2 against the game's again (as under Parallax mapping);
+- **Checked** (Dec 30, 2026): all 1,632 shaders of the pack against the game's again (as under Parallax mapping);
   writing the height changes no other output. In game by Tom with a test pack of 57 shaders.
 
 ### Snow cover (`puddles.hpp`, `snow_*`, Dec 2026)
@@ -423,7 +424,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (`last_snow`): while they are drawn, `state.snow` grows over 90 s, 10 s after the last one it starts to
   melt (they may not be drawn where the sky is out of view). Flakes within 3 s of a new
   scene mean it snowed there before: bare for 0.5 s of flakes, covered a second later; until 3 s of them the
-  snow goes at once when they stop.
+  snow goes when they stop for 0.5 s (the first ones came 0.2 s after a teleport).
 - A teleport is no pause in the scene's passes (log: no 8 presents without them, the game draws on while it
   loads), so the last zone's snow lay in one without any. A new scene is also a camera that moved more than 50 m
   in a frame (`CameraJumped`, `m_InverseViewMatrix` read back 4 frames later without waiting): the maps are made

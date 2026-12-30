@@ -256,7 +256,7 @@ none. Surface only: no real height and no footprints. Off by default.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Follow Relief | 70 | Water and snow gather in the joints between the stones first and leave their tops for last. 0 = off. Only on floors with the game's parallax mapping, needs `renodx\ffxiv-parallax.pak` v1.2. |
+| Follow Relief | 70 | Water and snow gather in the joints between the stones first and leave their tops for last. 0 = off. Only on floors with the game's parallax mapping, needs `renodx\ffxiv-parallax.pak`. |
 
 ### Characters
 

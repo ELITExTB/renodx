@@ -122,9 +122,10 @@ bool ReplaceComposite(reshade::api::command_list*) {
 }
 
 // The copy only replaces the draw when its probes (and the SSR views) are bound: else the game's own
-// composite draws (the copy would read no probes, far too dark).
+// composite draws (the copy would read no probes, far too dark). Not with parallax shadows or heights in the
+// G-buffer: the game's one takes them for a sky visibility of up to 65504, one dark frame is better.
 bool CompositeReady(reshade::api::command_list*) {
-  return composite::state.bound;
+  return composite::state.bound || parallax::Encoding();
 }
 
 // Water reflections: the mod's trace and mix in the game's half resolution water chain

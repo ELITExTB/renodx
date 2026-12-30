@@ -96,12 +96,16 @@ ParallaxHit TraceParallax(Texture2D<float4> normal_map, SamplerState normal_samp
     if (improved) {
       hit.cavity *= 1.f - smoothstep(3.f, max_mip, mip);  // the game cuts it off at its last mip
     }
-    if (CUSTOM_PARALLAX_HEIGHT > 0.f) {
-      // The surroundings: an eighth of the texture, some stones with their joints.
-      const float mean = normal_map.SampleLevel(normal_sampler, cavity_uv, max(log2(max(size.x, size.y)) - 3.f, mip)).z;
-      hit.height = clamp((center - mean) * RELIEF_CONTRAST, -1.f, 1.f) * (1.f - flatness) * saturate(fade);
-    }
     hit.offset *= saturate(n_dot_v * 5.f);
+    if (CUSTOM_PARALLAX_HEIGHT > 0.f) {
+      // Where the material's textures are read, not the cavity: at grazing angles that is somewhere else.
+      const float2 surface_uv = uv + hit.offset;
+      // The surroundings: an eighth of the texture, some stones with their joints.
+      const float mean = normal_map.SampleLevel(normal_sampler, surface_uv,
+                                                max(log2(max(size.x, size.y)) - 3.f, mip)).z;
+      const float surface = normal_map.SampleLevel(normal_sampler, surface_uv, mip).z;
+      hit.height = clamp((surface - mean) * RELIEF_CONTRAST, -1.f, 1.f) * (1.f - flatness) * saturate(fade);
+    }
 
     // Up from the hit towards the sun; how far the relief rises above that ray gives a soft edge.
     [branch]

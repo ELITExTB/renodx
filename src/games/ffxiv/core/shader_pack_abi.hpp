@@ -10,9 +10,9 @@
 namespace shader_pack {
 
 // The add-on only loads packs built for its ABI.
-inline constexpr uint32_t kAbiVersion = 1u;
+inline constexpr uint32_t kAbiVersion = 2u;
 // Of the packs built from this source. Older ones with the same ABI still work.
-inline constexpr uint32_t kPackVersion = 2u;
+inline constexpr uint32_t kPackVersion = 1u;
 
 // The fields the pack shaders read. One moved (a new field before it) or changed: existing packs
 // would read wrong values. Add new fields after these, or run scripts/shader_pack.py --new-abi and
@@ -38,7 +38,6 @@ static_assert(offsetof(ShaderInjectData, custom_parallax_shadow) == 540u, "moved
 static_assert(offsetof(ShaderInjectData, custom_parallax_sun_x) == 544u, "moved: packs would read it wrong, see above");
 static_assert(offsetof(ShaderInjectData, custom_parallax_sun_y) == 548u, "moved: packs would read it wrong, see above");
 static_assert(offsetof(ShaderInjectData, custom_parallax_sun_z) == 552u, "moved: packs would read it wrong, see above");
-static_assert(offsetof(ShaderInjectData, custom_parallax_height) == 600u,
-              "moved: packs would read it wrong, see above");
+static_assert(offsetof(ShaderInjectData, custom_parallax_height) == 600u, "moved: packs would read it wrong, see above");
 
 }  // namespace shader_pack
