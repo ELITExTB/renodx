@@ -358,7 +358,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
     then copies that depth with 0xC47369C6 before hair and glass follow. `puddles_water` runs there
     and keeps the water's height for the next frame. Ground below it gets no puddle. It needs copies of
     the velocity pass' constants: the game writes b1 again in between in 6 of 11 traced frames. Each cell
-    is averaged once per frame (the count bits hold a frame stamp).
+    is averaged once per frame (the count bits hold a frame stamp, frame % 15: a cell last seen exactly 15
+    frames ago waits one frame more). Which of its pixels counts depends on the order of the threads.
   All maps are made anew after 8 presents without the scene (loading screen). Not cleared: in the test
   program on an RX 7900 XTX the ground map kept its content when cleared to the same value again (WARP
   clears it; not reproduced with simpler shaders, cause unknown).
@@ -1786,7 +1787,8 @@ characters after the 9 ini numbers (only hand edits).
 Read-only review of `e2a3f7ad`, 9 findings. Fixed:
 1. Water pass with the constants of another pass: copies of b0 and b1 (6 of 11 traced frames had other values).
 2. Ground and water writes depended on the thread order: candidate map with an atomic minimum; water with
-   compare-exchange and once per cell and frame. Two runs of the test program now give the same maps.
+   compare-exchange and once per cell and frame. Two runs of the test program now give the same ground map
+   and puddles.
 3. `puddles_flatness` read cells other threads were writing: split into `puddles_measure` and the plane fit.
 4. Flatness of another floor: the mask checks the ground's height (numbers above).
 5. Presents of other devices and windows: `OnPresent` checks the device, own frame counter and time, the
@@ -1799,3 +1801,8 @@ Partly:
   with the velocity pass' own G-buffer, it only binds one we don't draw to; at most one frame.
 - 9, frame rate: the water follows time. The ground's average stays per measurement: its height is static,
   what shows is the flatness, which follows time, and smaller steps would stall in the 0.5 mm height steps.
+
+Re-review of `b1a72d82`, 3 findings. Fixed: a cell that changes to another floor drops the old floor's
+flatness (new candidate, or the measurement itself moving by more than 1 m); the copy of the constants checks
+the bound range. Found while testing that: undersides (a bridge from below) got into the ground map and
+some cells swapped floors every frame, `IsUnderside` keeps them out. Accepted: the water's frame stamp repeats after 15 frames.

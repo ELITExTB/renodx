@@ -34,8 +34,9 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const int2 cell = int2(floor(world.xz / WATER_CELL));
   const int2 texel = WorldMapTexel(cell);
   const uint tile = GroundTile(cell);
-  // Once per cell and frame (the count bits hold the frame), slowly between the waves. Of two waters above
-  // each other the one closer to the camera's height.
+  // Once per cell and frame (the count bits hold the frame; a cell last seen exactly 15 frames ago waits one
+  // frame more), slowly between the waves. Of two waters above each other the one closer to the camera's
+  // height.
   const uint stamp = frame % (GROUND_MAX_COUNT + 1u);
   uint encoded = u_water[texel];
   [loop]

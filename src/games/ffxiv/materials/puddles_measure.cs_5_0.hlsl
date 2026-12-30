@@ -5,6 +5,7 @@
 #include "./puddles_surface.hlsli"
 
 RWTexture2D<uint> u_ground : register(u0);
+RWTexture2D<uint> u_flatness : register(u1);  // only cleared: the flatness of another floor
 RWTexture2D<uint> u_candidates : register(u2);
 
 // Height of the ground at the cell's center from the pixel that shows it; false: hidden or out of view.
@@ -33,7 +34,7 @@ bool MeasureGround(float2 center, float3 camera, int2 size, inout float height) 
       height = world.y - camera.y - dot(normal.xz, to_center) / max(normal.y, 0.8f);
       // The last one has to confirm the height, and not see something in front of the center instead: a
       // cell half behind a rise would swing between two heights.
-      visible = IsBackground(pixel) && normal.y >= 0.8f
+      visible = IsBackground(pixel) && normal.y >= 0.8f && !IsUnderside(normal, world - camera)
                 && (i < 3u ? length(to_center) < 2.f
                            : length(to_center) < 0.5f * GROUND_CELL + pixel_size && abs(height - previous) < 0.02f);
     }
@@ -54,6 +55,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     encoded = GroundFromCandidate(candidate, tile);
     u_ground[texel] = encoded;
     u_candidates[texel] = GROUND_EMPTY;
+    u_flatness[texel] = 0u;
   }
   float known;  // relative to the camera
   if (!DecodeGround(encoded, tile, camera.y, known)) return;
@@ -68,6 +70,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
       --count;
     } else if (abs(change) > 0.1f) {
       count = 1u;
+      if (abs(change) > 1.f) u_flatness[texel] = 0u;
     } else {
       height = known + change / (count < GROUND_MAX_COUNT ? count + 1.f : 32.f);
       count = min(count + 1u, GROUND_MAX_COUNT);

@@ -179,7 +179,9 @@ inline bool CopySceneConstants(ID3D11DeviceContext* context) {
     source->GetDesc(&source_desc);
     const UINT begin = first_constant * 16u;
     const UINT end = begin + SCENE_CONSTANT_BYTES[slot];
-    if (end > source_desc.ByteWidth) return false;
+    if (end > source_desc.ByteWidth || (num_constants != 0u && num_constants * 16u < SCENE_CONSTANT_BYTES[slot])) {
+      return false;
+    }
     if (state.scene_constants[slot] == nullptr) {
       ComPtr<ID3D11Device> device;
       context->GetDevice(&device);

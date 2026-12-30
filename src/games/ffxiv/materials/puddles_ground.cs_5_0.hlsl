@@ -33,7 +33,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
 
   float pixel_size;
   const float3 normal = SurfaceNormal(pixel, size, view, pixel_size);
-  if (normal.y < 0.8f) return;
+  if (normal.y < 0.8f || IsUnderside(normal, world - camera)) return;
   // Along the triangle to the cell's center.
   const float2 to_center = (float2(cell) + 0.5f) * GROUND_CELL - world.xz;
   const float height = world.y - dot(normal.xz, to_center) / normal.y;

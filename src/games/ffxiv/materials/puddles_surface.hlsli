@@ -43,8 +43,8 @@ float3 SurfaceStep(int2 pixel, int2 offset, int2 size, float3 center) {
   return (has_next && (!has_previous || abs(next.z) < abs(previous.z))) ? next : previous;
 }
 
-// World space normal of the pixel's triangle, y up (undersides aren't told apart), and the size of a
-// pixel on it in meters.
+// World space normal of the pixel's triangle, y up (also of undersides, see IsUnderside), and the size
+// of a pixel on it in meters.
 float3 SurfaceNormal(int2 pixel, int2 size, float3 view, out float pixel_size) {
   // Farther apart in the distance, where the depth's precision is lower.
   const int neighbor = 1 + int(min(length(view) / 50.f, 3.f));
@@ -54,6 +54,12 @@ float3 SurfaceNormal(int2 pixel, int2 size, float3 view, out float pixel_size) {
   const float3 normal = cross(step_x, step_y);
   const float3 world = float3(dot(g_camera[3].xyz, normal), dot(g_camera[4].xyz, normal), dot(g_camera[5].xyz, normal));
   return world * ((world.y < 0.f ? -1.f : 1.f) * rsqrt(max(dot(world, world), 1e-20f)));
+}
+
+// A bridge or ceiling seen from below: no ground. By SurfaceNormal's normal and the way from the camera; only
+// above the camera, on far ground the normal is too rough to tell.
+bool IsUnderside(float3 normal, float3 from_camera) {
+  return from_camera.y > 0.f && dot(normal, from_camera) > 0.f;
 }
 
 #endif  // SRC_GAMES_FFXIV_PUDDLES_SURFACE_HLSLI_
