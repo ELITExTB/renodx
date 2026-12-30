@@ -64,7 +64,7 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0xA6445174 | ps | VFX | Black Mage fire orbs (instance blend state) | known |
 | 0xAFEEED16 | ps | VFX | VFX clamping its premultiplied color per channel | known |
 | 0xD7CC9D75 | ps | VFX | VFX clamping its premultiplied color per channel | known |
-| 0x1E9355EB | ps | G-buffer | last draw into the G-buffer: fills where nothing was drawn (shader type 224) | known |
+| 0x1E9355EB | ps | G-buffer | last draw into the G-buffer: grass, normal and shader type 224 where the stencil marks it | known |
 | 0x2AB38C0F | ps | Weather | the game's roof map for rain and snow (256x256, `g_RoofParameter`), drawn only then | known |
 | 0x12373D33 | ps | Weather | the game's roof map | known |
 | 0x41B9A04F | ps | Weather | the game's roof map | known |

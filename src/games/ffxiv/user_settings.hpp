@@ -254,7 +254,9 @@ inline void ApplyDerivedSettings() {
   shader_injection.custom_ao_debug = (show_debug ? ao_debug : 0.f);
   shader_injection.custom_gi_debug = (show_debug ? gi_debug : 0.f);
   shader_injection.custom_ssr_debug = (show_debug ? ssr_debug : 0.f);
-  shader_injection.custom_puddle_debug = ((show_debug && puddles::Enabled()) ? puddle_debug : 0.f);
+  const bool has_debug_mask =
+      puddle_debug == puddles::SNOW_DEBUG_VIEW ? puddles::SnowEnabled() : puddles::PuddlesEnabled();
+  shader_injection.custom_puddle_debug = ((show_debug && has_debug_mask) ? puddle_debug : 0.f);
   shader_injection.custom_brdf_diffuse = (show_debug && brdf_lights_off != 0.f) ? 4.f : std::min(brdf_diffuse, 3.f);
   if (sss_point_lights == 0.f) {
     shader_injection.custom_sss_point_lights = 0.f;
@@ -1891,7 +1893,7 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Rain Puddles (Experimental)",
         .tooltip = "How much of the level ground is under water when it is fully wet, in percent.",
         .max = 100.f,
-        .is_enabled = &puddles::Enabled,
+        .is_enabled = &puddles::PuddlesEnabled,
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
@@ -1904,7 +1906,7 @@ inline renodx::utils::settings::Settings settings = {
         .min = 1.f,
         .max = 10.f,
         .format = "%.1f",
-        .is_enabled = &puddles::Enabled,
+        .is_enabled = &puddles::PuddlesEnabled,
     },
     new renodx::utils::settings::Setting{
         .key = "RainRipples",
@@ -1915,7 +1917,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Strength of the rings rain drops leave in the puddles, only while it rains. They replace the\n"
                    "game's splashes there. 0 = still water with the game's splashes.",
         .max = 100.f,
-        .is_enabled = &puddles::Enabled,
+        .is_enabled = &puddles::PuddlesEnabled,
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
@@ -1939,11 +1941,37 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Rain Puddles (Experimental)",
         .tooltip = "Wetness: the game's wetness (black none, blue up to 0.2, green 0.5, yellow 0.8, red above).\n"
                    "Puddles: where the puddles are (white).\n"
-                   "Under Cover: ground kept dry by a roof above it (white), only shown where it would be wet.",
-        .labels = {"Off", "Wetness", "Puddles", "Under Cover"},
+                   "Under Cover: ground kept dry by a roof above it (white), only shown where it would be wet.\n"
+                   "Snow (while it snows, with Snow Cover on): white where it can lie, green on grass. Not where it\n"
+                   "is red (glows), yellow (steep), magenta (underside), blue (under a roof), cyan (below water).",
+        .labels = {"Off", "Wetness", "Puddles", "Under Cover", "Snow"},
         .is_enabled = &puddles::Enabled,
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SnowCover",
+        .binding = &puddles::setting_snow,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Snow Cover",
+        .section = "Snow Cover (Experimental)",
+        .tooltip = "Snow stays on everything that faces the sky while the game lets it snow (vanilla only draws\n"
+                   "flakes). It covers the ground within about 90 seconds and melts as slowly afterwards; in a zone\n"
+                   "where it already snows, it lies there at once. Sky Occlusion keeps it out from under roofs,\n"
+                   "bridges and trees; without it, only the game's rough idea of where the sky is visible does.",
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "SnowAmount",
+        .binding = &puddles::setting_snow_amount,
+        .default_value = 80.f,
+        .label = "Snow Amount",
+        .section = "Snow Cover (Experimental)",
+        .tooltip = "How much of the level ground is white in the end, in percent. 100 = a closed cover.",
+        .max = 100.f,
+        .is_enabled = &puddles::SnowEnabled,
+        .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
         .key = "ReactivePupils",
@@ -2109,6 +2137,7 @@ inline void OnPresetOff() {
       {"SSRDebug", 0.f},
       {"RainPuddles", 0.f},
       {"RainPuddleDebug", 0.f},
+      {"SnowCover", 0.f},
       {"AOResolution", 0.f},
       {"AOResolutionVanilla", 0.f},
       {"AOMultiBounce", 0.f},

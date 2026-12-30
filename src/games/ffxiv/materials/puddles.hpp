@@ -16,6 +16,8 @@
  * of the water in another map: no puddles on the ground below it.
  * The game's rain, splashes and snow (materials/rain/, materials/snow/) read the maps of roofs and ground;
  * while it rains, puddles_mask puts the rings of the drops into the puddles.
+ * Snow cover, a setting of its own with the same maps: snow_mask (compute) and snow_apply (one draw) behind the
+ * puddles. The game only draws flakes: while it does, the cover grows, then it melts.
  * The G-buffer is the one last frame's background composite read (PS t5-t9): there the views are the
  * ones really bound, also with the swap chain mod's cloned targets (HDR10).
  */
@@ -53,6 +55,7 @@ using Microsoft::WRL::ComPtr;
 // PS slots of the composite's G-buffer 0, 1, 2 and 4: the ones puddles_apply writes, in its order.
 inline constexpr std::array<UINT, 4> COMPOSITE_SLOTS = {5u, 6u, 7u, 9u};
 inline constexpr uint32_t WORLD_MAP_SIZE = 512u;  // puddles_common.hlsli
+inline constexpr float SNOW_DEBUG_VIEW = 4.f;  // custom_puddle_debug
 inline constexpr uint32_t MAX_IDLE_PRESENTS = 8u;  // without the scene, other windows count too
 // What the shaders read of the velocity pass' constants (puddles_camera.hlsli): camera (b0), screen size (b1).
 inline constexpr std::array<UINT, 2> SCENE_CONSTANT_BYTES = {22u * 16u, 2u * 16u};
@@ -61,6 +64,10 @@ inline constexpr UINT RAIN_CONSTANTS_SLOT = 12u;
 inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask, ground
 inline constexpr float RIPPLE_FADE_SECONDS = 2.f;
 inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts on it
+inline constexpr UINT SKY_VISIBILITY_SLOT = 8u;  // PS slot of the composite's G-buffer 3
+inline constexpr float SNOW_SECONDS = 90.f;  // from bare ground to a full cover, and back
+inline constexpr float SNOW_PAUSE = 10.f;  // seconds without flakes until it melts: their place may not see the sky
+inline constexpr float SNOW_SCENE_START = 3.f;  // seconds: snow falling by then has been falling for long
 inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (ssr_common.hlsli)
 
 struct State {
@@ -71,12 +78,17 @@ struct State {
   reshade::api::pipeline flatness_pass = {0u};
   reshade::api::pipeline mask_pass = {0u};
   reshade::api::pipeline water_pass = {0u};
+  reshade::api::pipeline snow_roofs_pass = {0u};
+  reshade::api::pipeline snow_pass = {0u};
   ComPtr<ID3D11VertexShader> vertex_shader;
   ComPtr<ID3D11PixelShader> pixel_shader;
   ComPtr<ID3D11BlendState> blend;
+  ComPtr<ID3D11PixelShader> snow_pixel_shader;
+  ComPtr<ID3D11BlendState> snow_blend;
 
   std::array<ComPtr<ID3D11ShaderResourceView>, COMPOSITE_SLOTS.size()> gbuffer;
   std::array<ComPtr<ID3D11RenderTargetView>, COMPOSITE_SLOTS.size()> gbuffer_targets;
+  ComPtr<ID3D11ShaderResourceView> sky_visibility;  // G-buffer 3
 
   ao_full::Texture cover_height;
   ao_full::Texture cover_tile;
@@ -86,6 +98,9 @@ struct State {
   ao_full::Texture water;
   ao_full::Texture mask;
   ao_full::Texture ripples;
+  ao_full::Texture snow_mask;
+  ao_full::Texture snow_roofs;
+  ao_full::Texture snow_roofs_seen;
   // From the velocity pass to the water pass behind it: the scene's depth (null: nothing to measure).
   ComPtr<ID3D11ShaderResourceView> scene_depth;
   // Copy of its constants for the passes behind it (b0, then b1): the game writes others into the same
@@ -100,6 +115,9 @@ struct State {
   std::chrono::steady_clock::time_point last_run;
   std::chrono::steady_clock::time_point last_rain;  // last draw of the game's rain
   float rain = 0.f;  // 0..1, follows it
+  std::chrono::steady_clock::time_point scene_start;
+  std::chrono::steady_clock::time_point last_snow;  // last draw of the game's flakes
+  float snow = 0.f;  // 0..1, how much of it lies on the ground
   bool rain_cover_bound = false;
 };
 
@@ -107,20 +125,32 @@ inline State state;
 inline ShaderInjectData* injection = nullptr;
 inline float setting_enabled = 0.f;
 inline float setting_ripples = 0.5f;
+inline float setting_snow = 0.f;
+inline float setting_snow_amount = 0.8f;
+
+inline bool PuddlesEnabled() {
+  return setting_enabled != 0.f;
+}
+
+inline bool SnowEnabled() {
+  return setting_snow != 0.f;
+}
 
 inline bool Enabled() {
-  return setting_enabled != 0.f;
+  return PuddlesEnabled() || SnowEnabled();
 }
 
 // The scene's mask for the debug view (unbound: none).
 inline reshade::api::resource_view DebugView() {
   if (state.idle_presents >= MAX_IDLE_PRESENTS) return {0u};
-  return state.mask.srv;
+  if (injection->custom_puddle_debug != SNOW_DEBUG_VIEW) return state.mask.srv;
+  return injection->custom_snow_level > 0.f ? state.snow_mask.srv : reshade::api::resource_view{0u};
 }
 
 inline void ReleaseGameViews() {
   state.gbuffer = {};
   state.gbuffer_targets = {};
+  state.sky_visibility.Reset();
   state.scene_depth.Reset();
   state.scene_constants_ready = false;
 }
@@ -135,6 +165,9 @@ inline void ReleaseTextures(reshade::api::device* device) {
   ao_full::DestroyTexture(device, state.water);
   ao_full::DestroyTexture(device, state.mask);
   ao_full::DestroyTexture(device, state.ripples);
+  ao_full::DestroyTexture(device, state.snow_mask);
+  ao_full::DestroyTexture(device, state.snow_roofs);
+  ao_full::DestroyTexture(device, state.snow_roofs_seen);
   state.width = 0u;
   state.height = 0u;
   state.ran_this_frame = false;
@@ -176,6 +209,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   state.gbuffer = std::move(views);
   state.gbuffer_targets = std::move(targets);
+  context->PSGetShaderResources(SKY_VISIBILITY_SLOT, 1u, &state.sky_visibility);
 }
 
 // Copies the velocity pass' constants (CS b0, b1).
@@ -223,7 +257,10 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   if (!Enabled() || cmd_list->get_device() != state.device || state.ran_this_frame) return;
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
       || state.flatness_pass.handle == 0u || state.mask_pass.handle == 0u || state.water_pass.handle == 0u
-      || state.vertex_shader == nullptr || state.pixel_shader == nullptr || state.blend == nullptr || ao_full::state.constants_layout.handle == 0u) {
+      || state.snow_roofs_pass.handle == 0u || state.snow_pass.handle == 0u
+      || state.vertex_shader == nullptr || state.pixel_shader == nullptr || state.blend == nullptr
+      || state.snow_pixel_shader == nullptr || state.snow_blend == nullptr
+      || ao_full::state.constants_layout.handle == 0u) {
     return;
   }
   auto* device = cmd_list->get_device();
@@ -237,6 +274,8 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
                                 state.mask)
         || !ao_full::CreateTexture(device, desc.texture.width, desc.texture.height, reshade::api::format::r8g8_snorm,
                                    state.ripples)
+        || !ao_full::CreateTexture(device, desc.texture.width, desc.texture.height,
+                                   reshade::api::format::r8g8b8a8_unorm, state.snow_mask)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint, state.ground)
         || !ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
                                    state.ground_candidates)
@@ -270,30 +309,63 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   const float fade = seconds / RIPPLE_FADE_SECONDS;  // all of a loading screen: no rings of the last zone's rain
   const bool raining = now - state.last_rain < std::chrono::milliseconds(250);
   state.rain = std::clamp(state.rain + (raining ? fade : -fade), 0.f, 1.f);
-  injection->custom_puddle_ripples = setting_ripples * state.rain;
+  injection->custom_puddle_ripples = (PuddlesEnabled() ? setting_ripples * state.rain : 0.f);
   injection->custom_puddle_time = std::fmod(injection->custom_puddle_time + injection->custom_puddle_seconds,
                                             RIPPLE_TIME_WRAP);
+  if (state.idle_presents >= MAX_IDLE_PRESENTS) {
+    state.scene_start = now;
+    state.snow = 0.f;
+  }
+  const bool snowing = state.last_snow > state.scene_start
+                       && std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
+  if (snowing && std::chrono::duration<float>(now - state.scene_start).count() < SNOW_SCENE_START) {
+    state.snow = 1.f;
+  } else {
+    state.snow = std::clamp(state.snow + ((snowing ? seconds : -seconds) / SNOW_SECONDS), 0.f, 1.f);
+  }
+  const bool draw_snow = SnowEnabled() && state.snow > 0.f && state.sky_visibility != nullptr;
+  injection->custom_snow_level = (draw_snow ? setting_snow_amount * state.snow : 0.f);
   {
     auto to_view = [](const ComPtr<ID3D11ShaderResourceView>& view) {
       return reshade::api::resource_view{reinterpret_cast<uint64_t>(view.Get())};
     };
-    bool use_cover = injection->custom_puddle_dry != 0.f && sky_occlusion::HeightMapReady();
+    bool use_cover = (injection->custom_puddle_dry != 0.f || SnowEnabled()) && sky_occlusion::Enabled();
+    if (SnowEnabled() != (state.snow_roofs.uav.handle != 0u) || state.idle_presents >= MAX_IDLE_PRESENTS) {
+      // Snow switched on or off: it takes the state of its cells from the cover map's tiles, so both start anew.
+      // Also after a loading screen: the next zone has other roofs.
+      ao_full::DestroyTexture(device, state.cover_height);
+      ao_full::DestroyTexture(device, state.cover_tile);
+      ao_full::DestroyTexture(device, state.snow_roofs);
+      ao_full::DestroyTexture(device, state.snow_roofs_seen);
+    }
     if (use_cover && state.cover_tile.uav.handle == 0u) {
       use_cover = ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_float,
                                          state.cover_height)
                   && ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE, reshade::api::format::r32_uint,
-                                            state.cover_tile);
+                                            state.cover_tile)
+                  && (!SnowEnabled()
+                      || (ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE,
+                                                 reshade::api::format::r32_float, state.snow_roofs)
+                          && ao_full::CreateTexture(device, WORLD_MAP_SIZE, WORLD_MAP_SIZE,
+                                                    reshade::api::format::r32_float, state.snow_roofs_seen)));
       if (use_cover) {
         constexpr std::array<uint32_t, 4> NO_TILE = {};
         cmd_list->clear_unordered_access_view_uint(state.cover_tile.uav, NO_TILE.data());
       }
     }
     if (!use_cover) {
-      // Also after a loading screen, when no height map was built: the next zone has other roofs.
       ao_full::DestroyTexture(device, state.cover_height);
       ao_full::DestroyTexture(device, state.cover_tile);
-    } else {
+      ao_full::DestroyTexture(device, state.snow_roofs);
+      ao_full::DestroyTexture(device, state.snow_roofs_seen);
+    } else if (sky_occlusion::HeightMapReady()) {  // without one (no sun or moon) the maps keep what they know
       ao_full::PushSrvs(cmd_list, 20u, {sky_occlusion::state.sky_data_srv, sky_occlusion::state.near_map.srv});
+      if (SnowEnabled()) {
+        ao_full::PushSrvs(cmd_list, 24u, {state.cover_tile.srv});
+        ao_full::PushUavs(cmd_list, 0u, {state.snow_roofs.uav, state.snow_roofs_seen.uav});
+        ao_full::Dispatch(cmd_list, state.snow_roofs_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
+        ao_full::PushSrvs(cmd_list, 24u, {{0u}});
+      }
       ao_full::PushUavs(cmd_list, 0u, {state.cover_height.uav, state.cover_tile.uav});
       ao_full::Dispatch(cmd_list, state.cover_pass, WORLD_MAP_SIZE, WORLD_MAP_SIZE);
       ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
@@ -316,9 +388,17 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}, {0u}});
     ao_full::PushSrvs(cmd_list, 21u, {to_view(state.gbuffer[1]), to_view(state.gbuffer[3]), state.cover_height.srv,
                                       state.cover_tile.srv, state.flatness.srv, state.water.srv, state.ground.srv});
-    ao_full::PushUavs(cmd_list, 0u, {state.mask.uav, state.ripples.uav});
-    ao_full::Dispatch(cmd_list, state.mask_pass, state.width, state.height);
-    ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
+    if (PuddlesEnabled()) {
+      ao_full::PushUavs(cmd_list, 0u, {state.mask.uav, state.ripples.uav});
+      ao_full::Dispatch(cmd_list, state.mask_pass, state.width, state.height);
+      ao_full::PushUavs(cmd_list, 0u, {{0u}, {0u}});
+    }
+    if (draw_snow) {
+      ao_full::PushSrvs(cmd_list, 23u, {state.snow_roofs.srv, state.cover_tile.srv, to_view(state.sky_visibility)});
+      ao_full::PushUavs(cmd_list, 0u, {state.snow_mask.uav});
+      ao_full::Dispatch(cmd_list, state.snow_pass, state.width, state.height);
+      ao_full::PushUavs(cmd_list, 0u, {{0u}});
+    }
     ao_full::PushSrvs(cmd_list, 20u, {{0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}, {0u}});
   }
 
@@ -328,11 +408,6 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   for (size_t i = 0u; i < targets.size(); ++i) {
     targets[i] = state.gbuffer_targets[i].Get();
   }
-  const std::array<ID3D11ShaderResourceView*, 2> puddle_views = {
-      reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
-      reinterpret_cast<ID3D11ShaderResourceView*>(state.ripples.srv.handle),
-  };
-  const std::array<float, 4> blend_factor = {WATER_ROUGHNESS, WATER_ROUGHNESS, WATER_ROUGHNESS, WATER_ROUGHNESS};
   context->IASetInputLayout(nullptr);
   context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context->VSSetShader(state.vertex_shader.Get(), nullptr, 0u);
@@ -343,10 +418,24 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   context->RSSetViewports(1u, &viewport);
   context->OMSetRenderTargets(static_cast<UINT>(targets.size()), targets.data(), nullptr);
   context->OMSetDepthStencilState(nullptr, 0u);
-  context->OMSetBlendState(state.blend.Get(), blend_factor.data(), 0xFFFFFFFFu);
-  context->PSSetShader(state.pixel_shader.Get(), nullptr, 0u);
-  context->PSSetShaderResources(0u, static_cast<UINT>(puddle_views.size()), puddle_views.data());
-  context->Draw(3u, 0u);
+  if (PuddlesEnabled()) {
+    const std::array<ID3D11ShaderResourceView*, 2> puddle_views = {
+        reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
+        reinterpret_cast<ID3D11ShaderResourceView*>(state.ripples.srv.handle),
+    };
+    constexpr std::array<float, 4> BLEND_FACTOR = {WATER_ROUGHNESS, WATER_ROUGHNESS, WATER_ROUGHNESS, WATER_ROUGHNESS};
+    context->OMSetBlendState(state.blend.Get(), BLEND_FACTOR.data(), 0xFFFFFFFFu);
+    context->PSSetShader(state.pixel_shader.Get(), nullptr, 0u);
+    context->PSSetShaderResources(0u, static_cast<UINT>(puddle_views.size()), puddle_views.data());
+    context->Draw(3u, 0u);
+  }
+  if (draw_snow) {
+    auto* snow_view = reinterpret_cast<ID3D11ShaderResourceView*>(state.snow_mask.srv.handle);
+    context->OMSetBlendState(state.snow_blend.Get(), nullptr, 0xFFFFFFFFu);
+    context->PSSetShader(state.snow_pixel_shader.Get(), nullptr, 0u);
+    context->PSSetShaderResources(0u, 1u, &snow_view);
+    context->Draw(3u, 0u);
+  }
   state.ran_this_frame = true;
 }
 
@@ -385,11 +474,12 @@ inline void OnDepthCopyDrawn(reshade::api::command_list* cmd_list) {
 
 // The game's rain with its splashes and its snow (materials/rain/, materials/snow/): behind the puddle passes,
 // they end under the roofs of the cover map, splashes on the puddles too when those have rings.
-inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
+inline bool BindRainCover(reshade::api::command_list* cmd_list) {
   state.rain_cover_bound = false;
+  // The snow cover needs the map of roofs without Dry Under Cover too.
+  const bool use_cover = injection->custom_puddle_dry != 0.f && state.cover_tile.srv.handle != 0u;
   if (!Enabled() || cmd_list->get_device() != state.device || state.mask.srv.handle == 0u
-      || !state.scene_constants_ready
-      || (state.cover_tile.srv.handle == 0u && injection->custom_puddle_ripples == 0.f)) {
+      || !state.scene_constants_ready || (!use_cover && injection->custom_puddle_ripples == 0.f)) {
     return true;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
@@ -405,8 +495,8 @@ inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
   if (desc.Width != state.width || desc.Height != state.height) return true;  // not the scene's camera
 
   const std::array<ID3D11ShaderResourceView*, 4> views = {
-      reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle),
-      reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_tile.srv.handle),
+      use_cover ? reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle) : nullptr,
+      use_cover ? reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_tile.srv.handle) : nullptr,
       reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.ground.srv.handle),
   };
@@ -420,7 +510,14 @@ inline bool OnRainDraw(reshade::api::command_list* cmd_list) {
   if (cmd_list->get_device() == state.device) {
     state.last_rain = std::chrono::steady_clock::now();
   }
-  return OnSnowDraw(cmd_list);
+  return BindRainCover(cmd_list);
+}
+
+inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
+  if (cmd_list->get_device() == state.device) {
+    state.last_snow = std::chrono::steady_clock::now();
+  }
+  return BindRainCover(cmd_list);
 }
 
 inline bool ReplaceRain(reshade::api::command_list*) {
@@ -468,10 +565,13 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.flatness_pass = ao_full::CreateComputePipeline(device, __puddles_flatness);
   state.mask_pass = ao_full::CreateComputePipeline(device, __puddles_mask);
   state.water_pass = ao_full::CreateComputePipeline(device, __puddles_water);
+  state.snow_roofs_pass = ao_full::CreateComputePipeline(device, __snow_roofs);
+  state.snow_pass = ao_full::CreateComputePipeline(device, __snow_mask);
 
   auto* native = reinterpret_cast<ID3D11Device*>(device->get_native());
   native->CreateVertexShader(__final_vertex_shader.data(), __final_vertex_shader.size(), nullptr, &state.vertex_shader);
   native->CreatePixelShader(__puddles_apply.data(), __puddles_apply.size(), nullptr, &state.pixel_shader);
+  native->CreatePixelShader(__snow_apply.data(), __snow_apply.size(), nullptr, &state.snow_pixel_shader);
 
   constexpr auto COLOR = static_cast<UINT8>(D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN
                                             | D3D11_COLOR_WRITE_ENABLE_BLUE);
@@ -511,12 +611,22 @@ inline void OnInitDevice(reshade::api::device* device) {
       .RenderTarget = {blend_normal, blend_material, blend_albedo, blend_normal},
   };
   native->CreateBlendState(&blend, &state.blend);
+
+  D3D11_RENDER_TARGET_BLEND_DESC blend_snow_clear_alpha = blend_normal;
+  blend_snow_clear_alpha.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;  // wetness, emissive
+  blend_snow_clear_alpha.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+  const D3D11_BLEND_DESC snow_blend = {
+      .IndependentBlendEnable = TRUE,
+      .RenderTarget = {blend_normal, blend_snow_clear_alpha, blend_normal, blend_snow_clear_alpha},
+  };
+  native->CreateBlendState(&snow_blend, &state.snow_blend);
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (device != state.device) return;
   ReleaseTextures(device);
-  for (const auto pipeline : {state.cover_pass, state.ground_pass, state.measure_pass, state.flatness_pass, state.mask_pass, state.water_pass}) {
+  for (const auto pipeline : {state.cover_pass, state.ground_pass, state.measure_pass, state.flatness_pass,
+                              state.mask_pass, state.water_pass, state.snow_roofs_pass, state.snow_pass}) {
     if (pipeline.handle != 0u) {
       device->destroy_pipeline(pipeline);
     }

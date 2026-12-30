@@ -338,7 +338,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   slots.
 - **Wetness**: the game has one value for the world; every background material writes it to G-buffer 1 .w,
   times "faces up" and a sky visibility baked into the mesh. Open ground in the rain > 0.8.
-  G-buffer 0 .w is the shader type / 255: background >= 128, 224 = nothing drawn, below = characters.
+  G-buffer 0 .w is the shader type / 255: background >= 128, 224 = grass (0x1E9355EB), below = characters.
 - **Puddle**: noise fixed in the world as the ground's height, water level from wetness, Amount, slope
   and cover. Drawn as normal up, roughness 0.04, half the albedo, no wetness left. G-buffer 4 only where
   it holds a normal (as `SsrLoadSurface`).
@@ -356,7 +356,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   - water (1 m): the puddle pass runs long before the water, the G-buffer holds the ground below it, and
     puddles there shone through. The game draws water into a second G-buffer with a copy of the depth,
     then copies that depth with 0xC47369C6 before hair and glass follow. `puddles_water` runs there
-    and keeps the water's height for the next frame. Ground below it gets no puddle. It needs copies of
+    and keeps the water's height for the next frame. Ground below it gets no puddle. It fades out with the
+    share of known cells: on the beach in Mist the puddles ended in steps of 1 m. It needs copies of
     the velocity pass' constants: the game writes b1 again in between in 6 of 11 traced frames. Each cell
     is averaged once per frame (the count bits hold a frame stamp, frame % 15: a cell last seen exactly 15
     frames ago waits one frame more). Which of its pixels counts depends on the order of the threads.
@@ -399,9 +400,51 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (60 random inputs each; 1 or 2 pixels in a million at the threshold of a discard differ). Mask without
   rings unchanged bit for bit, rings +0.11 ms at Amount 40, +0.18 with everything under water.
 - **In game** (Tom, Dec 30, 2026): roofs, rings and the splashes on puddles; again after the review.
-- **Next**: snow on the ground with the same maps (the game leaves none), then the joints from the parallax
+- **Next**: the joints from the parallax
   height for puddles and snow together (`ParallaxHit.height`; needs a new parallax pack, once; G-buffer 2 .w
   is free for it). Lit rain drops last.
+
+### Snow cover (`puddles.hpp`, `snow_*`, Dec 2026)
+- The game only draws flakes (`materials/snow/`): a trace of the same place clear, foggy, rainy and snowy has
+  no other new shader in the snow, and no constant is named after it. So the flakes are the signal
+  (`last_snow`): while they are drawn, `state.snow` grows over 90 s, 10 s after the last one it starts to
+  melt (they may not be drawn where the sky is out of view). Flakes within 3 s of a new
+  scene (loading screen, resize, switching it on) set it to full at once.
+- Shares the puddles' G-buffer views and maps (`Enabled()` = one of the two; `PuddlesEnabled()`,
+  `SnowEnabled()`). `snow_mask` (compute) and `snow_apply` (one draw) run behind the puddles and cover them;
+  no pass while there is no snow. Dry Under Cover off: the roof map is still built for the snow, but rain and
+  flakes don't get it.
+- Where: normal up (the mesh's from G-buffer 4 where it is one, else G-buffer 0's), roofs, water map, not on
+  what glows (G-buffer 4 .rgb squared times .w brighter than 0.03). Grass (type 224) too; it was
+  left out at first, taken for "nothing drawn".
+  Patches from the puddles' noise (`puddles_noise.hlsli`), an amount is a share of the area.
+- What: G-buffer 0 normal, 1 (specular, roughness, metal, wetness), 2 albedo, 4 the normal. With a specular
+  color (G-buffer 1 .x = 1) or a faint emissive G-buffer 4 holds that color, which must not mix with a
+  normal: no soft edges there.
+- Roofs: an own map (`snow_roofs`), the cover map's was restless under trees (Tom, Gridania): the height map
+  meets a leaf in one frame and a gap in the next, and other casters when the camera turns. It closes gaps of
+  up to 2 cells, takes the highest caster of a cell's first second in view and all but keeps it then (rises at
+  0.1, sinks at 0.02 m/s), so snow that lies doesn't vanish. While no snow lies it stays open for corrections.
+  A roof missed in that second appears over minutes. Tried first: a mean over 30 s (moves with every longer
+  change); always the highest (the snow went when a crown was first seen, half of the ground in a second).
+- The game's sky visibility (G-buffer 3 .z, decoded, it may hold a parallax shadow) is `m_SkyVisibility`, one
+  value per instance: the snow ended in straight lines at the next piece of ground (Tom, chocobo stable in
+  Gridania). Only used beyond the roof map or with the sky occlusion off. Cells without a caster yet (in
+  the shadow of something higher, low sun) count as open where less than half around them is known. Dividing by
+  the known ones alone took open ground at 18:00 for covered: only leaves were lit. The maps are kept
+  while no height map is built and start anew after a loading screen.
+- Debug View "Snow" (`SNOW_DEBUG_VIEW`): `snow_mask` writes what keeps the snow away instead of the cover.
+- Open: one piece of ground at the chocobo stable in Gridania counts as below water, with its exact outline.
+  Probably drawn apart from the G-buffer the mask reads, not proven. Only visible while the roof isn't known.
+- Edges of roofs (`SkyExposure` in `snow_mask`): over 4x4 nodes 1.5 m apart, so single cells don't show, and the
+  snow thins out in patches below the roof. Test program, crowns that are dense, sparse and missing for 3 s
+  each, 10 % leaves: the worst second changed 3 to 21 % of the ground with the puddles' map, 0
+  after the first seconds now.
+- Fine noise fades out late (at half the pixels per detail the puddles have), its fading changed the patches
+  while walking. Undersides (palm leaves, normals of the upper side) get none: triangle normal from the depth
+  and the view (up to 40 m, fades out to 80). At first only above the camera: a straight line
+  through the trees at its height.
+- Not done: height, footprints, snow in the joints (see Next above).
 
 ### Reactive pupils (`pupils.hpp`, `materials/irises/`, Dec 2026)
 - The iris shaders remap the iris texture radially: distance from the iris center normalized to 1

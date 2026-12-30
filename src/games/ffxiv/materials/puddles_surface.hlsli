@@ -8,11 +8,18 @@
 Texture2D<float4> g_DepthT : register(t0);
 Texture2D<float4> g_GBufferT : register(t20);
 
-// The background's materials (G-buffer 0 .w holds the shader type): not characters, not sky, and not the
-// fill draw 0x1E9355EB, which writes 224 where nothing was drawn.
+// G-buffer 0 .w holds the shader type.
+uint ShaderType(int2 pixel) {
+  return uint(g_GBufferT.Load(int3(pixel, 0)).w * 255.f + 0.5f);
+}
+
+// Grass: the fill draw 0x1E9355EB behind the G-buffer writes its type and normal where the stencil marks it.
+static const uint SHADER_TYPE_GRASS = 224u;
+
+// The background's materials: not characters, not grass and not sky.
 bool IsBackground(int2 pixel) {
-  const uint shader_type = uint(g_GBufferT.Load(int3(pixel, 0)).w * 255.f + 0.5f);
-  return shader_type >= 128u && shader_type != 224u && g_DepthT.Load(int3(pixel, 0)).x > 0.f;
+  const uint shader_type = ShaderType(pixel);
+  return shader_type >= 128u && shader_type != SHADER_TYPE_GRASS && g_DepthT.Load(int3(pixel, 0)).x > 0.f;
 }
 
 float3 ViewPosition(int2 pixel) {

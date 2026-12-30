@@ -6,8 +6,8 @@ Before a release, `## Unreleased` is renamed to the version.
 ## Unreleased
 
 ### Changed
-- **Menu with tabs on the left**: ten pages (e.g. Image, AO & Sky, Reflections, Lights, Bloom)
-  instead of five long ones. The list and the page scroll on their own, and the
+- **Menu with tabs on the left**: eleven pages (e.g. Image, AO & Sky, Reflections, Weather, Lights)
+  instead of five long ones. Fog is on the Weather page. The list and the page scroll on their own, and the
   sliders adapt to the window, so it can be made narrow and the game stays visible next to it.
   Contact Shadows have their own section with shorter names (Length, Thickness, Strength, Point
   Lights, Shadow Mask), Point Light Specular Scope is now Specular Scope. Saved settings are kept.
@@ -34,7 +34,10 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Info page**: the "Open release page" button has its own line, it was cut off in a narrow window.
 
 ### Added
-- **Rain Puddles** (Reflections page, off by default): puddles on level ground while it rains, on every
+- **Snow Cover** (Weather page, off by default): snow stays on everything that faces the sky while the game
+  lets it snow, grows in patches within about 90 seconds and melts afterwards. Not under roofs, bridges and
+  trees (needs Sky Occlusion), on water or characters.
+- **Rain Puddles** (Weather page, off by default): puddles on level ground while it rains, on every
   ground of the world, following the game's own wetness. They mirror the scene with Screen Space
   Reflections on, and rain drops leave rings in them (Rain Ripples) instead of the game's splashes.
   Amount and Size are adjustable, and Dry Under Cover keeps the ground under roofs, bridges and trees

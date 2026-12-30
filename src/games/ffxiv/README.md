@@ -238,7 +238,19 @@ Off by default.
 | Size | 3.0 | Size of the puddles in yalms. |
 | Rain Ripples | 50 | Strength of the rings rain drops leave in the puddles, only while it rains. They replace the game's splashes there. 0 = still water with the game's splashes. |
 | Dry Under Cover | On | Keeps the ground under roofs, bridges and trees dry, and rain, splashes and snow out. Needs Sky Occlusion (its height map); without it only the game's rough idea of where the sky is visible counts. |
-| Debug View *(Advanced)* | Off | Wetness: the game's wetness in colors. Puddles: where they are. Under Cover: ground kept dry by a roof. |
+| Debug View *(Advanced)* | Off | Wetness: the game's wetness in colors. Puddles: where they are. Under Cover: ground kept dry by a roof. Snow: where it can lie (white, grass green) and what keeps it away (red glows, yellow steep, magenta underside, blue roof, cyan water). |
+
+### Snow cover (Experimental)
+
+The game lets it snow, but nothing stays on the ground. With this on, snow collects on everything that faces
+the sky, in patches first, and covers it within about 90 seconds; when it stops snowing, it melts as slowly.
+In a zone where it already snows it lies there right away. Steep surfaces keep less, water and characters
+none. Surface only: no real height and no footprints. Off by default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Snow Cover | Off | Snow stays on the ground, grass, roofs and rocks while it snows. Sky Occlusion keeps it out from under roofs, bridges and trees; without it only the game's rough idea of where the sky is visible does. |
+| Snow Amount | 80 | How much of the level ground is white in the end. 100 = a closed cover. |
 
 ### Characters
 
