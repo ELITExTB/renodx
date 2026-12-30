@@ -3,6 +3,7 @@
 
 // Screen space reflections (ssr.hpp): the passes run right before the game's background composite
 // with its constant buffers at b0/b1 (camera helpers of the GI, gi_common.hlsli).
+#include "../core/reflection_normal.hlsli"
 #include "./gi_common.hlsli"
 
 // View depth (clip w) of a view space position.
@@ -53,9 +54,7 @@ struct SsrSurface {
 };
 
 // The reflecting surface at a full res pixel; false for sky, rougher than Max Roughness or facing
-// away. The game's own SSR (0x9BDF8B36) reflects with G-buffer 4's normal where G-buffer 4 holds
-// no emissive (.w <= 0) and G-buffer 1 no specular color (.x < 1): there it is a second, smoother
-// normal (the composite lights with G-buffer 0's, wood grain and all).
+// away.
 bool SsrLoadSurface(Texture2D<float4> view_position, Texture2D<float4> gbuffer, Texture2D<float4> gbuffer1,
                     Texture2D<float4> gbuffer4, int2 pixel, out SsrSurface surface) {
   surface = (SsrSurface)0;
@@ -65,11 +64,8 @@ bool SsrLoadSurface(Texture2D<float4> view_position, Texture2D<float4> gbuffer, 
   surface.roughness = SsrRoughness(material);
   if (surface.roughness >= CUSTOM_SSR_MAX_ROUGHNESS) return false;
   const float4 gbuffer4_value = gbuffer4.Load(int3(pixel, 0));
-  const bool reflection_normal = gbuffer4_value.w <= 0.f && material.x < 1.f
-                                 && dot(gbuffer4_value.xyz, gbuffer4_value.xyz) > 0.01f  // not cleared
-                                 && any(abs(gbuffer4_value.xyz - 0.5f) > 0.01f);         // not a zero normal
   surface.geometric = GiViewNormal(gbuffer.Load(int3(pixel, 0)));
-  surface.normal = reflection_normal ? GiViewNormal(gbuffer4_value) : surface.geometric;
+  surface.normal = HasReflectionNormal(material, gbuffer4_value) ? GiViewNormal(gbuffer4_value) : surface.geometric;
   return dot(surface.normal, -surface.position) > 0.f;
 }
 

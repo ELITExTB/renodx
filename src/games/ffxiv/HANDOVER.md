@@ -347,24 +347,34 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   - cover (0.5 m): roofs from the sky occlusion's near map, mip 2. That map is fitted to the view each
     frame, so heights rise at 2 m/s and sink at 0.25 m/s. Its center now snaps to mip 2 texels, else a
     cell held other casters after every 12.5 cm.
-  - ground (0.4 m) + flatness: `puddles_ground` finds cells, `puddles_flatness` measures each known one
-    at its center (reprojected, averaged, characters left out by shader type) and fits a plane to 5x5
-    cells. The flatness moves at 0.5 per second, so puddles fade instead of jumping.
+  - ground (0.4 m) + flatness: `puddles_ground` finds cells (atomic minimum into a map of candidates, so
+    the result doesn't depend on the order of the threads), `puddles_measure` takes them in and measures
+    each known one at its center (reprojected, averaged, characters left out by shader type),
+    `puddles_flatness` fits a plane to 5x5 cells. The flatness moves at 0.5 per second, so puddles fade
+    instead of jumping. A cell holds one floor: the mask skips cells more than 1 m above or below the
+    pixel, and takes the slope from the depth there (ground below a bridge).
   - water (1 m): the puddle pass runs long before the water, the G-buffer holds the ground below it, and
     puddles there shone through. The game draws water into a second G-buffer with a copy of the depth,
     then copies that depth with 0xC47369C6 before hair and glass follow. `puddles_water` runs there
-    with the velocity pass' constants (not written in between, checked in the trace) and keeps the
-    water's height for the next frame. Ground below it gets no puddle.
-  Ground, flatness and water are cleared after 8 presents without the scene (loading screen).
+    and keeps the water's height for the next frame. Ground below it gets no puddle. It needs copies of
+    the velocity pass' constants: the game writes b1 again in between in 6 of 11 traced frames. Each cell
+    is averaged once per frame (the count bits hold a frame stamp).
+  All maps are made anew after 8 presents without the scene (loading screen). Not cleared: in the test
+  program on an RX 7900 XTX the ground map kept its content when cleared to the same value again (WARP
+  clears it; not reproduced with simpler shaders, cause unknown).
+- **Time**: `custom_puddle_frame` and `custom_puddle_seconds` count puddle passes. `custom_frame_index` and
+  `custom_frame_time_ms` also count the presents of other windows.
 - **Tried and dropped**: slope per pixel (straight triangle edges cut the puddles); slope from a ring of
   samples on screen (the character's outline, restless on uneven ground); a ground map with its latest
   value (jumps); guessing hidden cells from their neighbors (depends on the order they were found in).
 - **Numbers** (test program with the built shaders, uneven ground, pixels changing > 0.1 per frame):
   turning the camera 0.19 % with the ring, 0.01 % now; walking 0.14 % and 0.002 %. Puddle pixels below
   water ~103,000 before, ~10 now (up to ~130 while turning, ~8,000 for one frame after a hard cut).
-  At 3440x1440: mask 0.24, ground + flatness 0.04, water 0.05 ms, without cover pass and draw.
+  At 3440x1440: mask 0.24 to 0.32, ground + measure + flatness 0.06, water 0.05 ms, without cover pass and
+  draw. Level bridge above sloped ground: 14,926 puddle pixels on the slope before the review, 0 now.
 - **In game** (Tom, Dec 30, 2026): roof edges, uneven ground in Gridania, the character in front of
-  puddles, water. Not tested: HDR10 output, a device change.
+  puddles, water; after the review again, with bridges and a zone change in the rain (the puddles fade in
+  anew there, the maps start empty). Not tested: HDR10 output, a device change.
 - **Next**: stage 2, puddles in the joints from the parallax height (`ParallaxHit.height`; needs a new
   parallax pack, G-buffer 2 .w is free for it); stage 3, ripples and lit rain drops.
 
@@ -1771,3 +1781,21 @@ characters after the 9 ini numbers (only hand edits).
   (FxBloomGlare was renamed: "FxBloom" + "Glare" would have collided). ApplyDerivedSettings copies
   the active type's values into the shader data.
 
+## Review of the rain puddles by Balthasar (Dec 30, 2026), verified
+
+Read-only review of `e2a3f7ad`, 9 findings. Fixed:
+1. Water pass with the constants of another pass: copies of b0 and b1 (6 of 11 traced frames had other values).
+2. Ground and water writes depended on the thread order: candidate map with an atomic minimum; water with
+   compare-exchange and once per cell and frame. Two runs of the test program now give the same maps.
+3. `puddles_flatness` read cells other threads were writing: split into `puddles_measure` and the plane fit.
+4. Flatness of another floor: the mask checks the ground's height (numbers above).
+5. Presents of other devices and windows: `OnPresent` checks the device, own frame counter and time, the
+   water pass and the debug view no longer depend on `ran_this_frame`.
+7. Cover maps: both checked, the tile map cleared after creation.
+8. Zero normal in G-buffer 4: `HasReflectionNormal` (`core/reflection_normal.hlsli`), shared with the SSR.
+
+Partly:
+- 6, stale G-buffer views: dropped when the new ones can't be made and after a loading screen. No comparison
+  with the velocity pass' own G-buffer, it only binds one we don't draw to; at most one frame.
+- 9, frame rate: the water follows time. The ground's average stays per measurement: its height is static,
+  what shows is the flatness, which follows time, and smaller steps would stall in the 0.5 mm height steps.

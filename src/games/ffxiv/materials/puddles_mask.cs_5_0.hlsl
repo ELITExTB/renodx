@@ -10,6 +10,7 @@
 // Out: x puddle, y share of the wetness to take away, z puddle where G-buffer 4 holds a second normal,
 // w the game's wetness (debug view).
 #include "../ao/sky_occlusion_common.hlsli"
+#include "../core/reflection_normal.hlsli"
 #include "./puddles_common.hlsli"
 #include "./puddles_surface.hlsli"
 
@@ -19,16 +20,18 @@ Texture2D<float> g_CoverHeightT : register(t23);  // puddles_cover, unbound: no 
 Texture2D<uint> g_CoverTileT : register(t24);
 Texture2D<uint> g_FlatnessT : register(t25);      // puddles_flatness
 Texture2D<uint> g_WaterT : register(t26);         // puddles_water
+Texture2D<uint> g_GroundT : register(t27);        // puddles_ground, the ground the flatness belongs to
 RWTexture2D<float4> u_mask : register(u0);
 
 static const float PUDDLE_NOISE_SCALE = 6.5f;  // makes a level its share of the area (measured)
 
 static const float COVER_MIN_HEIGHT = 2.f;  // meters above the ground, full cover a meter higher: above characters
 
-// How level the ground is around a point, from the flatness map; false: not known yet.
-bool GroundFlatness(float2 world_xz, out float flatness) {
+// How level the ground is around a point, from the flatness map; false: not known yet, or the map holds
+// another floor there (a bridge above the point, the ground below it).
+bool GroundFlatness(float3 world, out float flatness) {
   // 3x3 cells with quadratic weights, as far as they are known.
-  const float2 position = world_xz / GROUND_CELL;
+  const float2 position = world.xz / GROUND_CELL;
   const float2 f = frac(position);
   const float2 weights[3] = {0.5f * (1.f - f) * (1.f - f), 0.75f - (f - 0.5f) * (f - 0.5f), 0.5f * f * f};
   float2 sums = 0.f;
@@ -37,8 +40,14 @@ bool GroundFlatness(float2 world_xz, out float flatness) {
     [unroll]
     for (int x = 0; x < 3; ++x) {
       const int2 cell = int2(floor(position)) + int2(x - 1, y - 1);
+      const int3 texel = int3(WorldMapTexel(cell), 0);
+      const uint tile = GroundTile(cell);
+      float height;  // above the point
       float cell_flatness;
-      if (!DecodeFlatness(g_FlatnessT.Load(int3(WorldMapTexel(cell), 0)), GroundTile(cell), cell_flatness)) continue;
+      if (!DecodeGround(g_GroundT.Load(texel), tile, world.y, height) || abs(height) > 1.f
+          || !DecodeFlatness(g_FlatnessT.Load(texel), tile, cell_flatness)) {
+        continue;
+      }
       sums += weights[x].x * weights[y].y * float2(cell_flatness, 1.f);
     }
   }
@@ -159,7 +168,7 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     const float ground_height = GroundHeight(world.xz / CUSTOM_PUDDLE_SIZE, footprint);
     if (level + ground_height > 1.f) {  // under water if it is level
       float flatness;
-      if (!GroundFlatness(world.xz, flatness)) {
+      if (!GroundFlatness(world, flatness)) {
         flatness = SlopeFlatness(normal.xz / normal.y);
       }
       puddle = smoothstep(0.f, 0.05f + footprint, level * flatness - 1.f + ground_height) * saturate(2.f - footprint)
@@ -167,8 +176,6 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     }
   }
 
-  // As SsrLoadSurface (ssr_common.hlsli): G-buffer 4 is a normal without emissive and specular color.
-  const float4 gbuffer4 = g_GBuffer4T.Load(int3(pixel, 0));
-  const bool reflection_normal = gbuffer4.w <= 0.f && material.x < 1.f && dot(gbuffer4.xyz, gbuffer4.xyz) > 0.01f;
+  const bool reflection_normal = HasReflectionNormal(material, g_GBuffer4T.Load(int3(pixel, 0)));
   u_mask[pixel] = float4(puddle, 1.f - (1.f - cover) * (1.f - puddle), (reflection_normal ? puddle : 0.f), material.w);
 }

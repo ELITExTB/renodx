@@ -9,6 +9,12 @@ int2 WorldMapTexel(int2 cell) {
   return cell & (WORLD_MAP_SIZE - 1);
 }
 
+// The cell a texel stands for around the camera.
+int2 WorldMapCell(int2 texel, float2 camera, float cell_size) {
+  const int2 first = int2(floor(camera / cell_size)) - WORLD_MAP_SIZE / 2;
+  return first + ((texel - first) & (WORLD_MAP_SIZE - 1));
+}
+
 // Cover map (puddles_cover): the highest sun shadow caster per cell, in world height.
 static const float COVER_CELL = 0.5f;  // meters: mip 2 of the sky occlusion's near map
 static const uint COVER_MIP = 2u;
@@ -20,7 +26,7 @@ uint CoverTile(int2 cell) {
 }
 
 // Ground map: the height of the ground at the center of each cell, as far as it was ever on screen.
-// puddles_ground finds new cells, puddles_flatness measures the known ones. 4 bits number of measurements,
+// puddles_ground finds new cells, puddles_measure takes them in and measures the known ones. 4 bits number of measurements,
 // 20 bits height (repeats every 512 m), 8 bits tile.
 static const float GROUND_CELL = 0.4f;  // meters
 static const float GROUND_STEPS = 2048.f;  // per meter
@@ -43,8 +49,19 @@ bool DecodeGround(uint encoded, uint tile, float reference, out float height) {
   return encoded != GROUND_EMPTY && (encoded & 0xFFu) == tile;
 }
 
-// Water map (puddles_water): the height of the game's water, encoded as the ground map. Water is flat, so
-// larger cells do, and reach farther.
+// Candidates for the ground map (puddles_ground), the smallest wins: 6 bits distance of the floor (at most 62,
+// so never GROUND_EMPTY), 6 bits distance to the cell's center, 20 bits height as in the ground map.
+uint EncodeCandidate(float height, uint floor_distance, uint center_distance) {
+  return (floor_distance << 26u) | (center_distance << 20u) | (uint(int(round(height * GROUND_STEPS))) & 0xFFFFFu);
+}
+
+// The ground map's entry for a candidate, measured once.
+uint GroundFromCandidate(uint candidate, uint tile) {
+  return (1u << 28u) | ((candidate & 0xFFFFFu) << 8u) | tile;
+}
+
+// Water map (puddles_water): the height of the game's water, encoded as the ground map, with the
+// frame of the last measurement as the count. Water is flat, so larger cells do, and reach farther.
 static const float WATER_CELL = 1.f;  // meters
 
 // Flatness map (puddles_flatness), of the same cells: how level the ground is, 0 (dry slope) to 1.

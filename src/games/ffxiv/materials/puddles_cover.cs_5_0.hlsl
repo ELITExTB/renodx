@@ -30,7 +30,6 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     u_cover_height[texel] = height;
     return;
   }
-  const float seconds = min(CUSTOM_FRAME_TIME_MS * 0.001f, 0.1f);
   const float previous = u_cover_height[texel];
-  u_cover_height[texel] = clamp(height, previous - SINK * seconds, previous + RISE * seconds);
+  u_cover_height[texel] = clamp(height, previous - SINK * CUSTOM_PUDDLE_SECONDS, previous + RISE * CUSTOM_PUDDLE_SECONDS);
 }
