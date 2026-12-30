@@ -38,9 +38,7 @@ inline const float TONE_MAP_TYPE_PRISM = 4.f;
 
 inline bool IsToneMapperActive() { return shader_injection.tone_map_type >= TONE_MAP_TYPE_PSYCHOV; }
 inline bool IsRenoDrt() { return shader_injection.tone_map_type == TONE_MAP_TYPE_RENODRT; }
-inline bool IsPsychoV39() {
-  return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV && shader_injection.custom_psychov_version != 0.f;
-}
+inline bool IsPsychoV() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; }
 inline bool IsPrism() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PRISM; }
 
 // Grading values each tone mapper keeps for itself (like AO and Bloom), so tuning one doesn't change
@@ -49,8 +47,8 @@ inline bool IsPrism() { return shader_injection.tone_map_type == TONE_MAP_TYPE_P
 // (shown, disabled, under Vanilla and None too); RenoDRT keeps those of Highlight Saturation,
 // Blowout, Flare and White Clip and has "...RenoDRT" keys for the four others; Prism has its own
 // "Prism..." keys in Jon's units (the values of his Prism Primary Tool, 1 = neutral). LUT Strength,
-// Black Floor Offset and the Hue Shift sliders: PsychoV the old keys, the others "...RenoDRT" /
-// "...Prism".
+// Black Floor Offset and Hue Shift: PsychoV the old keys, the others "...RenoDRT" / "...Prism", which
+// also have Hue Shift White and Brightness.
 // MigrateToneMapKeys fills the new keys once from the shared values.
 struct ToneMapValues {
   float highlights = 1.f;
@@ -59,7 +57,7 @@ struct ToneMapValues {
   float saturation = 1.f;
   float highlight_saturation = 1.f;
   float blowout = 0.f;  // RenoDRT: blowout, Prism: attenuation (0.5 = midpoint)
-  float flare = 0.f;    // Prism: deep shadow, PsychoV39: in units of game white
+  float flare = 0.f;    // Prism: deep shadow, PsychoV: in units of game white
   float white_clip = 100.f;
   // After the tone mapper, same keys and units for all three (Vanilla and None use PsychoV's).
   float lut_strength = 1.f;
@@ -370,7 +368,7 @@ inline renodx::utils::settings::Setting* HueShiftSetting(float type) {
       .tooltip = "Color of lights the game clips. Its clip shifts their hue and pales them\n"
                  "(purple neon turns pale pink). 100 = hue and saturation like SDR where the game clips,\n"
                  "0 = the light's own color. Brightness stays HDR; unclipped colors are untouched.\n"
-                 "PsychoV39 shifts only the hue, before its tone curve.\n"
+                 "PsychoV shifts only the hue, before its tone curve.\n"
                  "Off with the tone mapper None, which shows the game's signal untouched.",
       .max = 100.f,
       .is_enabled = []() { return shader_injection.tone_map_type >= 2; },
@@ -391,7 +389,7 @@ inline renodx::utils::settings::Setting* HueShiftWhiteSetting(float type) {
       .min = 1.f,
       .max = 100.f,
       .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
-      .is_visible = []() { return IsAdvancedMode() && !IsPsychoV39(); },
+      .is_visible = &IsAdvancedMode,
   });
 }
 
@@ -407,7 +405,7 @@ inline renodx::utils::settings::Setting* HueShiftBrightnessSetting(float type) {
       .max = 200.f,
       .is_enabled = []() { return shader_injection.tone_map_type >= 2 && shader_injection.custom_hue_shift > 0.f; },
       .parse = [](float value) { return value * 0.01f; },
-      .is_visible = []() { return IsAdvancedMode() && !IsPsychoV39(); },
+      .is_visible = &IsAdvancedMode,
   });
 }
 
@@ -681,20 +679,6 @@ inline renodx::utils::settings::Settings settings = {
         .labels = {"Vanilla", "None", "PsychoV", "RenoDRT", "Prism"},
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
-    ToneMapTypeSetting(TONE_MAP_TYPE_PSYCHOV, {
-        .key = "PsychoVVersion",
-        .binding = &shader_injection.custom_psychov_version,
-        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
-        .default_value = 1.f,
-        .label = "PsychoV Version (Test)",
-        .section = "Tone Mapping",
-        .tooltip = "Test switch to compare, both use the same sliders.\n"
-                   "35: PsychoV as until 1.15.0, Hue Shift after the tone mapper.\n"
-                   "39: ShortFuse's new version. Hue Shift before the tone curve (keeps the brightness), smoother\n"
-                   "Highlights and Shadows, and new in Advanced: Midtones, Flare and Cone Bleach.",
-        .labels = {"35", "39"},
-        .is_visible = []() { return shader_injection.tone_map_type == TONE_MAP_TYPE_PSYCHOV; },
-    }),
     PrismSetting({
         .key = "PrismPrimaries",
         .binding = &shader_injection.custom_prism_primaries,
@@ -987,7 +971,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Contrast around mid gray: higher makes shadows darker and highlights brighter. 50 = neutral.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.02f; },
-        .is_visible = []() { return IsPsychoV39() && IsAdvancedMode(); },
+        .is_visible = []() { return IsPsychoV() && IsAdvancedMode(); },
     }),
     ToneMapTypeSetting(TONE_MAP_TYPE_PSYCHOV, {
         .key = "PsychoVFlare",
@@ -998,7 +982,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Deepens the darkest shadows, mid gray stays. 0 = off, about 28 matches a 2.2 screen.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.0002f; },
-        .is_visible = []() { return IsPsychoV39() && IsAdvancedMode(); },
+        .is_visible = []() { return IsPsychoV() && IsAdvancedMode(); },
     }),
     ToneMapTypeSetting(TONE_MAP_TYPE_PSYCHOV, {
         .key = "PsychoVConeBleach",
@@ -1009,7 +993,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Very bright colors shift like for a dazzled eye (fire turns more yellow). 0 = off.",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
-        .is_visible = []() { return IsPsychoV39() && IsAdvancedMode(); },
+        .is_visible = []() { return IsPsychoV() && IsAdvancedMode(); },
     }),
     ToneMapGradingSetting(TONE_MAP_TYPE_RENODRT, "Highlights", &ToneMapValues::highlights),
     ToneMapGradingSetting(TONE_MAP_TYPE_RENODRT, "Shadows", &ToneMapValues::shadows),
@@ -1164,10 +1148,8 @@ inline renodx::utils::settings::Settings settings = {
     HueShiftSetting(TONE_MAP_TYPE_PSYCHOV),
     HueShiftSetting(TONE_MAP_TYPE_RENODRT),
     HueShiftSetting(TONE_MAP_TYPE_PRISM),
-    HueShiftWhiteSetting(TONE_MAP_TYPE_PSYCHOV),
     HueShiftWhiteSetting(TONE_MAP_TYPE_RENODRT),
     HueShiftWhiteSetting(TONE_MAP_TYPE_PRISM),
-    HueShiftBrightnessSetting(TONE_MAP_TYPE_PSYCHOV),
     HueShiftBrightnessSetting(TONE_MAP_TYPE_RENODRT),
     HueShiftBrightnessSetting(TONE_MAP_TYPE_PRISM),
     new renodx::utils::settings::Setting{

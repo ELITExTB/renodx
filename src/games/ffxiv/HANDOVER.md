@@ -1323,9 +1323,8 @@ Removed; After Tone Map stays (Hue Shift White covers the pinker look).
 ## PsychoV39 (Dec 30, 2026)
 
 `src/shaders/tonemap/psychov/psychov39.hlsl` is ShortFuse's file unchanged (from Discord, not in
-RenoDX's repo yet). `ApplyPsychoV39` (common.hlsli) adapts it; `PsychoV Version (Test)`
-(`custom_psychov_version`) switches between 35 and 39. Not decided yet: after Tom's test drop 35 and
-the switch, or keep 35.
+RenoDX's repo yet). `ApplyPsychoV` (common.hlsli) adapts it. It replaced PsychoV35 after Tom's test in
+game (Dec 30, 2026); the version with both and a switch is commit a6fd1b17.
 Numbers (numpy port, checked against the real file compiled as C++ through a small HLSL shim; peak
 1000, game 200):
 - Neutral: grays identical to 35, luminance of colors within about 2%, highlight saturation differs a
@@ -1333,11 +1332,11 @@ Numbers (numpy port, checked against the real file compiled as C++ through a sma
 - Its hue clip replaces our post tone map Hue Shift. Hue in OKLab, SDR clip / 35 without Hue Shift /
   39: neon (3, 0.3, 6) 327 / 312 / 328, fire (6, 2.2, 0.35) 108 / 67 / 108, luminance within 1%.
   In BT.709; its default AP1 turns blue 266 -> 294. Only the hue moves, not the saturation as in
-  ours, so Hue Shift White and Brightness are hidden. A core SDR clips to white stays tinted.
+  ours, so PsychoV has no Hue Shift White and Brightness (RenoDRT and Prism do). A core SDR clips to white stays tinted.
 - Blended in with the same `clip_amount` as before: always on, colors SDR doesn't clip shifted by 3
   deg on average (8 at p95); with it 0.2, and the ramp around the clip follows SDR within 1-2 deg.
   Clip point = Exposure, as the game clips before it.
-- No saturation control of its own: ApplyPsychoV39 scales the input around its Yf (as 35 does).
+- No saturation control of its own: ApplyPsychoV scales the input around its Yf (as 35 did).
   Limited to 95% of the way to a zero cone: exactly at zero rounding decided the color.
 - Sliders 0-2, 1 = neutral: highlights 2^(2(h-1))-1, shadows 2^(1-s)-1 (its positive values darken),
   midtones 2^(m-1)-1. 35's Highlights 0 flattened everything bright to mid gray, 39 doesn't.

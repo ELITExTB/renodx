@@ -156,11 +156,11 @@ struct ShaderInjectData {
   float custom_parallax_sun_x;   // set by the addon: world direction towards the sun, 0 = none
   float custom_parallax_sun_y;
   float custom_parallax_sun_z;
-  float custom_psychov_version;   // 0 = PsychoV35, 1 = PsychoV39 (test switch)
-  float custom_psychov_midtones;  // PsychoV39: contrast around mid gray, 1 = neutral
-  float custom_psychov_bleach;    // PsychoV39: 0..1, cone bleaching
+  float custom_psychov_midtones;  // PsychoV: contrast around mid gray, 1 = neutral
+  float custom_psychov_bleach;    // PsychoV: 0..1, cone bleaching
   float custom_pad_1;
   float custom_pad_2;
+  float custom_pad_3;
 };
 
 #ifdef __cplusplus
@@ -256,7 +256,6 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_HUE_SHIFT           shader_injection.custom_hue_shift
 #define CUSTOM_HUE_SHIFT_WHITE     shader_injection.custom_hue_shift_white
 #define CUSTOM_HUE_SHIFT_BRIGHTNESS shader_injection.custom_hue_shift_brightness
-#define CUSTOM_PSYCHOV_VERSION     shader_injection.custom_psychov_version
 #define CUSTOM_PSYCHOV_MIDTONES    shader_injection.custom_psychov_midtones
 #define CUSTOM_PSYCHOV_BLEACH      shader_injection.custom_psychov_bleach
 #define CUSTOM_EYE_ADAPTATION      shader_injection.custom_eye_adaptation

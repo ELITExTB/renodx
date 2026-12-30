@@ -17,7 +17,6 @@
 
 #include "./shared.h"
 #include "../../shaders/tonemap/psychov/psychov39.hlsl"
-#include "../../shaders/tonemap/psychov/test35.hlsl"
 #include "./tonemap/prism.hlsl"
 
 static const float TONE_MAP_TYPE_VANILLA = 0.f;
@@ -52,27 +51,15 @@ float PeakRatio() {
 // FFXIV has no real tone curve: its luminance LUT is a relative tint and the
 // SDR look comes from the saturate copy afterwards. So the extended (unclamped)
 // vanilla signal is mapped with a neutral 18% anchor and contrast 1 = vanilla.
-float3 ApplyPsychoV(float3 hdr) {
-  float3 clipped = clamp(hdr, 0.f, PeakRatio());
-  float3 mapped = renodx::tonemap::psychov::psychotm_test35(
-      hdr, PeakRatio(),
-      RENODX_TONE_MAP_EXPOSURE, RENODX_TONE_MAP_HIGHLIGHTS, RENODX_TONE_MAP_SHADOWS,
-      RENODX_TONE_MAP_CONTRAST, RENODX_TONE_MAP_SATURATION,
-      1.f, 100.f, 1.f, 1.f, 0,
-      1.f, 0.18f.xxx, 0.18f.xxx,
-      1.f, 1);
-  return SanitizeColor(mapped, clipped);
-}
-
-// PsychoV39 (psychov39.hlsl, by ShortFuse, unchanged). Neutral it matches PsychoV35 (grays exactly).
+// PsychoV39 (psychov39.hlsl, by ShortFuse, unchanged):
 // - Hue Shift is its hue clip: the hue turns as if the channels clipped at 1, before the tone curve
 //   and at the same luminance. Measured in BT.709, the game's own clip (its default AP1 turns blue to
 //   purple). hue_shift is the strength for this color, 0 where the game doesn't clip.
-// - It has no saturation control: done here, on the input around its own luminance (Yf), the same
-//   math as PsychoV35's (per contrast, so contrast alone doesn't add saturation).
+// - It has no saturation control: done here, on the input around its own luminance (Yf), the
+//   math PsychoV35 had (per contrast, so contrast alone doesn't add saturation).
 // - Highlights, Shadows and Midtones: 1 = neutral, higher = brighter highlights / brighter shadows /
 //   more contrast. The factors keep about the range the sliders had with PsychoV35.
-float3 ApplyPsychoV39(float3 hdr, float hue_shift) {
+float3 ApplyPsychoV(float3 hdr, float hue_shift) {
   float3 clipped = clamp(hdr, 0.f, PeakRatio());
   float saturation = RENODX_TONE_MAP_SATURATION / max(RENODX_TONE_MAP_CONTRAST, 0.01f);
   float3 color = hdr;
