@@ -151,9 +151,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   }
   composite::OnDraw(cmd_list, ReplaceComposite(cmd_list), ssr::CompositeViews(cmd_list),
                     ao_full::CompositeBentNormalView(cmd_list));
-  if (composite::state.bound) {
-    parallax::OnCompositeReplaced();
-  }
+  parallax::OnCompositeDraw(composite::state.bound);
   return true;
 }
 
@@ -666,12 +664,15 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   }
   if (fdw_reason == DLL_PROCESS_ATTACH) {
     for (const auto& sun : point_lights::kSuns) {
-      custom_shaders[sun.crc32] = renodx::mods::shader::CustomShader{
+      auto& shader = custom_shaders[sun.crc32];
+      shader = renodx::mods::shader::CustomShader{
           .crc32 = sun.crc32,
           .code = sun.code,
-          .on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>),
-          .on_drawn = &parallax::OnSunLightDrawn,
+          .on_draw = (sun.gbuffer1_slot == 3u ? &light_prepass::OnSunLightDraw<3u> : &light_prepass::OnSunLightDraw<5u>),
       };
+      if (sun.code.empty()) continue;  // fake specular only: doesn't use the sun's direction
+      shader.on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>);
+      shader.on_drawn = &parallax::OnSunLightDrawn;
     }
     // Lamp shadow and occlusion volume masks multiply in the AO; with the sky occlusion they read the
     // AO without it (y), like the generated lights.

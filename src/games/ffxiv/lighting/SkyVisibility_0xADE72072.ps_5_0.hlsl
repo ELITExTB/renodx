@@ -23,10 +23,7 @@ Texture2D<float4> g_SamplerViewPosition_T : register(t1);
 void main(float4 v0 : SV_POSITION0, out float4 o0 : SV_TARGET0) {
   const float2 uv = v0.xy * g_CommonParameter.m_RenderTarget.xy + g_CommonParameter.m_RenderTarget.zw;
   const float view_z = g_SamplerViewPosition_T.Sample(g_SamplerViewPosition_S_s, uv).z;
-  float2 size;
-  g_SamplerGBuffer3_T.GetDimensions(size.x, size.y);
-  const float sky_visibility = DecodeParallaxShadow(g_SamplerGBuffer3_T.Load(int3(uv * size, 0)).z).x;
   const float fade_distance = g_WetnessParameter[0].w;
   const float fade = (fade_distance < view_z ? saturate(view_z / fade_distance) : 1.f);
-  o0 = float4((fade * fade * (sky_visibility - 1.f) + 1.f).xxx, 1.f);
+  o0 = float4((fade * fade * (LoadSkyVisibility(g_SamplerGBuffer3_T, uv) - 1.f) + 1.f).xxx, 1.f);
 }

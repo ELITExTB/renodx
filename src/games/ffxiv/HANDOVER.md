@@ -304,6 +304,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   only below mip 3.5 with an unclamped smoothstep fade from mip 0.5, and a cavity term from 4 texels.
 - `scripts/build_parallax_pack.py` translates them, puts `TraceParallax` in place of every block and
   `EncodeParallaxShadow` around `o3.z`; it stops when a shader doesn't have exactly the known form.
+  Candidates are found by the constant 42 or by a loop with `sample_d`, so a changed march is reported.
   Improved Parallax off = the game's march; both switches off = the game's shaders.
 - **Self shadows**: the material marches from the hit towards the sun and stores 15 shadow levels in
   G-buffer 3 .z (RGBA16F) as sign and integer part, next to the sky visibility the game keeps there
@@ -311,12 +312,20 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   shadows are on) and `SkyVisibility_0xADE72072`. A new reader after a game patch would see values
   outside 0..1: check the G-buffer 3 readers in the new dump. The albedo's alpha isn't free (dither
   resolve `0x1BD53681` and TSCMAA `0x7CF8E3A9` read it).
+- `0x1BD53681` (t1) and `0xECCEFA8D` (t4) also read .z of a `g_SamplerGBuffer3`, but get another
+  texture: compared by resource in both traces (title screen, character editor, Solution Nine). The
+  decals that draw into G-buffer 3 there write 0 to .z, with the blend state of the solid materials.
+- Changes wait for the composite: a present between the materials and the composite (another window)
+  keeps everything. If the mod's composite can't draw (probes missing), the game's one reads packed
+  values for that one frame, then the shadows stop. Not handled further, never seen.
 - The sun shaders read it at t25 (view kept from `0xADE72072`, which draws right before them). The sun
   direction the materials need is read back from the sun's constants, 3 frames old, in world space.
   No sun for 8 presents (interiors, loading): no shadows.
 - **Checked** (Dec 30, 2026): every shader of the pack rendered against the game's with synthetic
   textures at five angles and distances: with both switches off at most 0.1 % of the values differ by
   more than 0.002. In game by Tom: several zones, times and weathers, about 1 FPS.
+  After the review fixes also switching the shadows off and on and changing zones. Not tested: Dalamud
+  windows outside the game window (multi-monitor option, Tom doesn't use it) and a device change.
 
 ### Reactive pupils (`pupils.hpp`, `materials/irises/`, Dec 2026)
 - The iris shaders remap the iris texture radially: distance from the iris center normalized to 1

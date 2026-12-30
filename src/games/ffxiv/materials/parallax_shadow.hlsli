@@ -25,4 +25,11 @@ float2 DecodeParallaxShadow(float encoded) {
   return float2(saturate((magnitude - whole - 0.02f) / 0.96f), saturate(level / 15.f));
 }
 
+// The sky visibility at the texel that a sample at uv would hit.
+float LoadSkyVisibility(Texture2D<float4> gbuffer3, float2 uv) {
+  uint2 size;
+  gbuffer3.GetDimensions(size.x, size.y);
+  return DecodeParallaxShadow(gbuffer3.Load(int3(min(uint2(uv * size), size - 1u), 0)).z).x;
+}
+
 #endif  // SRC_GAMES_FFXIV_MATERIALS_PARALLAX_SHADOW_HLSLI_

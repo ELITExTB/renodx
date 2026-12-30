@@ -9,7 +9,8 @@
  * The materials draw before the sun, so they get its direction from a few frames ago: read back from
  * the sun's constants into world space (it moves slowly, the camera's rotation is taken out).
  * Shadows are only written (custom_parallax_shadow > 0, changed at present) while both readers ran
- * replaced a moment ago, the sun is known and the G-buffer is RGBA16F.
+ * replaced a moment ago, the sun is known and the G-buffer is RGBA16F. Should the mod's composite fail
+ * in a frame that already has them, the game's one reads the packed values; they stop with that frame.
  */
 
 #pragma once
@@ -49,12 +50,16 @@ inline constexpr uint32_t READBACK_FRAMES = 4u;
 inline constexpr uint32_t MAX_IDLE_PRESENTS = 8u;
 
 struct State {
+  reshade::api::device* device = nullptr;  // first D3D11 device, see ao_full::State
   ComPtr<ID3D11ShaderResourceView> gbuffer3;  // of the scene being lit, from SkyVisibility to the present
   std::array<ComPtr<ID3D11Buffer>, READBACK_FRAMES> readback;
   uint32_t copies = 0u;
   uint32_t read_copies = 0u;
   bool copied_this_frame = false;
   bool sun_bound = false;
+  bool scene_open = false;  // materials wrote shadows, the composite hasn't drawn yet
+  uint32_t scene_presents = 0u;  // while it is open
+  bool composite_failed = false;
   uint32_t idle_sun = MAX_IDLE_PRESENTS;
   uint32_t idle_composite = MAX_IDLE_PRESENTS;
   uint32_t idle_gbuffer3 = MAX_IDLE_PRESENTS;
@@ -91,7 +96,11 @@ inline bool DecodeNeeded() {
 }
 
 inline bool OnMaterialReplace(reshade::api::command_list*) {
-  return injection->custom_parallax != 0.f || injection->custom_parallax_shadow > 0.f;
+  if (injection->custom_parallax_shadow > 0.f) {
+    state.scene_open = true;
+    return true;
+  }
+  return injection->custom_parallax != 0.f;
 }
 
 inline bool OnSkyVisibilityReplace(reshade::api::command_list*) {
@@ -101,7 +110,7 @@ inline bool OnSkyVisibilityReplace(reshade::api::command_list*) {
 // SkyVisibility_0xADE72072, before the sun light: G-buffer 3 at t0.
 inline bool OnSkyVisibilityDraw(reshade::api::command_list* cmd_list) {
   state.gbuffer3.Reset();
-  if (!DecodeNeeded()) return true;
+  if (!DecodeNeeded() || cmd_list->get_device() != state.device) return true;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   ComPtr<ID3D11ShaderResourceView> view;
   context->PSGetShaderResources(0u, 1u, &view);
@@ -143,7 +152,7 @@ inline bool CopyConstants(ID3D11DeviceContext* context, UINT slot, UINT offset, 
 
 // Sun light draws of the opaque scene: binds G-buffer 3 and copies the first one's direction.
 inline void OnSunLightDraw(reshade::api::command_list* cmd_list) {
-  if (!DecodeNeeded()) return;
+  if (!DecodeNeeded() || cmd_list->get_device() != state.device) return;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   // Also without a G-buffer: whatever the game left at the slot must not be read.
   context->PSSetShaderResources(SUN_SHADOW_SLOT, 1u, state.gbuffer3.GetAddressOf());
@@ -176,9 +185,27 @@ inline void OnSunLightDrawn(reshade::api::command_list* cmd_list) {
   context->PSSetShaderResources(SUN_SHADOW_SLOT, 1u, &null_view);
 }
 
-// The mod's composite draws (it decodes the sky visibility).
-inline void OnCompositeReplaced() {
-  state.idle_composite = 0u;
+// The composite draws: the mod's (it decodes the sky visibility) or, should that fail, the game's.
+inline void OnCompositeDraw(bool is_replaced) {
+  state.scene_open = false;
+  if (is_replaced) {
+    state.idle_composite = 0u;
+  } else if (DecodeNeeded()) {
+    state.composite_failed = true;
+  }
+}
+
+// Everything but the device, the buffers and the logged format: the sun has to be read anew.
+inline void ResetTracking() {
+  state = {
+      .device = state.device,
+      .readback = std::move(state.readback),
+      .logged_format = state.logged_format,
+  };
+  injection->custom_parallax_shadow = 0.f;
+  injection->custom_parallax_sun_x = 0.f;
+  injection->custom_parallax_sun_y = 0.f;
+  injection->custom_parallax_sun_z = 0.f;
 }
 
 // The oldest copy of the ring, READBACK_FRAMES - 1 frames old; not waited for.
@@ -209,10 +236,22 @@ inline void ReadSun(ID3D11DeviceContext* context) {
 
 inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
-  if (injection == nullptr || queue->get_device()->get_api() != reshade::api::device_api::d3d11) return;
+  if (injection == nullptr || state.device == nullptr || queue->get_device() != state.device) return;
+  // Between the materials and the composite: another window's present, nothing may change now.
+  // Limited, the composite can be missing (loading).
+  if (state.scene_open && ++state.scene_presents < MAX_IDLE_PRESENTS) return;
+  if (!ShadowsWanted()) {
+    ResetTracking();
+    return;
+  }
   state.gbuffer3.Reset();
   state.copied_this_frame = false;
-  if (!DecodeNeeded()) return;
+  state.scene_open = false;
+  state.scene_presents = 0u;
+  if (state.composite_failed) {
+    state.composite_failed = false;
+    state.idle_composite = MAX_IDLE_PRESENTS;
+  }
 
   auto has_run = [](uint32_t* idle_presents) {
     if (*idle_presents >= MAX_IDLE_PRESENTS) return false;
@@ -230,7 +269,7 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
   }
 
   const bool has_sun = state.sun != std::array<float, 3>{};
-  injection->custom_parallax_shadow = ((ShadowsWanted() && has_composite && has_gbuffer3 && has_sun)
+  injection->custom_parallax_shadow = ((has_composite && has_gbuffer3 && has_sun)
                                            ? setting_shadow_strength / 100.f
                                            : 0.f);
   injection->custom_parallax_sun_x = state.sun[0];
@@ -238,8 +277,14 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
   injection->custom_parallax_sun_z = state.sun[2];
 }
 
+inline void OnInitDevice(reshade::api::device* device) {
+  if (device->get_api() != reshade::api::device_api::d3d11 || state.device != nullptr) return;
+  state.device = device;
+}
+
 inline void OnDestroyDevice(reshade::api::device* device) {
-  if (device->get_api() != reshade::api::device_api::d3d11) return;
+  if (device != state.device) return;
+  ResetTracking();
   state = {};
 }
 
@@ -247,10 +292,12 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
   switch (fdw_reason) {
     case DLL_PROCESS_ATTACH:
       injection = data;
+      reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
       reshade::register_event<reshade::addon_event::present>(OnPresent);
       break;
     case DLL_PROCESS_DETACH:
+      reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
       reshade::unregister_event<reshade::addon_event::present>(OnPresent);
       break;

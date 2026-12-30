@@ -77,8 +77,7 @@ def PatchParallaxHlsl(hlsl: str) -> str:
     raise ValueError(f"expected 1 or 2 loops, found {len(loops)}")
 
   edits: list[tuple[int, int, str]] = []
-  layers: list[str] = []
-  shadow_weight = None
+  first_weight = shadow_weight = None
   for index, loop in enumerate(loops):
     # The block: [branch] if (N.V * scale * weight > 0) { mip; [branch] if (mip < 3.5) { march } }
     openings = [m for m in PAT_CONDITION.finditer(hlsl, 0, loop.start())
@@ -104,7 +103,8 @@ def PatchParallaxHlsl(hlsl: str) -> str:
       raise ValueError(f"loop {index}: layer weight doesn't fit {len(loops)} layer(s)")
 
     height = One(PAT_HEIGHT, block, "height sample")
-    uv = One(PAT_START, block, "march start")["uv"]
+    march_start = One(PAT_START, block, "march start")
+    uv = march_start["uv"]
     axes = One(PAT_AXES, block, "view vector")
     if not all(token in block for token in (f"{factors['scale']} * 66.6666641", "* 42.0 + 8.0", "* 70.0)")):
       raise ValueError(f"loop {index}: not the known march")
@@ -121,12 +121,18 @@ def PatchParallaxHlsl(hlsl: str) -> str:
     if len(outputs) != 2 or outputs[0] != outputs[1] or len(outputs[0]) != 3 or len(cavity) != 1:
       raise ValueError(f"loop {index}: unexpected outputs {outputs}")
 
-    # Every input must still hold its value where the block starts.
-    inputs = [height["ddx"], height["ddy"], axes["x"], axes["y"], axes["n"], factors["ndv"]]
-    for operand in inputs:
-      used = block.index(operand.lstrip("-")) if operand.lstrip("-") in block else len(block)
+    # Every input must still hold its value where the block starts: not written before its use in it.
+    slant = One(re.compile(rf"= saturate\({re.escape(factors['ndv'])}\);"), block[:axes.start()], "saturated N.V")
+    for operand, used in ((height["ddx"], height.start()), (height["ddy"], height.start()),
+                          (axes["x"], axes.start()), (axes["y"], axes.start()), (axes["n"], axes.start()),
+                          (uv, march_start.start()), (factors["ndv"], slant.start())):
       if Writes(block[:used], operand):
         raise ValueError(f"loop {index}: {operand} is overwritten before its use")
+    if (height["map"], height["sampler"], factors["scale"]) != (
+        f"g_SamplerNormalMap{index}_T", f"g_SamplerNormalMap{index}_S_s", f"g_MaterialParameter[{14 + index}].w"):
+      raise ValueError(f"loop {index}: height map, sampler and depth don't belong to the same layer")
+    if edits and start < edits[-1][1]:
+      raise ValueError(f"loop {index}: overlaps the layer before")
     weight = factors["weight"] or "1.f"
     after_test = before[test[-1].end():]
     for operand in (factors["ndv"], *((factors["weight"],) if factors["weight"] else ())):
@@ -136,7 +142,10 @@ def PatchParallaxHlsl(hlsl: str) -> str:
     name = f"_mod_layer{index}"
     if len(loops) == 2 and index == 1:
       shadow_weight = weight
-    layers.append(name)
+      assigned = re.findall(rf"^ *{re.escape(first_weight)} = (.*);$", hlsl[:edits[0][0]], re.M)
+      if not assigned or assigned[-1] != f"-{weight} + 1.0":
+        raise ValueError(f"the layer weights {first_weight} and {weight} aren't complementary")
+    first_weight = weight
     edits.append((start, end,
                   f"const ParallaxHit {name} = TraceParallax(\n"
                   f"      {height['map']}, {height['sampler']}, {uv}, {height['ddx']}, {height['ddy']},\n"
@@ -175,7 +184,10 @@ def ProcessOne(args: tuple[str, str, str | None, str, str, bool]) -> tuple[str, 
     return hash_str, None, f"CSO CRC32 mismatch: actual=0x{actual_crc:08X}"
   try:
     asm_text = shader_pack.DisassembleDxbc(cso_bytes)
-    if "l(42.000000)" not in asm_text or not re.search(r"^\s*loop", asm_text, re.M):
+    # By the game's step count or by the structure: a march with other numbers (game patch) must not
+    # be skipped, the patcher refuses it.
+    has_loop = re.search(r"^\s*loop", asm_text, re.M) is not None
+    if not has_loop or not ("l(42.000000)" in asm_text or re.search(r"^\s*sample_d\w*\(", asm_text, re.M)):
       return hash_str, None, None
     patched = PatchParallaxHlsl(asm_to_hlsl.TranslateText(asm_text, pathlib.Path(cso_path).name, cso_bytes=cso_bytes))
   except Exception as e:

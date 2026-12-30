@@ -920,7 +920,7 @@ class Translator:
       call = f"{texture}.SampleLevel({sampler_name}, {uv}, {self.Read(operands[4], operands[4].swizzle[0], 'f')})"
     elif base_name == "sample_b":
       call = f"{texture}.SampleBias({sampler_name}, {uv}, {self.Read(operands[4], operands[4].swizzle[0], 'f')})"
-    elif base_name == "sample_d":
+    elif base_name == "sample_d" and dims == 2:
       ddx, ddy = (self.Read(operand, self.Full(operand)[:dims], "f") for operand in operands[4:6])
       call = f"{texture}.SampleGrad({sampler_name}, {uv}, {ddx}, {ddy})"
     elif base_name == "sample_l_aoffimmi" and dims == 2:
