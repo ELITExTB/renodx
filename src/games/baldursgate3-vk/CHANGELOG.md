@@ -6,6 +6,18 @@ BG3 Vulkan mod with fixes for the current game version, until they land upstream
 
 Each release takes its notes from the section matching its tag (`bg3-vk-v1.0.0` -> `## 1.0.0`).
 
+## 1.1.1
+
+### Fixed
+- **Black flickering on AMD RDNA 4 under Linux** (by Khazar): shadowed surfaces, foliage, distant
+  trees, fire and smoke flickered solid black, even with the preset set to Off (seen on an
+  RX 9070 XT with Mesa RADV). The addon also upgraded textures the game writes to from compute
+  shaders; those are left alone now.
+
+### Changed
+- **Smaller addon** (by Khazar): 35 unmodified copies of the game's own shaders are no longer built
+  into it.
+
 ## 1.1.0
 
 ### Changed
