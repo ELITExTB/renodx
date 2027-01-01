@@ -411,10 +411,10 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - `TraceParallax` compares the height map at the hit with its mean over an eighth of the texture (one more
   sample per layer): -1 joint .. 1, 0 where it is flat, unknown or too far. In G-buffer 3 .z, see Self shadows;
   not G-buffer 2 .w, two later passes and the decals use it.
-- `puddles_mask` raises the water by it, `snow_mask` the snow (`RELIEF_DEPTH`), both fade in with the first
-  water or snow; a closed snow cover hides the joints. `custom_parallax_height` = the slider, 0 while the
-  composite or the RGBA16F G-buffer is missing; it doesn't need a sun. At 0 both masks are bit for bit as before.
-- `parallax_sun_shadow` drops the relief's shadows under water and snow (masks at t26, t27).
+- `puddles_mask` raises the water by it (`RELIEF_DEPTH`, fades in with the first water). Snow doesn't gather in
+  the joints since Jan 2027, see Snow cover. `custom_parallax_height` = the slider, 0 while the
+  composite or the RGBA16F G-buffer is missing; it doesn't need a sun. At 0 the puddle mask is bit for bit as before.
+- `parallax_sun_shadow` drops the relief's shadows under water and deep snow (masks at t26, t27).
 - Test program, synthetic paving, wet ground, Amount 40: under water 46 % of the joints and stones before,
   82 % and 33 % at 70.
 - **Checked** (Dec 30, 2026): all 1,632 shaders of the pack against the game's again (as under Parallax mapping);
@@ -446,10 +446,18 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   what glows (G-buffer 4 .w > 0, .rgb squared brighter than 0.03; the composite adds that color whatever
   .w is, .w only goes into the output's alpha). Grass (type 224) too; it was
   left out at first, taken for "nothing drawn".
-  Patches from the puddles' noise (`puddles_noise.hlsli`), an amount is a share of the area.
+- Growth (Jan 2027, Tom: real snow doesn't start in patches, nor in the joints): `custom_snow_level` is a depth.
+  Grains of 2 cm (the puddles' noise, soft edges) everywhere at once, closed from 0.7 (`CLOSED_LEVEL`), 10 %
+  deeper or thinner from place to place. Far away a pixel holds many: their mean (`GrainIntegral`), so near and
+  far are as white (test program: within 0.03 from 3 m on). 5 cm with harder edges looked like camouflage. Slopes and
+  the edges of roofs take a share of the grains away, as before of the patches.
+- A closed cover takes on the ground's normal map: a quarter of it at least, more with Follow Relief while it is
+  thin (`SnowRelief`, `snow_relief.hlsli`), which also keeps that much of the relief's sun shadows. Snow Amount 80 ends
+  closed with the stones showing, 100 hides most of them. About 0.6 ms for the mask at 3440x1440, 0.5 before.
+  In game by Tom (Jan 1, 2027).
 - What: G-buffer 0 normal, 1 (specular, roughness, metal, wetness), 2 albedo, 4 the normal. With a specular
   color (G-buffer 1 .x = 1) or a faint emissive G-buffer 4 holds that color, which must not mix with a
-  normal: no soft edges there.
+  normal: whole grains there, larger ones far away.
 - Roofs: an own map (`snow_roofs`), the cover map's was restless under trees (Tom, Gridania): the height map
   meets a leaf in one frame and a gap in the next, and other casters when the camera turns. It closes gaps of
   up to 2 cells, rises at up to 20 m/s in a cell's first second in view and all but keeps its height then (rises
@@ -472,11 +480,10 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - One piece of ground at the chocobo stable in Gridania counted as below water, with its exact outline. Cause
   not found; snow lies there on Jan 1, 2027 (Tom's screenshot).
 - Edges of roofs (`SkyExposure` in `snow_mask`): over 4x4 nodes 1.5 m apart, so single cells don't show, and the
-  snow thins out in patches below the roof. Test program, crowns that are dense, sparse and missing for 3 s
+  snow thins out below the roof. Test program, crowns that are dense, sparse and missing for 3 s
   each, 10 % leaves: the worst second changed 3 to 21 % of the ground with the puddles' map, 0
   after the first seconds now.
-- Fine noise fades out late (at half the pixels per detail the puddles have), its fading changed the patches
-  while walking. Undersides (palm leaves, normals of the upper side) get none: triangle normal from the depth
+- Undersides (palm leaves, normals of the upper side) get none: triangle normal from the depth
   and the view (up to 40 m, fades out to 80). At first only above the camera: a straight line
   through the trees at its height.
 - Not done: height, footprints.

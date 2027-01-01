@@ -35,10 +35,11 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ### Added
 - **Snow Cover** (Weather page, off by default): snow stays on everything that faces the sky while the game
-  lets it snow, grows in patches within about 90 seconds and melts afterwards. It starts over
-  after a loading screen. Not under roofs, bridges and trees (needs Sky Occlusion), on water or characters.
-- **Follow Relief** (Weather page): puddles and snow gather in the joints between the stones first and leave
-  their tops for last, on floors with the game's parallax mapping. Needs `renodx\ffxiv-parallax.pak`.
+  lets it snow: first a thin dusting everywhere, then a closed cover that gets deeper over about 90 seconds,
+  and melts afterwards. It starts over after a loading screen. Not under roofs, bridges and trees (needs Sky Occlusion), on water or characters.
+- **Follow Relief** (Weather page): puddles gather in the joints between the stones first and leave their tops
+  for last, on floors with the game's parallax mapping, and the structure of the ground shows through the snow
+  until it is deep. Needs `renodx\ffxiv-parallax.pak`.
   All three packs are v2.1 now: update them together with the add-on, older ones are no longer loaded.
 - **Rain Puddles** (Weather page, off by default): puddles on level ground while it rains, on every
   ground of the world, following the game's own wetness. They mirror the scene with Screen Space

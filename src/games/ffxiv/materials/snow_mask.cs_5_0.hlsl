@@ -2,8 +2,8 @@
 // inputs (but the roofs of snow_roofs): the game itself only draws the flakes.
 //
 // Snow lies on every background surface and all grass that faces up and sees the sky: less the steeper it is, none
-// under roofs (snow_roofs), below water and on what glows. It grows in patches of the noise the puddles lie in, on
-// the raised parts of the relief first, and thins out in patches below the edges of roofs.
+// under roofs (snow_roofs), below water and on what glows. It starts everywhere at once, as loose grains that close
+// into a cover; that one gets deeper then and hides the structure below. Below the edges of roofs it thins out.
 //
 // Out: xy the snow's normal (world x and z, * 0.5 + 0.5), z the cover where G-buffer 4 takes the normal
 // too, w the cover. With the Debug View on Snow: xyz its color, w 0.
@@ -14,17 +14,27 @@
 #include "./puddles_noise.hlsli"
 #include "./puddles_surface.hlsli"
 #include "./puddles_water_map.hlsli"
+#include "./snow_relief.hlsli"
 
 Texture2D<float4> g_GBuffer1T : register(t21);
 Texture2D<float4> g_GBuffer4T : register(t22);
 Texture2D<float4> g_GBuffer3T : register(t25);
 RWTexture2D<float4> u_snow : register(u0);
 
-static const float PATCH_SIZE = 1.8f;    // meters
-static const float GRAIN_SIZE = 0.15f;   // meters, of the patches' ragged edges
-static const float MOUND_SIZE = 0.6f;    // meters
+static const float GRAIN_SIZE = 0.02f;  // meters
+static const float GRAIN_SOFTNESS = 1.5f;  // of their edges, in shares of the area
+static const float CLOSED_LEVEL = 0.7f;  // no ground shows from here on
+static const float SWELL_SIZE = 1.8f;  // meters, the depth differs a little from place to place
+static const float SWELL = 0.1f;
+static const float MOUND_SIZE = 0.6f;  // meters
 static const float MOUND_SLOPE = 0.12f;
-static const float SOFTNESS = 0.4f;      // of the edges, in shares of the area
+static const float LEAST_RELIEF = 0.25f;  // of the normal map, on the deepest snow
+
+// Integral of smoothstep(0, GRAIN_SOFTNESS, x) from 0.
+float GrainIntegral(float x) {
+  const float edge = saturate(x / GRAIN_SOFTNESS);
+  return GRAIN_SOFTNESS * edge * edge * edge * (1.f - 0.5f * edge) + max(x - GRAIN_SOFTNESS, 0.f);
+}
 
 // 0..1: open to the sky by snow_roofs (its height and tiles bound as the cover map). baked: the game's sky
 // visibility, one value for a whole object with hard edges to the next, so only beyond that map or without it. Over
@@ -125,31 +135,38 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
     u_snow[pixel] = float4(color, 0.f);
     return;
   }
-  const float level = CUSTOM_SNOW_LEVEL * flatness * upper_side * exposure * dry;
-  if (level <= 0.f) return;
+  const float place = flatness * upper_side * exposure * dry;
+  if (CUSTOM_SNOW_LEVEL * place <= 0.f) return;
 
   // Size of the pixel on the surface, in meters.
   const float pixel_size = abs(view.z) * 2.f * abs(g_camera[15].y) * g_ScreenParameter[1].w
                            / max(dot(mesh, to_camera), 0.1f);
-  const float footprint = pixel_size / PATCH_SIZE;
-  const float grain = GradientNoise(world.xz / GRAIN_SIZE) * saturate(2.f - 2.f * pixel_size / GRAIN_SIZE);
-  // Fine detail fades out as late as pixels can hold it: its fading changes the patches' shape on the way.
-  const float depth = level * (1.f + SOFTNESS) - 1.f + GroundHeight(world.xz / PATCH_SIZE, footprint * 0.5f)
-                      + ((relief.y - mesh.y) * 0.3f + grain * 0.15f) * (1.f - 0.7f * level)
-                      // First and longest in the joints of the parallax relief, a closed cover hides them.
-                      - parallax.height * CUSTOM_PARALLAX_HEIGHT * RELIEF_DEPTH * saturate(level * 4.f) * (1.f - level);
-  // Far away a pixel holds many patches: their share.
-  float cover = lerp(smoothstep(0.f, SOFTNESS, depth), level, saturate(2.f * footprint - 1.f));
-  // G-buffer 4 holds a color there, which doesn't mix with a normal: all or nothing.
+  const float level = CUSTOM_SNOW_LEVEL
+                      * lerp(1.f - SWELL, 1.f + SWELL, GroundHeight(world.xz / SWELL_SIZE, pixel_size / SWELL_SIZE));
+  const float bare = saturate(1.f - level / CLOSED_LEVEL);
+  const float share = (1.f - bare * sqrt(bare)) * place;
+
+  // G-buffer 4 holds a color there, which doesn't mix with a normal: whole grains, larger ones far away.
   const bool has_color = is_emissive || material.x >= 1.f;
+  const float grain_size = GRAIN_SIZE * (has_color ? exp2(ceil(max(log2(4.f * pixel_size / GRAIN_SIZE), 0.f))) : 1.f);
+  const float footprint = pixel_size / grain_size;
+  // Slopes of the normal map catch less.
+  const float grain = GroundHeight(world.xz / grain_size, footprint) + (relief.y - mesh.y) * 0.3f * bare;
+  float cover;
   if (has_color) {
-    cover = step(0.5f, cover);
+    cover = step(1.f, share * 1.25f + grain);  // closed on gentle slopes too, as the others
+  } else {
+    // Far away a pixel holds many grains: their mean.
+    const float reach = share * (1.f + GRAIN_SOFTNESS);
+    cover = lerp(smoothstep(0.f, GRAIN_SOFTNESS, reach - 1.f + grain), GrainIntegral(reach) - GrainIntegral(reach - 1.f),
+                 saturate((footprint - 0.1f) / 0.3f));
   }
   if (cover <= 0.f) return;
 
   const float2 position = world.xz / MOUND_SIZE;
   const float2 mounds = float2(GradientNoise(position), GradientNoise(position + 37.7f))
-                        * (MOUND_SLOPE * saturate(2.f - 4.f * pixel_size / MOUND_SIZE));
-  const float3 normal = normalize(mesh + relief * 0.25f + float3(mounds.x, 0.f, mounds.y));
+                        * (MOUND_SLOPE * saturate(level) * saturate(2.f - 4.f * pixel_size / MOUND_SIZE));
+  const float3 normal = normalize(lerp(mesh, relief, lerp(LEAST_RELIEF, 1.f, SnowRelief(level)))
+                                  + float3(mounds.x, 0.f, mounds.y));
   u_snow[pixel] = float4(normal.xz * 0.5f + 0.5f, (has_second || has_color) ? cover : 0.f, cover);
 }

@@ -167,7 +167,7 @@ struct ShaderInjectData {
   float custom_puddle_seconds;  // set by the addon: since the last puddle pass
   float custom_puddle_ripples;  // 0..1, set by the addon: strength of the rain drops' rings, 0 without rain
   float custom_puddle_time;     // set by the addon: seconds, 0..64 around and around
-  float custom_snow_level;      // 0..1, set by the addon: share of the ground under snow
+  float custom_snow_level;      // 0..1, set by the addon: how deep the snow lies
   float custom_parallax_height;  // 0..1, set by the addon: how much puddles and snow follow the relief, 0: not written
   float custom_pad_3;
 };

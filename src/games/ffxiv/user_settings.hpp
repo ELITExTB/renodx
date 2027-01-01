@@ -1958,7 +1958,7 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Snow Cover",
         .section = "Snow Cover (Experimental)",
         .tooltip = "Snow stays on everything that faces the sky while the game lets it snow (vanilla only draws\n"
-                   "flakes). It covers the ground within about 90 seconds and melts as slowly afterwards; after a\n"
+                   "flakes). It gets deeper over about 90 seconds and melts as slowly afterwards; after a\n"
                    "loading screen it starts over. Sky Occlusion keeps it out from under roofs, bridges and trees;\n"
                    "without it, only the game's rough idea of where the sky is visible does.",
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
@@ -1969,7 +1969,8 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 80.f,
         .label = "Snow Amount",
         .section = "Snow Cover (Experimental)",
-        .tooltip = "How much of the level ground is white in the end, in percent. 100 = a closed cover.",
+        .tooltip = "How deep the snow gets, in percent. Below 70 the ground still shows through, at 100 it hides most\n"
+                   "of the structure below.",
         .max = 100.f,
         .is_enabled = &puddles::SnowEnabled,
         .parse = [](float value) { return value * 0.01f; },
@@ -1980,8 +1981,9 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 70.f,
         .label = "Follow Relief",
         .section = "Puddles and Snow (Experimental)",
-        .tooltip = "Water and snow gather in the joints between the stones first and leave their tops for last\n"
-                   "(0 = off). Only on floors with the game's parallax mapping. Requires renodx\\ffxiv-parallax.pak.",
+        .tooltip = "Puddles: water gathers in the joints between the stones first and leaves their tops for last\n"
+                   "(only on floors with the game's parallax mapping). Snow: how much of the structure below shows\n"
+                   "on a closed cover, less the deeper it is (0 = only faintly). Requires renodx\\ffxiv-parallax.pak.",
         .max = 100.f,
         .is_enabled = []() { return parallax::pack.Loaded() && puddles::Enabled(); },
         .parse = [](float value) { return value * 0.01f; },
