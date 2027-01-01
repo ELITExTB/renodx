@@ -12,7 +12,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 1. Install [ReShade](https://reshade.me) **with full add-on support** for `ffxiv_dx11.exe`.
 2. Put `renodx-ffxiv.addon64` into the game folder next to `ffxiv_dx11.exe` (replace any older
-   `renodx-ffxiv.addon64`).
+   `renodx-ffxiv.addon64`). Since 1.16.0 three shader packs belong to it: put `ffxiv-materials.pak`,
+   `ffxiv-point-lights.pak` and `ffxiv-parallax.pak` from the same release into a folder `renodx` next to
+   it. Without them Sky Occlusion, the mod's lamp shading and other settings marked below don't work. The **Info** page
+   shows whether they are loaded.
 3. Turn on HDR in Windows. On an SDR display (Windows HDR off) the mod detects it and runs at fixed
    80 nits.
 4. In the game's graphics settings, turn on **ambient occlusion** (any setting): the mod's AO and

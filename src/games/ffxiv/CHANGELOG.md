@@ -3,7 +3,7 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
-## Unreleased
+## 1.16.0
 
 ### Changed
 - **Menu with tabs on the left**: eleven pages (e.g. Image, AO & Sky, Reflections, Weather, Lights)
