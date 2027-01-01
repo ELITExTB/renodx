@@ -430,7 +430,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   passes, but draws nothing into them. Traces of a login, a house and the aethernet: 1 indexed draw before the
   velocity pass; 625 in the emptiest room, 1,700 and more outside. So fewer than `MIN_SCENE_DRAWS` in
   `LOADING_SCENES` scenes in a row are one (`OnDrawIndexed` counts from the present on; one line in ReShade.log).
-  Only the presents of the game's swapchain count (the first on its device): one of a Dalamud window between the
+  Only the presents of the game's swapchain count (the first to present on its device): one of a Dalamud window between the
   draws and the velocity pass would look like loading. Not reset at the tone map, the UI behind it has 188 draws.
   Loading, growing and melting also go on while both effects are off: else the last zone's snow came back with them.
   The teleport traces only caught the new zone already loaded behind the black screen. Snow grows over 90 s

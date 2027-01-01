@@ -82,7 +82,7 @@ inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (
 
 struct State {
   reshade::api::device* device = nullptr;  // first D3D11 device, see ao_full::State
-  reshade::api::swapchain* swapchain = nullptr;  // the game's: the first on its device, Dalamud's windows have others
+  reshade::api::swapchain* swapchain = nullptr;  // the game's: the first to present, Dalamud's windows have others
   reshade::api::pipeline cover_pass = {0u};
   reshade::api::pipeline ground_pass = {0u};
   reshade::api::pipeline measure_pass = {0u};
@@ -668,12 +668,6 @@ inline void OnToneMapDrawn() {
   state.scene_constants_ready = false;
 }
 
-inline void OnInitSwapchain(reshade::api::swapchain* swapchain, bool) {
-  if (state.swapchain == nullptr && swapchain->get_device() == state.device) {
-    state.swapchain = swapchain;
-  }
-}
-
 inline void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
   if (swapchain == state.swapchain && !resize) {
     state.swapchain = nullptr;
@@ -682,8 +676,11 @@ inline void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) 
 
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain* swapchain, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
-  // Another window's may come in the middle of the scene.
-  if (state.device == nullptr || swapchain != state.swapchain) return;
+  if (state.device == nullptr || swapchain->get_device() != state.device) return;
+  if (state.swapchain == nullptr) {
+    state.swapchain = swapchain;
+  }
+  if (swapchain != state.swapchain) return;  // another window's, may come in the middle of the scene
   state.ran_this_frame = false;
   state.indexed_draws = 0u;
   if (state.idle_presents < MAX_IDLE_PRESENTS && ++state.idle_presents == MAX_IDLE_PRESENTS) {
@@ -781,7 +778,6 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
       injection = data;
       reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
-      reshade::register_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
       reshade::register_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
       reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       reshade::register_event<reshade::addon_event::present>(OnPresent);
@@ -789,7 +785,6 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
     case DLL_PROCESS_DETACH:
       reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
-      reshade::unregister_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
       reshade::unregister_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
       reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       reshade::unregister_event<reshade::addon_event::present>(OnPresent);
