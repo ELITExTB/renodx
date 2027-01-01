@@ -412,12 +412,20 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   puddles and snow cover off.
 - **Lamps** (`rain_light.hpp`): all 1572 lamp shaders have `g_LightParam` at PS b2, in view space. Form (point,
   spot, soft spot, tube, area), falloff (1/d, 1/d^2, 1/d^3) and clip box are only in the shaders' code:
-  `lighting/lamp_shapes.hpp`, by `scripts/generate_lamp_shapes.py <asm folder>` (again after a game patch).
+  `lighting/lamp_shapes.hpp`, by `scripts/generate_lamp_shapes.py <asm folder>` (again after a game patch; lamps
+  missing in the dump abort it, as in the other generators).
 - **Reading them**: the game maps the same 4 buffers again before every lamp. From the velocity pass to the first
   drops, the map event hands it the mod's own memory, the unmap event puts that into the buffer. Buffers are
   learned at the lamps' draws (their first lamp is missing for one frame). Don't go back to GPU copies between the
   lamps: they make the GPU wait (Tom's recordings: frame +0.32 ms with 0.10 ms in the rows; test program: +0.18 to
-  0.26 ms at 90 lamps), and their `performance::Scope` closed the span of `Point Lights`, which showed 0.
+  0.26 ms at 90 lamps), and their `performance::Scope` closed the span of `Point Lights`, which showed 0. Nor read the
+  mapped memory back at the unmap: 0.9 ms on the CPU at 80 lamps, the exchange 0.03 ms (a benchmark that reads right
+  behind its own write shows nothing of it, the compiler takes the source).
+- **Safety of the exchange** (review, Jan 2027): the lamp buffers have a mutex of their own, and the first unmap behind
+  a map puts the data back, on any thread and also behind the scene: no pointer outlives its mapping. A buffer mapped
+  on two contexts at once is left alone for good. In all 18 traces (68,000 maps) the game does neither. An add-on
+  that exchanges the same pointer too would conflict, none is known.
+- Lamps and scale count only from buffers bound from their start, the scale only from the scene's own composite.
 - **Grid** (`rain_light.cs_5_0.hlsl`): 96x40x64 cells over the picture, 0.5 to 100 m, built once before the first
   drops, splashes or flakes, up to 128 lamps. Forward scattering (half Henyey-Greenstein, g 0.6): brightest with the
   lamp behind. At PS t27 with a sampler at s10 (the game's is put back).
@@ -428,8 +436,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - **Numbers** (test programs, RX 7900 XTX): grid as the reference within 0.1 %, all 14 shaders without lamps as the
   game's (40 random inputs each; up to 4 pixels in a million at the threshold of a discard differ). Grid 0.04 ms at
   30 lamps, 0.06 at 95. CPU 0.03 ms at 80 lamps.
-- **In game** (Tom, Jan 1, 2027): drops, splashes and flakes. The new way to read costs 0.07 ms in the grid's row and
-  `Point Lights` shows its time again; the whole frame wasn't compared with 0 once more.
+- **In game** (Tom, Jan 1, 2027): drops, splashes and flakes, again after the review. His recordings at one place with 0
+  and with lamps: whole frame 15.46 -> 15.51 ms, +0.05 (with the GPU copies +0.32, at another place); grid 0.02 ms.
 - Performance page: `Rain / Snow Light` (the grid) and `Rain / Snow` (the draws).
 
 ### Follow Relief: puddles and snow in the joints (Dec 2026)

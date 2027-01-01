@@ -7,8 +7,8 @@
  * LitRain in rain_cover.hlsli; bound by puddles.hpp with the maps of the roofs).
  *
  * The game maps the same few buffers again before every lamp. It gets memory of the mod to write to instead, which
- * goes into the buffer at the unmap: reading mapped memory back is slow, and copies on the GPU between the lamps'
- * draws made it wait (+0.2 ms at 80 lamps, not seen in the copies' own time).
+ * goes into the buffer at the unmap: reading mapped memory back took 0.9 ms on the CPU at 80 lamps, this 0.03 ms.
+ * Copies on the GPU between the lamps' draws made it wait (+0.2 ms, not seen in the copies' own time).
  */
 
 #pragma once
@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -63,8 +64,9 @@ struct LampBuffer {
   ComPtr<ID3D11Buffer> buffer;  // held: no other buffer gets its address
   UINT size = 0u;
   std::vector<MemoryBlock> memory;  // what the game wrote last
-  void* mapped = nullptr;           // the buffer's own memory, from the map to the unmap
+  void* mapped = nullptr;           // the buffer's own memory, from the map to the next unmap
   bool is_written = false;          // in this scene
+  bool is_shared = false;           // was mapped on two contexts at once: left alone from then on, and kept
 };
 
 struct State {
@@ -78,19 +80,23 @@ struct State {
   ComPtr<ID3D11UnorderedAccessView> grid_target;
   ComPtr<ID3D11SamplerState> sampler;
   ComPtr<ID3D11Buffer> scene_scale;
-  bool has_scene_scale = false;
-  std::vector<LampBuffer> lamp_buffers;
+  bool has_scene_scale = false;  // in this scene
   std::array<std::array<std::byte, LAMP_BYTES>, MAX_LAMPS> lamp_data = {};
   std::array<uint32_t, MAX_LAMPS> lamp_shapes = {};
   uint32_t lamp_count = 0u;
   uint32_t width = 0u;  // of the scene
   uint32_t height = 0u;
-  bool capturing = false;  // from the velocity pass to the first drops or flakes
   bool has_grid = false;   // from there to the end of the scene
 };
 
 inline State state;
 inline std::atomic<DWORD> render_thread = 0u;  // the only one that touches the state
+inline std::atomic_bool capturing = false;      // from the velocity pass to the first drops or flakes
+
+// The map events may come from any thread and don't tell the context.
+inline std::mutex lamp_buffers_mutex;
+inline std::vector<LampBuffer> lamp_buffers;
+inline std::atomic_uint32_t open_maps = 0u;  // lamp buffers with .mapped
 inline ShaderInjectData* injection = nullptr;
 inline float setting_strength = 0.f;
 
@@ -112,20 +118,45 @@ inline bool DrawsIntoScene(ID3D11DeviceContext* context, uint32_t width, uint32_
   return desc.Width == width && desc.Height == height;
 }
 
+// A constant buffer of the pixel shader, null if only a part further back in it is bound.
+inline ComPtr<ID3D11Buffer> GetConstantBuffer(ID3D11DeviceContext* context, UINT slot) {
+  ComPtr<ID3D11DeviceContext1> context1;
+  context->QueryInterface(IID_PPV_ARGS(&context1));
+  ComPtr<ID3D11Buffer> buffer;
+  if (context1 == nullptr) {
+    context->PSGetConstantBuffers(slot, 1u, &buffer);
+    return buffer;
+  }
+  UINT first_constant = 0u;
+  UINT num_constants = 0u;
+  context1->PSGetConstantBuffers1(slot, 1u, &buffer, &first_constant, &num_constants);
+  if (first_constant != 0u) return nullptr;
+  return buffer;
+}
+
+// With lamp_buffers_mutex held. Null: not one of them.
+inline LampBuffer* FindLampBuffer(const ID3D11Buffer* buffer) {
+  const auto entry = std::ranges::find_if(
+      lamp_buffers, [buffer](const LampBuffer& lamp_buffer) { return lamp_buffer.buffer.Get() == buffer; });
+  return (entry == lamp_buffers.end() ? nullptr : &*entry);
+}
+
 inline void EndScene() {
-  state.capturing = false;
+  capturing = false;
   state.has_grid = false;
 }
 
 // Behind the velocity pass, before the lamps.
 inline void BeginScene(bool has_weather, uint32_t width, uint32_t height) {
   render_thread = GetCurrentThreadId();
-  state.capturing = has_weather && Enabled() && state.pass.handle != 0u;
+  capturing = has_weather && Enabled() && state.pass.handle != 0u;
   state.has_grid = false;
+  state.has_scene_scale = false;
   state.lamp_count = 0u;
   state.width = width;
   state.height = height;
-  for (auto& lamp_buffer : state.lamp_buffers) {
+  const std::scoped_lock lock(lamp_buffers_mutex);
+  for (auto& lamp_buffer : lamp_buffers) {
     lamp_buffer.is_written = false;
   }
 }
@@ -181,32 +212,36 @@ inline bool CreateResources() {
          && SUCCEEDED(device->CreateSamplerState(&sampler_desc, &state.sampler));
 }
 
-inline void OnMapBufferRegion(reshade::api::device* device, reshade::api::resource resource, uint64_t, uint64_t,
+inline void OnMapBufferRegion(reshade::api::device*, reshade::api::resource resource, uint64_t, uint64_t,
                               reshade::api::map_access access, void** data) {
-  if (GetCurrentThreadId() != render_thread || !state.capturing || device != state.device) return;
-  const auto lamp_buffer = std::ranges::find(state.lamp_buffers, reinterpret_cast<ID3D11Buffer*>(resource.handle),
-                                             [](const LampBuffer& entry) { return entry.buffer.Get(); });
-  if (lamp_buffer == state.lamp_buffers.end()) return;
+  if (!capturing && open_maps == 0u) return;
+  const std::scoped_lock lock(lamp_buffers_mutex);
+  auto* lamp_buffer = FindLampBuffer(reinterpret_cast<ID3D11Buffer*>(resource.handle));
+  if (lamp_buffer == nullptr) return;
   lamp_buffer->is_written = false;
-  if (access != reshade::api::map_access::write_discard) return;  // the rest of it has to stay
+  lamp_buffer->is_shared |= lamp_buffer->mapped != nullptr;
+  // Without discard the rest of the buffer has to stay.
+  if (lamp_buffer->is_shared || !capturing || access != reshade::api::map_access::write_discard) return;
   lamp_buffer->mapped = std::exchange(*data, lamp_buffer->memory.data());
+  ++open_maps;
 }
 
-inline void OnUnmapBufferRegion(reshade::api::device* device, reshade::api::resource resource) {
-  if (GetCurrentThreadId() != render_thread || device != state.device) return;
-  for (auto& lamp_buffer : state.lamp_buffers) {
-    if (lamp_buffer.mapped == nullptr || reinterpret_cast<uint64_t>(lamp_buffer.buffer.Get()) != resource.handle) {
-      continue;
-    }
-    std::memcpy(lamp_buffer.mapped, lamp_buffer.memory.data(), lamp_buffer.size);
-    lamp_buffer.mapped = nullptr;
-    lamp_buffer.is_written = true;
-  }
+// Also behind the capture, and on every thread: whichever context's unmap it is, the first one behind the map still
+// finds the buffer's memory mapped, and no pointer is kept longer.
+inline void OnUnmapBufferRegion(reshade::api::device*, reshade::api::resource resource) {
+  if (open_maps == 0u) return;
+  const std::scoped_lock lock(lamp_buffers_mutex);
+  auto* lamp_buffer = FindLampBuffer(reinterpret_cast<ID3D11Buffer*>(resource.handle));
+  if (lamp_buffer == nullptr || lamp_buffer->mapped == nullptr) return;
+  std::memcpy(lamp_buffer->mapped, lamp_buffer->memory.data(), lamp_buffer->size);
+  lamp_buffer->mapped = nullptr;
+  lamp_buffer->is_written = !lamp_buffer->is_shared;
+  --open_maps;
 }
 
 // Keeps a lamp's data at its draw. The first lamp of a buffer not seen before is missing for one frame.
 inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32_t, uint32_t, int32_t, uint32_t) {
-  if (GetCurrentThreadId() != render_thread || !state.capturing || state.lamp_count == MAX_LAMPS
+  if (GetCurrentThreadId() != render_thread || !capturing || state.lamp_count == MAX_LAMPS
       || cmd_list->get_device() != state.device) {
     return false;
   }
@@ -217,19 +252,18 @@ inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   if (!DrawsIntoScene(context, state.width, state.height)) return false;
 
-  ComPtr<ID3D11Buffer> source;
-  context->PSGetConstantBuffers(LAMP_SLOT, 1u, &source);
+  const auto source = GetConstantBuffer(context, LAMP_SLOT);
   if (source == nullptr) return false;
-  const auto lamp_buffer = std::ranges::find(state.lamp_buffers, source.Get(),
-                                             [](const LampBuffer& entry) { return entry.buffer.Get(); });
-  if (lamp_buffer == state.lamp_buffers.end()) {
+  const std::scoped_lock lock(lamp_buffers_mutex);
+  const auto* lamp_buffer = FindLampBuffer(source.Get());
+  if (lamp_buffer == nullptr) {
     D3D11_BUFFER_DESC desc;
     source->GetDesc(&desc);
     if (desc.Usage != D3D11_USAGE_DYNAMIC || desc.ByteWidth < LAMP_BYTES) return false;
-    if (state.lamp_buffers.size() >= MAX_LAMP_BUFFERS) {
-      std::erase_if(state.lamp_buffers, [](const LampBuffer& entry) { return entry.mapped == nullptr; });
+    if (lamp_buffers.size() >= MAX_LAMP_BUFFERS) {
+      std::erase_if(lamp_buffers, [](const LampBuffer& entry) { return entry.mapped == nullptr && !entry.is_shared; });
     }
-    state.lamp_buffers.push_back({
+    lamp_buffers.push_back({
         .buffer = source,
         .size = desc.ByteWidth,
         .memory = std::vector<MemoryBlock>((desc.ByteWidth + sizeof(MemoryBlock) - 1u) / sizeof(MemoryBlock)),
@@ -245,15 +279,14 @@ inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32
 
 // At the background composite: the scale it writes the scene's colors with (the splashes' shaders don't have it).
 inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
-  if (GetCurrentThreadId() != render_thread || !state.capturing || cmd_list->get_device() != state.device) return;
+  if (GetCurrentThreadId() != render_thread || !capturing || cmd_list->get_device() != state.device) return;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   if (!DrawsIntoScene(context, state.width, state.height)) return;
   if (!CreateResources()) {
-    state.capturing = false;
+    capturing = false;
     return;
   }
-  ComPtr<ID3D11Buffer> source;
-  context->PSGetConstantBuffers(0u, 1u, &source);  // g_CommonParameter
+  const auto source = GetConstantBuffer(context, 0u);  // g_CommonParameter
   if (source == nullptr) return;
   D3D11_BUFFER_DESC desc;
   source->GetDesc(&desc);
@@ -272,8 +305,8 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
 
 // Before the first drops or flakes of the scene. scene_constants: puddles_camera.hlsli, SCENE_CONSTANTS_REGISTER.
 inline void Build(reshade::api::command_list* cmd_list, ID3D11Buffer* scene_constants) {
-  if (!state.capturing) return;
-  state.capturing = false;
+  if (!capturing) return;
+  capturing = false;
   if (state.lamp_count == 0u || !state.has_scene_scale) return;
   const performance::Scope scope(cmd_list, performance::RAIN_LIGHT);
   const ComputeBackup compute_backup(cmd_list);
@@ -307,6 +340,10 @@ inline void OnDestroyDevice(reshade::api::device* device) {
     device->destroy_pipeline(state.pass);
   }
   state = {};
+  capturing = false;
+  const std::scoped_lock lock(lamp_buffers_mutex);
+  lamp_buffers.clear();
+  open_maps = 0u;
 }
 
 inline void Use(DWORD fdw_reason, ShaderInjectData* data) {

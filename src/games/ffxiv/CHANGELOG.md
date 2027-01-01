@@ -50,7 +50,7 @@ Before a release, `## Unreleased` is renamed to the version.
   0.3 without rings.
 - **Lit by Lamps** (Weather page, off by default): lanterns and other lamps light falling rain, its splashes
   and snow flakes, most of all with the lamp behind them. In the vanilla game they have the same color
-  everywhere. Without shadows. About 0.1 ms at 3440x1440.
+  everywhere. Without shadows. Less than 0.1 ms at 3440x1440.
 - **PsychoV39**: ShortFuse's new version of PsychoV replaces the old one (35). Hue Shift now happens
   before its tone curve: bright lights take the hue the game's clip gives them (purple neon pink, fire
   yellow) without changing their brightness, so PsychoV no longer needs Hue Shift White and Hue Shift

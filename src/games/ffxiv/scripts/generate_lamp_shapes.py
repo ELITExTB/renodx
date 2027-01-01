@@ -2,11 +2,12 @@
 
 Every lamp (point, spot, tube and area light) has its data in g_LightParam at PS b2, but the form of the
 light and how it falls off with the distance are only in the code of its pixel shader. This reads both from
-the disassembly. Anything that doesn't look like a known one aborts before writing.
+the disassembly. Anything that doesn't look like a known one aborts before writing, as do lamps of the existing
+header that would be removed (an incomplete dump); --allow-removals accepts the last (a game patch).
 
 Run again after a game patch with new lights (as generate_point_lights.py).
 
-Usage: python generate_lamp_shapes.py <asm folder>
+Usage: python generate_lamp_shapes.py [--allow-removals] <asm folder>
 """
 
 import collections
@@ -58,12 +59,13 @@ def Shape(text: str) -> int:
 
 
 def main() -> int:
-  if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+  folders = [arg for arg in sys.argv[1:] if arg != "--allow-removals"]
+  if len(folders) != 1 or folders[0].startswith("-"):
     print(__doc__)
     return 1
   shapes = {}
   problems = []
-  for path in sorted(pathlib.Path(sys.argv[1]).glob("0x*.ps_5_0.asm"), key=lambda p: p.name.upper()):
+  for path in sorted(pathlib.Path(folders[0]).glob("0x*.ps_5_0.asm"), key=lambda p: p.name.upper()):
     text = path.read_text(errors="replace")
     # Two outputs (diffuse, specular) tell a light from a shadow mask, the attenuation a lamp from a sun.
     if ("g_LightParam" not in text or "g_SamplerAttenuation.T" not in text
@@ -74,9 +76,14 @@ def main() -> int:
       shapes[crc] = Shape(text)
     except ValueError as error:
       problems.append(f"{crc}: {error}")
+  existing = set(re.findall(r"\{(0x[0-9A-F]{8}),", HEADER.read_text())) if HEADER.exists() else set()
+  removed = sorted(existing - shapes.keys())
+  if shapes and removed and "--allow-removals" not in sys.argv[1:]:
+    problems.append(f"{len(removed)} existing lamp(s) would be removed (--allow-removals accepts that): "
+                    f"{', '.join(removed[:20])}{' ...' if len(removed) > 20 else ''}")
   if problems or not shapes:
     print("aborted before writing:", file=sys.stderr)
-    for line in problems or [f"no lamps in {sys.argv[1]} (it has to be the asm folder)"]:
+    for line in problems or [f"no lamps in {folders[0]} (it has to be the asm folder)"]:
       print("  " + line, file=sys.stderr)
     return 1
 

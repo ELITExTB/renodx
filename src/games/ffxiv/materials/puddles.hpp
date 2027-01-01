@@ -617,12 +617,12 @@ inline void OnDepthCopyDrawn(reshade::api::command_list* cmd_list) {
 inline bool BindRainCover(reshade::api::command_list* cmd_list) {
   state.rain_cover_bound = false;
   if (cmd_list->get_device() != state.device || !state.scene_constants_ready) return true;
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  if (!rain_light::DrawsIntoScene(context, state.width, state.height)) return true;  // not the scene's camera
   rain_light::Build(cmd_list, state.scene_constants.Get());
   if (state.cover_tile.srv.handle == 0u && injection->custom_puddle_ripples == 0.f && !rain_light::state.has_grid) {
     return true;
   }
-  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  if (!rain_light::DrawsIntoScene(context, state.width, state.height)) return true;  // not the scene's camera
 
   const std::array<ID3D11ShaderResourceView*, RAIN_VIEW_COUNT> views = {
       reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle),
