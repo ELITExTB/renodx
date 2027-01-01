@@ -69,17 +69,15 @@ inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts
 inline constexpr UINT SKY_VISIBILITY_SLOT = 1u;  // CS slot of the velocity pass' G-buffer 3
 inline constexpr float SNOW_SECONDS = 90.f;  // from bare ground to a full cover, and back
 inline constexpr float SNOW_PAUSE = 10.f;  // seconds without flakes until it melts: their place may not see the sky
-inline constexpr float SNOW_SCENE_START = 3.f;  // seconds: snow falling by then has been falling for long
-// Another place: the camera moved farther than this in a frame, in meters. A teleport has no pause in the scene's
-// passes, the game draws on while it loads. Also far cuts of cutscenes.
+inline constexpr float PUDDLE_SECONDS = 60.f;  // in another place, until the puddles are as large as it is wet
+// A loading screen: the game's passes go on, but without anything to draw (1 indexed draw before the velocity pass
+// in every trace of one, 625 in the emptiest room).
+inline constexpr uint32_t MIN_SCENE_DRAWS = 16u;
+inline constexpr uint32_t LOADING_SCENES = 3u;  // empty ones in a row
+// The camera moved farther than this in a frame, in meters: a teleport or a far cut of a cutscene, other ground.
 inline constexpr float CAMERA_JUMP = 50.f;
 inline constexpr UINT CAMERA_ROWS_OFFSET = 3u * 16u;  // of the camera (b0): 3 rows, their .w is its place
 inline constexpr UINT CAMERA_ROWS_BYTES = 3u * 16u;
-// Seconds of flakes in another place: bare until the first, covered a second later; until the second one the snow
-// goes at once when they stop.
-inline constexpr float SNOW_ARRIVAL_DELAY = 0.5f;
-inline constexpr float SNOW_ARRIVAL_END = 3.f;
-inline constexpr float SNOW_ARRIVAL_GAP = 0.5f;  // seconds without flakes that don't count: some start 0.2 s late
 inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (ssr_common.hlsli)
 
 struct State {
@@ -127,22 +125,23 @@ struct State {
   uint32_t height = 0u;
   uint32_t idle_presents = 0u;  // since the last scene
   bool ran_this_frame = false;
+  uint32_t indexed_draws = 0u;  // since the last present
+  uint32_t empty_scenes = 0u;  // in a row
   bool has_covers = false;  // from the masks to the end of the scene, also across other windows' presents
   uint32_t frame = 0u;
   std::chrono::steady_clock::time_point last_run;
   std::chrono::steady_clock::time_point last_rain;  // last draw of the game's rain
   float rain = 0.f;  // 0..1, follows it
-  std::chrono::steady_clock::time_point scene_start;
+  float puddles = 1.f;  // 0..1, how far they have grown in this place; the game's wetness does the rest
   std::chrono::steady_clock::time_point last_snow;  // last draw of the game's flakes
   float snow = 0.f;  // 0..1, how much of it lies on the ground
-  bool is_snow_arriving = false;  // another place, not known yet whether it was snowing there before
-  float arrival_seconds = 0.f;  // of flakes in it
   bool rain_cover_bound = false;
 };
 
 inline State state;
 inline ShaderInjectData* injection = nullptr;
 inline float setting_enabled = 0.f;
+inline float setting_amount = 0.4f;
 inline float setting_ripples = 0.5f;
 inline float setting_snow = 0.f;
 inline float setting_snow_amount = 0.8f;
@@ -336,6 +335,19 @@ inline bool CameraJumped(ID3D11DeviceContext* context) {
 inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   if (!Enabled() || cmd_list->get_device() != state.device || state.ran_this_frame) return;
   state.has_covers = false;  // still set after a frame without the tone map
+  if (state.indexed_draws < MIN_SCENE_DRAWS) {
+    if (++state.empty_scenes < LOADING_SCENES) return;
+    if (state.empty_scenes == LOADING_SCENES) {
+      reshade::log::message(reshade::log::level::info, "ffxiv: loading screen, puddles and snow start over");
+    }
+    ReleaseTextures(cmd_list->get_device());
+    state.rain = 0.f;
+    state.puddles = 0.f;
+    state.snow = 0.f;
+    state.last_snow = {};
+    return;
+  }
+  state.empty_scenes = 0u;
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
       || state.water_pass.handle == 0u || state.vertex_shader == nullptr
       || ao_full::state.constants_layout.handle == 0u) {
@@ -352,8 +364,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     state.height = desc.texture.height;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  const bool has_jumped = CameraJumped(context);
-  if (has_jumped) {
+  if (CameraJumped(context)) {
     ReleaseWorldMaps(device);
   }
   if (state.ground.uav.handle == 0u) {
@@ -405,7 +416,6 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   const auto now = std::chrono::steady_clock::now();
   const float seconds = std::chrono::duration<float>(now - state.last_run).count();
   injection->custom_puddle_seconds = std::min(seconds, 0.1f);
-  const bool drew_flakes = state.last_snow > state.last_run;  // they draw behind this pass
   state.last_run = now;
   state.frame = (state.frame + 1u) % 240u;  // whole rounds of all patterns the shaders take from it
   injection->custom_puddle_frame = static_cast<float>(state.frame);
@@ -415,36 +425,12 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   injection->custom_puddle_ripples = (has_puddles ? setting_ripples * state.rain : 0.f);
   injection->custom_puddle_time = std::fmod(injection->custom_puddle_time + injection->custom_puddle_seconds,
                                             RIPPLE_TIME_WRAP);
-  if (state.idle_presents >= MAX_IDLE_PRESENTS) {
-    state.scene_start = now;
-    state.is_snow_arriving = true;
-    state.arrival_seconds = 0.f;
-    if (!has_jumped) {  // else it stays until the flakes tell: a cutscene's cut
-      state.snow = 0.f;
-    }
-  }
-  const bool has_snowed = state.last_snow > state.scene_start;
-  if (state.is_snow_arriving) {
-    const bool has_flakes = drew_flakes
-                            || std::chrono::duration<float>(now - state.last_snow).count() < SNOW_ARRIVAL_GAP;
-    if (has_snowed && has_flakes) {
-      state.arrival_seconds += (drew_flakes ? injection->custom_puddle_seconds : 0.f);
-      state.is_snow_arriving = state.arrival_seconds < SNOW_ARRIVAL_END;
-      state.snow = std::max(state.snow, std::clamp(state.arrival_seconds - SNOW_ARRIVAL_DELAY, 0.f, 1.f));
-    } else if (has_snowed) {  // they were the last place's
-      state.scene_start = now;
-      state.arrival_seconds = 0.f;
-      state.snow = 0.f;
-    } else {
-      state.is_snow_arriving = std::chrono::duration<float>(now - state.scene_start).count() < SNOW_SCENE_START;
-      if (!has_flakes) {
-        state.snow = 0.f;
-      }
-    }
-  } else {
-    const bool snowing = has_snowed && std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
-    state.snow = std::clamp(state.snow + ((snowing ? seconds : -seconds) / SNOW_SECONDS), 0.f, 1.f);
-  }
+  // Both by the clamped time: nothing grows or melts while the game is minimized.
+  state.puddles = std::min(state.puddles + (injection->custom_puddle_seconds / PUDDLE_SECONDS), 1.f);
+  injection->custom_puddle_amount = setting_amount * state.puddles;
+  const bool snowing = std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
+  const float snow_step = injection->custom_puddle_seconds / SNOW_SECONDS;
+  state.snow = std::clamp(state.snow + (snowing ? snow_step : -snow_step), 0.f, 1.f);
   ComPtr<ID3D11ShaderResourceView> sky_visibility;
   context->CSGetShaderResources(SKY_VISIBILITY_SLOT, 1u, &sky_visibility);
   const bool draw_snow = has_snow && state.snow > 0.f && sky_visibility != nullptr;
@@ -639,6 +625,13 @@ inline bool OnRainDraw(reshade::api::command_list* cmd_list) {
   return BindRainCover(cmd_list);
 }
 
+inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32_t, uint32_t, int32_t, uint32_t) {
+  if (cmd_list->get_device() == state.device) {
+    ++state.indexed_draws;
+  }
+  return false;
+}
+
 inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
   if (cmd_list->get_device() == state.device) {
     state.last_snow = std::chrono::steady_clock::now();
@@ -672,6 +665,7 @@ inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchai
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
   if (queue->get_device() != state.device) return;
   state.ran_this_frame = false;
+  state.indexed_draws = 0u;
   if (state.idle_presents < MAX_IDLE_PRESENTS && ++state.idle_presents == MAX_IDLE_PRESENTS) {
     // A loading screen: the next zone has other ground, and the next scene may have another G-buffer of the
     // same size. New maps instead of cleared ones: on an RX 7900 XTX the ground map kept its content when it
@@ -767,11 +761,13 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
       injection = data;
       reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       reshade::register_event<reshade::addon_event::present>(OnPresent);
       break;
     case DLL_PROCESS_DETACH:
       reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       reshade::unregister_event<reshade::addon_event::present>(OnPresent);
       break;
   }

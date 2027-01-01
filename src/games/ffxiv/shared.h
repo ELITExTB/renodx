@@ -159,7 +159,7 @@ struct ShaderInjectData {
   float custom_psychov_midtones;  // PsychoV: contrast around mid gray, 1 = neutral
   float custom_psychov_bleach;    // PsychoV: 0..1, cone bleaching
   // Rain puddles (puddles.hpp, puddles_mask)
-  float custom_puddle_amount;  // 0..1, share of the wet level ground
+  float custom_puddle_amount;  // 0..1, set by the addon: share of the wet level ground
   float custom_puddle_size;    // meters
   float custom_puddle_dry;     // 1 = no wetness, rain and snow under roofs
   float custom_puddle_debug;   // 1 = wetness, 2 = puddles, 3 = under cover, 4 = snow

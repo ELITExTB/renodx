@@ -1882,12 +1882,13 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Rain Puddles",
         .section = "Rain Puddles (Experimental)",
         .tooltip = "Puddles on level ground while the game's world is wet (rain). They reflect what is on screen\n"
-                   "with Screen Space Reflections on, else only the game's environment map.",
+                   "with Screen Space Reflections on, else only the game's environment map. After a loading screen\n"
+                   "they start at zero and grow within about a minute.",
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
     new renodx::utils::settings::Setting{
         .key = "RainPuddleAmount",
-        .binding = &shader_injection.custom_puddle_amount,
+        .binding = &puddles::setting_amount,
         .default_value = 40.f,
         .label = "Amount",
         .section = "Rain Puddles (Experimental)",
@@ -1957,9 +1958,9 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Snow Cover",
         .section = "Snow Cover (Experimental)",
         .tooltip = "Snow stays on everything that faces the sky while the game lets it snow (vanilla only draws\n"
-                   "flakes). It covers the ground within about 90 seconds and melts as slowly afterwards; in a zone\n"
-                   "where it already snows, it lies there at once. Sky Occlusion keeps it out from under roofs,\n"
-                   "bridges and trees; without it, only the game's rough idea of where the sky is visible does.",
+                   "flakes). It covers the ground within about 90 seconds and melts as slowly afterwards; after a\n"
+                   "loading screen it starts over. Sky Occlusion keeps it out from under roofs, bridges and trees;\n"
+                   "without it, only the game's rough idea of where the sky is visible does.",
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
     },
     new renodx::utils::settings::Setting{

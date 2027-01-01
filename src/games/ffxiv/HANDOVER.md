@@ -424,17 +424,19 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - The game only draws flakes (`materials/snow/`): a trace of the same place clear, foggy, rainy and snowy has
   no other new shader in the snow, and no constant is named after it. So the flakes are the signal
   (`last_snow`): while they are drawn, `state.snow` grows over 90 s, 10 s after the last one it starts to
-  melt (they may not be drawn where the sky is out of view). Flakes within 3 s of a new
-  scene mean it snowed there before: bare for 0.5 s of flakes, covered a second later; until 3 s of them the
-  snow goes when they stop for 0.5 s (the first ones came 0.2 s after a teleport).
-- A teleport is no pause in the scene's passes (log: no 8 presents without them, the game draws on while it
-  loads), so the last zone's snow lay in one without any. A new scene is also a camera that moved more than 50 m
-  in a frame (`CameraJumped`, `m_InverseViewMatrix` read back 4 frames later without waiting): the maps are made
-  anew, the snow stays until the flakes tell, so a far cut in a cutscene doesn't blink. In game by Tom (Dec 30,
-  2026; log: 1016 m, flakes stopped just before). Not noticed: a zone change that leaves the camera's
-  coordinates within 50 m, the snow then melts over 100 s as before. With the
-  puddles on `state.snow` follows the weather without the snow cover too: switched on, it lies as high as it
-  has snowed.
+  melt (they may not be drawn where the sky is out of view). With the puddles on `state.snow` follows the
+  weather without the snow cover too: switched on, it lies as high as it has snowed.
+- **Another place starts bare** (Jan 2027, snow and puddles): a loading screen goes on with all of the scene's
+  passes, but draws nothing into them. Traces of a login, a house and the aethernet: 1 indexed draw before the
+  velocity pass; 625 in the emptiest room, 1,700 and more outside. So fewer than `MIN_SCENE_DRAWS` in
+  `LOADING_SCENES` scenes in a row are one (`OnDrawIndexed` counts from the present on; one line in ReShade.log).
+  The teleport traces only caught the new zone already loaded behind the black screen. Snow grows over 90 s
+  from there, the puddles' amount over 60 s (`state.puddles`, also while it is dry: later rain then only
+  follows the game's wetness, as before). Their time is clamped: nothing changes while the game is minimized.
+  In game by Tom (Jan 1, 2027), also teleports; no cutscene in the snow yet.
+- A camera that moves more than 50 m in a frame (`CameraJumped`, `m_InverseViewMatrix` read back 4 frames later
+  without waiting) only gets new maps: a teleport without a loading screen or a far cut in a cutscene keeps
+  the snow. Before, the snow lay at once where it already snowed, told by the flakes of the first 3 s.
 - Shares the puddles' G-buffer views and maps (`Enabled()` = one of the two; `PuddlesEnabled()`,
   `SnowEnabled()`). `snow_mask` (compute) and `snow_apply` (one draw) run behind the puddles and cover them;
   no pass while there is no snow. The snow's roof map is its own, built with Dry Under Cover off too. The textures in
@@ -467,8 +469,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   a quarter. Dividing by the known ones alone took open ground at 18:00 for covered: only leaves were lit. The maps are kept
   while no height map is built and start anew after a loading screen.
 - Debug View "Snow" (`SNOW_DEBUG_VIEW`): `snow_mask` writes what keeps the snow away instead of the cover.
-- Open: one piece of ground at the chocobo stable in Gridania counts as below water, with its exact outline.
-  Probably drawn apart from the G-buffer the mask reads, not proven. Only visible while the roof isn't known.
+- One piece of ground at the chocobo stable in Gridania counted as below water, with its exact outline. Cause
+  not found; snow lies there on Jan 1, 2027 (Tom's screenshot).
 - Edges of roofs (`SkyExposure` in `snow_mask`): over 4x4 nodes 1.5 m apart, so single cells don't show, and the
   snow thins out in patches below the roof. Test program, crowns that are dense, sparse and missing for 3 s
   each, 10 % leaves: the worst second changed 3 to 21 % of the ground with the puddles' map, 0
