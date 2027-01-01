@@ -462,12 +462,16 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (`last_snow`): while they are drawn, `state.snow` grows over 90 s, 10 s after the last one it starts to
   melt (they may not be drawn where the sky is out of view). With the puddles on `state.snow` follows the
   weather without the snow cover too: switched on, it lies as high as it has snowed.
-- **Falling leaves are not snow** (Jan 2027, Tom: a full cover in Gridania in fair weather, and it stayed): the game
-  draws them with the flakes' shader 0xF0646FCC, but each on its own (21 to 34 draws of 1), snow in 16 to 20 draws of
-  150. So only draws of `MIN_FLAKES` (32) and more count, and only while it snows the flakes' shaders are the mod's:
-  leaves stay the game's, also under roofs and lamps. ReShade.log has one line when it starts to snow, with the
-  number. First place to look should snow lie where none falls (petals?) or none where little falls. All traces
-  played back through the code: snow only in the two of snow. The snow "at the chocobo stable" came from leaves too.
+- **Falling leaves are not snow** (Jan 2027, Tom: a full cover in Gridania in fair weather, and it stayed): of the
+  four shaders with the roof map and a texture, 0xF0646FCC and 0xA0A0D022 (with depth of field) also read the sun's
+  shadow map. The game draws leaves with them (21 to 34 draws of 1 or 2) and the weather of a cutscene (9 draws of
+  700, 1.16.0 took it for snow: it only went by the number, `MIN_FLAKES`). Snow is 0xD2CCFFD1 in all six traces of it
+  (five of snow in several zones, 10 to 45 draws of 100, 150, 500 or 1000; one of a blizzard, 43 draws of 1000, no
+  shader of its own), 0x89DE1BE9 with depth of field. So only those two are in `materials/snow/` (`IsSnow` in
+  `generate_from_asm.py`); all else that falls stays the game's, also under roofs and lamps. ReShade.log has one line
+  when it starts to snow, with the number. First place to look should snow lie where none falls, or none where it
+  snows (a zone whose snow takes shadows?). In game by Tom (Jan 1, 2027): the cutscene stays bare, a cover in every
+  zone with snow he went to and in the blizzard. The snow "at the chocobo stable" came from leaves too.
   In game by Tom (Jan 1, 2027): bare after the login and 2 minutes later, grows once the weather is snow.
 - **Another place starts bare** (Jan 2027, snow and puddles): a loading screen goes on with all of the scene's
   passes, but draws nothing into them. Traces of a login, a house and the aethernet: 1 indexed draw before the

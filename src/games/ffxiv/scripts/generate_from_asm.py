@@ -18,8 +18,8 @@ input masks wrong without any error), then patched in exactly one place:
 - rain (materials/rain/, materials/rain.hpp) and snow (materials/snow/, materials/snow.hpp): the drops with
   their splashes, and the flakes, end where a roof is above them, the splashes also on the puddles
   (materials/rain_cover.hlsli). Variants:
-  g_RoofSampler (the game's own, coarse roof map), snow with g_AnimSampler; the two splash shaders have
-  cParam and sSampler3 but no sky.
+  g_RoofSampler (the game's own, coarse roof map), snow with g_AnimSampler but no g_SamplerShadow (the ones
+  that take shadows are falling leaves and the like); the two splash shaders have cParam and sSampler3 but no sky.
 
 Nothing is written when a family is empty (wrong folder), a shader fails or existing variants would be
 removed; --allow-removals accepts the last (a game patch).
@@ -58,12 +58,16 @@ def PatchAoMask(source, text):
   return re.subn(r"(g_SamplerOcclusion_T\.Sample\(g_SamplerOcclusion_S_s, [^;]*\))\.x;", r"\1.y;", source)
 
 
-def IsSnow(text):
+def IsFalling(text):  # snow, leaves, ...
   return "g_RoofSampler.T" in text and "g_AnimSampler.T" in text
 
 
+def IsSnow(text):
+  return IsFalling(text) and "g_SamplerShadow.T" not in text
+
+
 def IsRain(text):
-  return ("g_RoofSampler.T" in text and not IsSnow(text)) or ("sSampler3.T" in text and "cParam" in text and "sSky.T" not in text)
+  return ("g_RoofSampler.T" in text and not IsFalling(text)) or ("sSampler3.T" in text and "cParam" in text and "sSky.T" not in text)
 
 
 def PatchRain(source, text):

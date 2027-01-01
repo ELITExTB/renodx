@@ -3,6 +3,11 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Fixed
+- **Snow Cover**: other weather with many falling particles, as in some cutscenes, no longer counts as snow.
+
 ## 1.16.0
 
 ### Changed

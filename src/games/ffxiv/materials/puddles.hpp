@@ -17,8 +17,8 @@
  * The game's rain, splashes and snow (materials/rain/, materials/snow/) read the maps of roofs and ground;
  * while it rains, puddles_mask puts the rings of the drops into the puddles.
  * Snow cover, a setting of its own with the same maps: snow_mask (compute) and snow_apply (one draw) behind the
- * puddles. The game only draws flakes: while it does, the cover grows, then it melts. It draws the falling leaves of
- * Gridania with the same shaders, but one by one (MIN_FLAKES).
+ * puddles. The game only draws flakes: while it does, the cover grows, then it melts. Falling leaves
+ * and other weather have shaders of their own, with the sun's shadows (generate_from_asm.py, IsSnow).
  * The G-buffer is the one last frame's background composite read (PS t5-t9): there the views are the
  * ones really bound, also with the swap chain mod's cloned targets (HDR10).
  */
@@ -75,7 +75,7 @@ inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts
 inline constexpr UINT SKY_VISIBILITY_SLOT = 1u;  // CS slot of the velocity pass' G-buffer 3
 inline constexpr float SNOW_SECONDS = 90.f;  // from bare ground to a full cover, and back
 inline constexpr float SNOW_PAUSE = 10.f;  // seconds without flakes until it melts: their place may not see the sky
-// In one draw: 150 in every trace of snow, 1 of the leaves that fall in Gridania in fair weather.
+// In one draw: 100 to 1000 in every trace of snow. Not what tells snow from leaves and the like, their shaders do.
 inline constexpr uint32_t MIN_FLAKES = 32u;
 inline constexpr float PUDDLE_SECONDS = 60.f;  // in another place, until the puddles are as large as it is wet
 // A loading screen: the game's passes go on, but without anything to draw (1 indexed draw before the velocity pass
@@ -663,7 +663,7 @@ inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32
   return false;
 }
 
-// Leaves and the flakes of the first scene stay the game's.
+// The flakes of the first scene stay the game's.
 inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
   if (!state.snowing) return true;
   return BindRainCover(cmd_list);
