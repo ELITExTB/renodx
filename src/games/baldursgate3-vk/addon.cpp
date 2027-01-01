@@ -507,13 +507,14 @@ void OnInitDevice(reshade::api::device* device) {
   };
 
   std::vector<renodx::utils::resource::ResourceUpgradeInfo> upgrade_infos = {
-      // Fullscreen r8g8b8a8 UI RTs — back buffer resolution exact match
+      // Fullscreen r8g8b8a8 UI RTs — back buffer resolution exact match (exclude storage/UAV targets)
       {
           .old_format = reshade::api::format::r8g8b8a8_typeless,
           .new_format = target_format,
           .view_upgrades = view_upgrades,
           .dimensions = backbuffer_dim,
           .usage_include = reshade::api::resource_usage::render_target,
+          .usage_exclude = reshade::api::resource_usage::unordered_access,
       },
       {
           .old_format = reshade::api::format::r8g8b8a8_unorm,
@@ -521,6 +522,7 @@ void OnInitDevice(reshade::api::device* device) {
           .view_upgrades = view_upgrades,
           .dimensions = backbuffer_dim,
           .usage_include = reshade::api::resource_usage::render_target,
+          .usage_exclude = reshade::api::resource_usage::unordered_access,
       },
       // UI character portrait RT — 1400x1380 
       {
