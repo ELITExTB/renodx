@@ -6,16 +6,17 @@ compiler-identity cache hashing, validated DXBC caching, Windows-LZMS compressio
 strict baseline pack validation, and atomic RXMP v4 archive writing matching
 src/games/ffxiv/core/shader_pack.hpp.
 
-Versions (core/shader_pack_abi.hpp, shared by all packs, shown as "v<ABI>.<pack version>"):
-  - ABI: the add-on only loads packs with its own ABI. It covers the ShaderInjectData fields the pack
-    shaders read; the builders refuse to run when that list or an offset differs from the header, and
-    the add-on doesn't compile when a listed field moved. The list comes from the sources (quick, but it
+Versions (core/shader_pack_abi.hpp, each pack has its own, shown as "v<ABI>.<pack version>"):
+  - ABI: the add-on only loads a pack with the ABI it expects of it. It covers the ShaderInjectData fields
+    the pack's shaders read; the builders refuse to run when that list or an offset differs from the header,
+    and the add-on doesn't compile when a listed field moved. The list comes from the sources (quick, but it
     can miss a field behind an unusual macro); every compiled shader is checked against it too.
-      python shader_pack.py --check      compare the header with the sources
-      python shader_pack.py --new-abi    raise the ABI, reset the pack version to 1, write the list
+      python shader_pack.py --check              compare the header with the sources
+      python shader_pack.py --new-abi PACK...    raise the ABI of these packs (materials, point-lights,
+                                                 parallax), reset their pack version to 1, write their lists
     Also raise it for what no check sees: other texture slots (t20/t21, t24) or contents, a field
     that means something else.
-  - Pack version: raise kPackVersion by hand for new or changed shaders with the same ABI.
+  - Pack version: raise pack_version by hand for new or changed shaders with the same ABI.
 """
 
 import csv
@@ -30,6 +31,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import typing
 import zlib
 
 PAK_MAGIC = b"RXMP"
@@ -50,11 +52,30 @@ GAME_DIR = SCRIPT_DIR.parent
 # Outside the mod folder: CMake embeds every .cso it finds there.
 CACHE_ROOT = GAME_DIR.parents[2] / "build" / "ffxiv-pack-cache"
 ABI_HEADER = GAME_DIR / "core" / "shader_pack_abi.hpp"
-# Everything the pack shaders are made of: the shared includes and the scripts with the HLSL they add.
-ABI_INCLUDES = ("lighting/point_light_common.hlsli", "lighting/screen_space_shadows.hlsli", "ao/ao_bent_common.hlsli",
-                "materials/parallax.hlsli")
-ABI_SCRIPTS = ("generate_point_lights.py", "generate_from_asm.py", "build_material_pack.py",
-               "build_parallax_pack.py")
+
+
+class Pack(typing.NamedTuple):
+  """A pack and everything its shaders are made of: the shared includes and the scripts with the HLSL they add."""
+  constant: str  # in shader_pack_abi.hpp
+  family: str
+  file_name: str
+  includes: tuple[str, ...]
+  scripts: tuple[str, ...]
+
+  @property
+  def name(self) -> str:
+    return self.file_name.removeprefix("ffxiv-").removesuffix(".pak")
+
+
+PACKS = {
+    PAK_TYPE_MATERIALS: Pack("MATERIALS_PACK", "material", "ffxiv-materials.pak",
+                             ("ao/ao_bent_common.hlsli",), ("build_material_pack.py", "generate_from_asm.py")),
+    PAK_TYPE_POINT_LIGHTS: Pack("POINT_LIGHTS_PACK", "point light", "ffxiv-point-lights.pak",
+                                ("lighting/point_light_common.hlsli", "lighting/screen_space_shadows.hlsli"),
+                                ("build_point_light_pack.py", "generate_point_lights.py")),
+    PAK_TYPE_PARALLAX: Pack("PARALLAX_PACK", "parallax", "ffxiv-parallax.pak",
+                            ("materials/parallax.hlsli",), ("build_parallax_pack.py",)),
+}
 
 _PAT_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 
@@ -219,18 +240,18 @@ def InjectionOffsets(shared: str) -> dict[str, int]:
   return offsets
 
 
-def UsedInjectionFields() -> dict[str, int]:
-  """The ShaderInjectData fields the pack shaders can read, with their offsets."""
+def UsedInjectionFields(pack: Pack) -> dict[str, int]:
+  """The ShaderInjectData fields the pack's shaders can read, with their offsets."""
   def Strip(source: str) -> str:
     source = re.sub(r"/\*.*?\*/", " ", source.replace("\\\r\n", " ").replace("\\\n", " "), flags=re.S)
     return re.sub(r"//[^\r\n]*", "", source)
 
   shared = Strip((GAME_DIR / "shared.h").read_text(encoding="utf-8"))
-  sources = [(SCRIPT_DIR / name).read_text(encoding="utf-8") for name in ABI_SCRIPTS]
-  missing = [name for name in ABI_INCLUDES if not (GAME_DIR / name).is_file()]
+  sources = [(SCRIPT_DIR / name).read_text(encoding="utf-8") for name in pack.scripts]
+  missing = [name for name in pack.includes if not (GAME_DIR / name).is_file()]
   if missing:
     raise ValueError(f"pack include(s) not found: {', '.join(missing)}")
-  for path, data in IncludeClosure([GAME_DIR / name for name in ABI_INCLUDES], GAME_DIR):
+  for path, data in IncludeClosure([GAME_DIR / name for name in pack.includes], GAME_DIR):
     # RenoDX's own library reads the injection only in renodx::draw (draw.hlsl), which no pack uses.
     if path.name != "shared.h" and path.is_relative_to(GAME_DIR):
       sources.append(Strip(data.decode("utf-8", errors="replace")))
@@ -255,54 +276,69 @@ def UsedInjectionFields() -> dict[str, int]:
   return {name: offset for name, offset in offsets.items() if name in used}
 
 
-def RenderAbiHeader(abi: int, pack_version: int, fields: dict[str, int]) -> str:
-  return ("// Versions of the external shader packs (renodx\\*.pak), shown as \"v<ABI>.<pack version>\".\n"
-          "// The list is written by scripts/shader_pack.py --new-abi, see there when to raise which.\n"
+def RenderAbiHeader(packs: dict[int, tuple[int, int, dict[str, int]]]) -> str:
+  text = ("// Versions of the external shader packs (renodx\\*.pak), shown as \"v<ABI>.<pack version>\".\n"
+          "// Written by scripts/shader_pack.py --new-abi, see there when to raise which.\n"
           "#pragma once\n\n#include <cstddef>\n#include <cstdint>\n\n#include \"../shared.h\"\n\n"
           "namespace shader_pack {\n\n"
-          "// The add-on only loads packs built for its ABI.\n"
-          f"inline constexpr uint32_t kAbiVersion = {abi}u;\n"
-          "// Of the packs built from this source. Older ones with the same ABI still work.\n"
-          f"inline constexpr uint32_t kPackVersion = {pack_version}u;\n\n"
-          "// The fields the pack shaders read. One moved (a new field before it) or changed: existing packs\n"
-          "// would read wrong values. Add new fields after these, or run scripts/shader_pack.py --new-abi and\n"
-          "// rebuild the packs.\n"
-          + "".join(f"static_assert(offsetof(ShaderInjectData, {name}) == {offset}u, \"moved: packs would read it wrong, see above\");\n"
-                    for name, offset in fields.items())
-          + "\n}  // namespace shader_pack\n")
+          "struct PackType {\n"
+          "  uint32_t id;\n"
+          "  uint32_t abi_version;   // the add-on only loads packs built for it\n"
+          "  uint32_t pack_version;  // of the packs built from this source, older ones with the same ABI still work\n"
+          "};\n\n"
+          "// Below each pack the fields its shaders read. One moved (a new field before it) or changed: existing packs\n"
+          "// would read wrong values. Add new fields after these, or run scripts/shader_pack.py --new-abi for the packs\n"
+          "// --check names and rebuild them.\n")
+  for pack_type, (abi, pack_version, fields) in packs.items():
+    pack = PACKS[pack_type]
+    text += (f"\n// {pack.file_name}\n"
+             f"inline constexpr PackType {pack.constant} = "
+             f"{{.id = {pack_type}u, .abi_version = {abi}u, .pack_version = {pack_version}u}};\n"
+             + "".join(f"static_assert(offsetof(ShaderInjectData, {name}) == {offset}u, "
+                       f"\"moved: {pack.name} packs would read it wrong, see above\");\n"
+                       for name, offset in fields.items()))
+  return text + "\n}  // namespace shader_pack\n"
 
 
 @functools.lru_cache(maxsize=1)
-def ReadAbiHeader() -> tuple[int, int, dict[str, int]]:
-  text = ABI_HEADER.read_text(encoding="utf-8")
-  numbers = [re.findall(rf"^inline constexpr uint32_t {name} = (\d+)u;$", text, re.M)
-             for name in ("kAbiVersion", "kPackVersion")]
-  if any(len(found) != 1 or int(found[0]) == 0 for found in numbers):
-    raise ValueError(f"can't read the versions in {ABI_HEADER.name}")
-  fields = {name: int(offset) for name, offset in
-            re.findall(r"^static_assert\(offsetof\(ShaderInjectData, (\w+)\) == (\d+)u,", text, re.M)}
-  return int(numbers[0][0]), int(numbers[1][0]), fields
+def ReadAbiHeader() -> dict[int, tuple[int, int, dict[str, int]]]:
+  """(ABI, pack version, listed fields with their offsets) of every pack."""
+  packs = {}
+  # The text before the first pack, then name, numbers and list of each.
+  sections = re.split(r"^inline constexpr PackType (\w+) = ", ABI_HEADER.read_text(encoding="utf-8"), flags=re.M)
+  for constant, section in zip(sections[1::2], sections[2::2]):
+    numbers = re.match(r"\{\.id = (\d+)u, \.abi_version = ([1-9]\d*)u, \.pack_version = ([1-9]\d*)u\};$", section, re.M)
+    pack_type = int(numbers.group(1)) if numbers else 0
+    if pack_type in packs or pack_type not in PACKS or PACKS[pack_type].constant != constant:
+      raise ValueError(f"can't read {constant} in {ABI_HEADER.name}")
+    packs[pack_type] = (int(numbers.group(2)), int(numbers.group(3)), {
+        name: int(offset) for name, offset in
+        re.findall(r"^static_assert\(offsetof\(ShaderInjectData, (\w+)\) == (\d+)u,", section, re.M)})
+  if packs.keys() != PACKS.keys():
+    raise ValueError(f"{ABI_HEADER.name} doesn't have all packs")
+  return packs
 
 
-def CheckAbi() -> tuple[int, int]:
-  """Returns (ABI, pack version) of shader_pack_abi.hpp; raises ValueError if its list is out of date."""
-  abi, pack_version, listed = ReadAbiHeader()
-  used = UsedInjectionFields()
+def CheckAbi(pack_type: int) -> tuple[int, int]:
+  """Returns (ABI, pack version) of the pack in shader_pack_abi.hpp; raises ValueError if its list is out of date."""
+  pack = PACKS[pack_type]
+  abi, pack_version, listed = ReadAbiHeader()[pack_type]
+  used = UsedInjectionFields(pack)
   if listed != used:
     lines = []
     for name in sorted(listed.keys() | used.keys()):
       if listed.get(name) != used.get(name):
         lines.append(f"  {name}: {listed.get(name, 'not listed')} -> {used.get(name, 'not read any more')}")
-    raise ValueError(f"the pack shaders' ShaderInjectData fields differ from {ABI_HEADER.name} (byte offsets):\n"
+    raise ValueError(f"the ShaderInjectData fields of {pack.file_name} differ from {ABI_HEADER.name} (byte offsets):\n"
                      + "\n".join(lines)
                      + "\nMove new fields behind the listed ones in shared.h, or run "
-                       "scripts/shader_pack.py --new-abi (then rebuild all packs and the add-on)")
+                       f"scripts/shader_pack.py --new-abi {pack.name} (then rebuild this pack and the add-on)")
   return abi, pack_version
 
 
-def CheckInjectionReads(blob: bytes) -> str | None:
-  """Error text if the compiled shader reads a setting (cb13) that shader_pack_abi.hpp doesn't list."""
-  listed = {offset: name for name, offset in ReadAbiHeader()[2].items()}
+def CheckInjectionReads(pack_type: int, blob: bytes) -> str | None:
+  """Error text if the compiled shader reads a setting (cb13) that shader_pack_abi.hpp doesn't list for its pack."""
+  listed = set(ReadAbiHeader()[pack_type][2].values())
   for line in DisassembleDxbc(blob).splitlines():
     if line.startswith("//") or "dcl_constantbuffer" in line:
       continue
@@ -314,7 +350,7 @@ def CheckInjectionReads(blob: bytes) -> str | None:
       for component in swizzle:
         offset = int(register) * 16 + "xyzw".index(component) * 4
         if offset not in listed:
-          return (f"reads ShaderInjectData byte {offset}, not listed in {ABI_HEADER.name} "
+          return (f"reads ShaderInjectData byte {offset}, not listed for {PACKS[pack_type].file_name} in {ABI_HEADER.name} "
                   f"(UsedInjectionFields misses it): {line.strip()}")
   return None
 
@@ -361,14 +397,14 @@ def FindCandidates(cso_dir: pathlib.Path, cbuffer: str, texture: str) -> list[tu
   return candidates
 
 
-def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathlib.Path,
+def CompileCachedPs50(pack_type: int, fxc_path: str, cache_dir: pathlib.Path, include_dir: pathlib.Path,
                       hash_str: str, include_hash: str, hlsl_source: str) -> tuple[bytes | None, str | None]:
   key = hashlib.sha256((include_hash + hlsl_source).encode("utf-8")).hexdigest()[:20]
   cso_path = cache_dir / f"{hash_str}_{key}.cso"
   if cso_path.exists():
     cached = cso_path.read_bytes()
     if IsValidDxbc(cached):
-      error = CheckInjectionReads(cached)
+      error = CheckInjectionReads(pack_type, cached)
       return (None, error) if error else (cached, None)
     cso_path.unlink(missing_ok=True)
 
@@ -388,7 +424,7 @@ def CompileCachedPs50(fxc_path: str, cache_dir: pathlib.Path, include_dir: pathl
     blob = tmp_cso_path.read_bytes()
     if not IsValidDxbc(blob):
       return None, "fxc produced invalid or truncated DXBC output"
-    error = CheckInjectionReads(blob)
+    error = CheckInjectionReads(pack_type, blob)
     if error:
       return None, error
     tmp_cso_path.replace(cso_path)
@@ -460,10 +496,8 @@ def ReadExistingPakHashes(pak_path: pathlib.Path, expected_type: int, allowed_fl
 def InstalledPackHashes() -> dict[str, set[str]]:
   """The shader hashes of the packs in build/Release/renodx by family; warns when one is missing."""
   families = {}
-  for family, file_name, pack_type in (("point light", "ffxiv-point-lights.pak", PAK_TYPE_POINT_LIGHTS),
-                                       ("material", "ffxiv-materials.pak", PAK_TYPE_MATERIALS),
-                                       ("parallax", "ffxiv-parallax.pak", PAK_TYPE_PARALLAX)):
-    path = GAME_DIR.parents[2] / "build" / "Release" / "renodx" / file_name
+  for pack_type, pack in PACKS.items():
+    path = GAME_DIR.parents[2] / "build" / "Release" / "renodx" / pack.file_name
     try:
       hashes = ReadExistingPakHashes(path, pack_type, 0xFFFFFFFF)
       problem = "not found"
@@ -471,8 +505,8 @@ def InstalledPackHashes() -> dict[str, set[str]]:
       hashes = None
       problem = str(error)
     if hashes is None:
-      print(f"warning: {path}: {problem}; the {family} shaders of the pack are left out", file=sys.stderr)
-    families[family] = {f"0x{shader_hash:08X}" for shader_hash in hashes or ()}
+      print(f"warning: {path}: {problem}; the {pack.family} shaders of the pack are left out", file=sys.stderr)
+    families[pack.family] = {f"0x{shader_hash:08X}" for shader_hash in hashes or ()}
   return families
 
 
@@ -545,21 +579,33 @@ def WritePak(output_pak: pathlib.Path, results: list[tuple[int, int, bytes]],
 
 
 def main() -> int:
-  if sys.argv[1:] not in (["--check"], ["--new-abi"]):
+  by_name = {pack.name: pack_type for pack_type, pack in PACKS.items()}
+  command, names = sys.argv[1:2], sys.argv[2:]
+  if not (command == ["--check"] and not names
+          or command == ["--new-abi"] and names and by_name.keys() >= set(names)):
     print(__doc__)
     return 1
   try:
-    if sys.argv[1] == "--check":
-      print("OK: v{}.{}".format(*CheckAbi()))
-      return 0
-    abi, _, listed = ReadAbiHeader()
-    used = UsedInjectionFields()
+    packs = dict(ReadAbiHeader())
+    if command == ["--check"]:
+      versions, errors = [], []
+      for name, pack_type in by_name.items():
+        try:
+          versions.append("{} v{}.{}".format(name, *CheckAbi(pack_type)))
+        except ValueError as e:
+          errors.append(f"error: {e}")
+      print("\n".join(errors) if errors else "OK: " + ", ".join(versions), file=sys.stderr if errors else sys.stdout)
+      return 1 if errors else 0
+    for name in dict.fromkeys(names):
+      abi, _, listed = packs[by_name[name]]
+      used = UsedInjectionFields(PACKS[by_name[name]])
+      packs[by_name[name]] = (abi + 1, 1, used)
+      print(f"{name}: ABI {abi} -> {abi + 1}, {len(used)} fields (was {len(listed)})")
   except ValueError as e:
     print(f"error: {e}", file=sys.stderr)
     return 1
-  ABI_HEADER.write_text(RenderAbiHeader(abi + 1, 1, used), encoding="utf-8")
-  print(f"{ABI_HEADER.name}: ABI {abi} -> {abi + 1}, {len(used)} fields (was {len(listed)}). "
-        "Rebuild all packs and the add-on.")
+  ABI_HEADER.write_text(RenderAbiHeader(packs), encoding="utf-8")
+  print("Rebuild these packs and the add-on.")
   return 0
 
 

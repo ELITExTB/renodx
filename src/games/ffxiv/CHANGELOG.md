@@ -91,7 +91,7 @@ Before a release, `## Unreleased` is renamed to the version.
     shrinking `renodx-ffxiv.addon64` from ~41 MB to ~6 MB and cutting clean build times dramatically
     while keeping the 8 shadowless sun variants embedded. Sky Occlusion pauses cleanly when this pack
     is absent so vanilla local lights are never darkened by sky-occluded AO.
-  - Packs carry a version (e.g. `v1.1`, shown on the Info page). One that doesn't fit the add-on isn't
+  - Every pack carries its own version (e.g. `v2.1`, shown on the Info page). One that doesn't fit the add-on isn't
     loaded, and the Info page says which of the two to update.
 - **Parallax Mapping** (Lights, off by default; needs `renodx\ffxiv-parallax.pak`,
   `scripts/build_parallax_pack.py`, all 1,632 background materials with a relief):

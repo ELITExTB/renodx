@@ -88,7 +88,7 @@ inline void Unload(std::string status_text = "not installed (vanilla parallax)")
 
 inline void Load(HMODULE addon_module) {
   shader_pack::Load(&pack, addon_module, L"ffxiv-parallax.pak", "ffxiv-parallax.pak",
-                    shader_pack::kTypeParallax, 0u, "vanilla parallax");
+                    shader_pack::PARALLAX_PACK, 0u, "vanilla parallax");
 }
 
 inline bool ShadowsWanted() {

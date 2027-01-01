@@ -258,21 +258,23 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
     older pack lacks the new lights, which sky occlusion then darkens). It also stops if a light samples
     the AO but isn't recognized as a light, or if an AO read wasn't rewritten to `.y`.
     Material G-buffers are captured at the sun draw and pushed to t20/t21.
-  - **Pack versions** (`shader_pack_abi.hpp`, RXMP v4 header, one number pair for all packs, shown as
-    `v<ABI>.<pack version>`): pack shaders are compiled against the byte offsets of
-    `ShaderInjectData`, so a pack from before a layout change would read wrong settings. The add-on
-    only loads packs with its own `kAbiVersion`; the same ABI with another pack version loads (an
-    older one is noted on the Info page). The header lists the 21 fields the packs read as
-    `static_assert`s: the add-on doesn't compile when one moved, and the builders refuse to run when
-    the list differs from the sources. That list is found by text search, so the builders also check
-    every compiled shader (`CheckInjectionReads`: the `cb13` reads in the bytecode, cached ones too)
-    and name the shader and byte when one reads a field that isn't listed. New sliders: add their fields after
-    `custom_parallax_sun_z` (or use a pad), then nothing needs a rebuild. New fields that only a new
-    pack reads can be added to the list by hand with the same ABI: the older packs don't read them. Otherwise
-    `python scripts/shader_pack.py --new-abi`, rebuild all packs and the add-on. Raise the ABI by
-    hand too when texture slots (t20/t21, t24, t25), their contents or the meaning of a field change (no
-    check sees that), and for a release after a game patch that added AO-reading lights (the add-on
-    can't tell that an older pack is incomplete). Raise `kPackVersion` when published packs get new or changed shaders.
+  - **Pack versions** (`shader_pack_abi.hpp`, RXMP v4 header, shown as `v<ABI>.<pack version>`): every pack has
+    its own number pair (`MATERIALS_PACK`, `POINT_LIGHTS_PACK`, `PARALLAX_PACK`), so a change to one doesn't
+    make the others outdated. Pack shaders are compiled against the byte offsets of `ShaderInjectData`, so a
+    pack from before a layout change would read wrong settings. The add-on only loads a pack with the ABI it
+    expects of it; the same ABI with another pack version loads (an older one is noted on the Info page). Below
+    each pack the header lists the fields its shaders read as `static_assert`s (4, 11 and 7, no pack reads
+    another's): the add-on doesn't compile when one moved, and the builders refuse to run when the list
+    differs from the sources (`PACKS` in `shader_pack.py` has the includes and scripts of each). That list is
+    found by text search, so the builders also check every compiled shader (`CheckInjectionReads`: the `cb13`
+    reads in the bytecode, cached ones too) and name the shader and byte when one reads a field that isn't
+    listed for its pack. New sliders: add their fields after `custom_parallax_sun_z` (or use a pad), then
+    nothing needs a rebuild. New fields that only a new pack reads can be added to its list by hand with the
+    same ABI: the older packs don't read them. Otherwise `python scripts/shader_pack.py --new-abi <pack>...`
+    (`--check` names the packs), rebuild those packs and the add-on. Raise a pack's ABI by hand too when its
+    texture slots (t20/t21, t24, t25), their contents or the meaning of a field change (no check sees that),
+    and the point lights' for a release after a game patch that added AO-reading lights (the add-on can't tell
+    that an older pack is incomplete). Raise its `pack_version` when a published pack gets new or changed shaders.
   - `lighting/point_lights/Sun_*.hlsl` (8 wrapped + 6 capture-only entries in `point_lights::kSuns`):
     shadowless sun variants kept embedded (~0.2 MB) so sun lighting and G-buffer capture always
     work even without packs.
@@ -311,7 +313,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - **Self shadows**: the material marches from the hit towards the sun and stores 15 shadow levels in
   G-buffer 3 .z (RGBA16F), next to the sky visibility the game keeps there (error up to 0.004) and the
   relief's height. All half floats from 2 up are in use (16 x 15 x 128 values), the channel is full.
-  Pixels with neither shadow nor height keep the game's value. Packs with ABI 1 wrote it differently, and
+  Pixels with neither shadow nor height keep the game's value. Parallax packs with ABI 1 wrote it differently, and
   add-ons with ABI 1 can't read this one, hence ABI 2. Only two shaders read .z, both decode it: the composite (replaced while the
   shadows are on) and `SkyVisibility_0xADE72072`. A new reader after a game patch would see values
   outside 0..1: check the G-buffer 3 readers in the new dump. The albedo's alpha isn't free (dither

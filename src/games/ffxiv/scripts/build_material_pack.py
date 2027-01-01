@@ -342,7 +342,7 @@ def ProcessOne(args: tuple[str, str, str | None, str | None, str, bool]) -> tupl
     return (hash_str, flags, b"", None)
 
   blob, err = shader_pack.CompileCachedPs50(
-      fxc_path, pathlib.Path(cache_dir_str), GAME_DIR, hash_str, include_hash, patched)
+      shader_pack.PAK_TYPE_MATERIALS, fxc_path, pathlib.Path(cache_dir_str), GAME_DIR, hash_str, include_hash, patched)
   return (hash_str, flags, blob, err)
 
 
@@ -367,7 +367,7 @@ def main() -> int:
       return 1
 
   try:
-    versions = shader_pack.CheckAbi()
+    versions = shader_pack.CheckAbi(shader_pack.PAK_TYPE_MATERIALS)
   except ValueError as e:
     print(f"aborted: {e}", file=sys.stderr)
     return 1

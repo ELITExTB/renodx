@@ -37,9 +37,6 @@ namespace shader_pack {
 inline constexpr std::array<char, 4> kMagic = {'R', 'X', 'M', 'P'};
 inline constexpr std::array<char, 4> kDxbcMagic = {'D', 'X', 'B', 'C'};
 inline constexpr uint32_t kVersion = 4u;
-inline constexpr uint32_t kTypeMaterials = 1u;
-inline constexpr uint32_t kTypePointLights = 2u;
-inline constexpr uint32_t kTypeParallax = 3u;
 inline constexpr uint32_t kAlgoLzms = COMPRESS_ALGORITHM_LZMS;
 inline constexpr uint32_t kMaxEntryCount = 65536u;
 inline constexpr uint32_t kMinDxbcBytes = 32u;
@@ -92,7 +89,7 @@ inline void Unload(Pack* pack, std::string status_text = "not installed") {
 }
 
 inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, const char* display_name,
-                 uint32_t expected_type, uint32_t allowed_flags, const char* fallback_label) {
+                 const PackType& expected, uint32_t allowed_flags, const char* fallback_label) {
   if (pack == nullptr) return;
   const std::string fallback = (fallback_label != nullptr && fallback_label[0] != '\0'
                                     ? " (" + std::string(fallback_label) + ")"
@@ -143,7 +140,7 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
       return;
     }
     if (std::memcmp(header.magic, kMagic.data(), kMagic.size()) != 0 || header.version != kVersion
-        || header.compressed_algo != kAlgoLzms || header.pack_type != expected_type
+        || header.compressed_algo != kAlgoLzms || header.pack_type != expected.id
         || header.pack_version == 0u
         || header.entry_count == 0u || header.entry_count > kMaxEntryCount
         || header.uncompressed_bytes > kMaxUncompressedBytes || header.uncompressed_bytes < min_uncompressed_bytes
@@ -155,13 +152,13 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
       return;
     }
     const std::string version_text = "v" + std::to_string(header.abi_version) + "." + std::to_string(header.pack_version);
-    if (header.abi_version != kAbiVersion) {
-      const std::string update = (header.abi_version < kAbiVersion ? std::string(display_name) : "the add-on");
-      pack->status = version_text + " doesn't match this add-on (needs v" + std::to_string(kAbiVersion) + ".x) — update "
-                     + update + fallback;
+    if (header.abi_version != expected.abi_version) {
+      const std::string update = (header.abi_version < expected.abi_version ? std::string(display_name) : "the add-on");
+      pack->status = version_text + " doesn't match this add-on (needs v" + std::to_string(expected.abi_version)
+                     + ".x) — update " + update + fallback;
       reshade::log::message(reshade::log::level::warning,
                             ("ffxiv: " + rel_path + " is " + version_text + ", this add-on needs v"
-                             + std::to_string(kAbiVersion) + ".x; update " + update)
+                             + std::to_string(expected.abi_version) + ".x; update " + update)
                                 .c_str());
       return;
     }
@@ -254,8 +251,9 @@ inline void Load(Pack* pack, HMODULE addon_module, const wchar_t* filename, cons
     pack->buffer = std::move(uncompressed);
     pack->entries = std::move(entries);
     pack->status = std::to_string(pack->entries.size()) + " loaded, " + version_text + " (" + rel_path + ")";
-    if (header.pack_version < kPackVersion) {
-      pack->status += " — newer pack v" + std::to_string(kAbiVersion) + "." + std::to_string(kPackVersion) + " available";
+    if (header.pack_version < expected.pack_version) {
+      pack->status += " — newer pack v" + std::to_string(expected.abi_version) + "."
+                      + std::to_string(expected.pack_version) + " available";
     }
     reshade::log::message(reshade::log::level::info,
                           ("ffxiv: loaded " + std::to_string(pack->entries.size()) + " shaders from " + rel_path + " "

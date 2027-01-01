@@ -206,7 +206,7 @@ def ProcessOne(args: tuple[str, str, str | None, str, str, bool]) -> tuple[str, 
   if dry_run:
     return hash_str, b"", None
   return hash_str, *shader_pack.CompileCachedPs50(
-      fxc_path, pathlib.Path(cache_dir), GAME_DIR, hash_str, include_hash, patched)
+      shader_pack.PAK_TYPE_PARALLAX, fxc_path, pathlib.Path(cache_dir), GAME_DIR, hash_str, include_hash, patched)
 
 
 def main() -> int:
@@ -224,7 +224,7 @@ def main() -> int:
   t0 = time.perf_counter()
   try:
     fxc_path = None if args.dry_run else shader_pack.ResolveFxc(args.fxc)
-    versions = shader_pack.CheckAbi()
+    versions = shader_pack.CheckAbi(shader_pack.PAK_TYPE_PARALLAX)
     cso_dir = args.source_dir if args.source_dir.name.lower() == "cso" else (args.source_dir.parent / "cso")
     if not cso_dir.is_dir():
       raise ValueError(f"DXBC cso folder not found at {cso_dir}")
