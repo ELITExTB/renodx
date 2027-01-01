@@ -451,6 +451,13 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (`last_snow`): while they are drawn, `state.snow` grows over 90 s, 10 s after the last one it starts to
   melt (they may not be drawn where the sky is out of view). With the puddles on `state.snow` follows the
   weather without the snow cover too: switched on, it lies as high as it has snowed.
+- **Falling leaves are not snow** (Jan 2027, Tom: a full cover in Gridania in fair weather, and it stayed): the game
+  draws them with the flakes' shader 0xF0646FCC, but each on its own (21 to 34 draws of 1), snow in 16 to 20 draws of
+  150. So only draws of `MIN_FLAKES` (32) and more count, and only while it snows the flakes' shaders are the mod's:
+  leaves stay the game's, also under roofs and lamps. ReShade.log has one line when it starts to snow, with the
+  number. First place to look should snow lie where none falls (petals?) or none where little falls. All traces
+  played back through the code: snow only in the two of snow. The snow "at the chocobo stable" came from leaves too.
+  In game by Tom (Jan 1, 2027): bare after the login and 2 minutes later, grows once the weather is snow.
 - **Another place starts bare** (Jan 2027, snow and puddles): a loading screen goes on with all of the scene's
   passes, but draws nothing into them. Traces of a login, a house and the aethernet: 1 indexed draw before the
   velocity pass; 625 in the emptiest room, 1,700 and more outside. So fewer than `MIN_SCENE_DRAWS` in

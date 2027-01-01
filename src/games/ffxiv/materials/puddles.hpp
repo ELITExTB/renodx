@@ -17,7 +17,8 @@
  * The game's rain, splashes and snow (materials/rain/, materials/snow/) read the maps of roofs and ground;
  * while it rains, puddles_mask puts the rings of the drops into the puddles.
  * Snow cover, a setting of its own with the same maps: snow_mask (compute) and snow_apply (one draw) behind the
- * puddles. The game only draws flakes: while it does, the cover grows, then it melts.
+ * puddles. The game only draws flakes: while it does, the cover grows, then it melts. It draws the falling leaves of
+ * Gridania with the same shaders, but one by one (MIN_FLAKES).
  * The G-buffer is the one last frame's background composite read (PS t5-t9): there the views are the
  * ones really bound, also with the swap chain mod's cloned targets (HDR10).
  */
@@ -36,6 +37,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <initializer_list>
 #include <utility>
 
@@ -50,6 +52,7 @@
 #include "../core/d3d11_state_backup.hpp"
 #include "../shared.h"
 #include "./rain_light.hpp"
+#include "./snow.hpp"
 
 namespace puddles {
 
@@ -72,6 +75,8 @@ inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts
 inline constexpr UINT SKY_VISIBILITY_SLOT = 1u;  // CS slot of the velocity pass' G-buffer 3
 inline constexpr float SNOW_SECONDS = 90.f;  // from bare ground to a full cover, and back
 inline constexpr float SNOW_PAUSE = 10.f;  // seconds without flakes until it melts: their place may not see the sky
+// In one draw: 150 in every trace of snow, 1 of the leaves that fall in Gridania in fair weather.
+inline constexpr uint32_t MIN_FLAKES = 32u;
 inline constexpr float PUDDLE_SECONDS = 60.f;  // in another place, until the puddles are as large as it is wet
 // A loading screen: the game's passes go on, but without anything to draw (1 indexed draw before the velocity pass
 // in every trace of one, 625 in the emptiest room).
@@ -138,6 +143,7 @@ struct State {
   float rain = 0.f;  // 0..1, follows it
   float puddles = 0.f;  // 0..1, how far they have grown in this place; the game's wetness does the rest
   std::chrono::steady_clock::time_point last_snow;  // last draw of the game's flakes
+  bool snowing = false;  // for the last SNOW_PAUSE seconds
   float snow = 0.f;  // 0..1, how much of it lies on the ground
   bool rain_cover_bound = false;
   ComPtr<ID3D11SamplerState> rain_sampler;  // the game's at RAIN_SAMPLER_SLOT, meanwhile
@@ -352,6 +358,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
       state.puddles = 0.f;
       state.snow = 0.f;
       state.last_snow = {};
+      state.snowing = false;
     }
     return;
   }
@@ -367,9 +374,9 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   // Clamped: nothing grows or melts while the game doesn't draw (minimized).
   injection->custom_puddle_seconds = std::min(seconds, 0.1f);
   state.puddles = std::min(state.puddles + (injection->custom_puddle_seconds / PUDDLE_SECONDS), 1.f);
-  const bool snowing = std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
+  state.snowing = std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
   const float snow_step = injection->custom_puddle_seconds / SNOW_SECONDS;
-  state.snow = std::clamp(state.snow + (snowing ? snow_step : -snow_step), 0.f, 1.f);
+  state.snow = std::clamp(state.snow + (state.snowing ? snow_step : -snow_step), 0.f, 1.f);
   if (!Enabled() && !rain_light::Enabled()) return;
 
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
@@ -388,7 +395,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     state.height = desc.texture.height;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  rain_light::BeginScene(state.rain > 0.f || snowing, state.width, state.height);
+  rain_light::BeginScene(state.rain > 0.f || state.snowing, state.width, state.height);
   if (!Enabled()) {
     injection->custom_puddle_ripples = 0.f;
     state.scene_constants_ready = CopySceneConstants(context);
@@ -639,17 +646,26 @@ inline bool OnRainDraw(reshade::api::command_list* cmd_list) {
   return BindRainCover(cmd_list);
 }
 
-inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32_t, uint32_t, int32_t, uint32_t) {
-  if (cmd_list->get_device() == state.device) {
-    ++state.indexed_draws;
+inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32_t instance_count, uint32_t, int32_t,
+                          uint32_t) {
+  if (cmd_list->get_device() != state.device) return false;
+  ++state.indexed_draws;
+  if (instance_count < MIN_FLAKES) return false;
+  const uint32_t hash =
+      renodx::utils::state::GetCurrentShaderHash(cmd_list, reshade::api::pipeline_stage::pixel_shader);
+  if (std::ranges::none_of(snow::kShaders, [hash](const auto& shader) { return shader.first == hash; })) return false;
+  const auto now = std::chrono::steady_clock::now();
+  if (std::chrono::duration<float>(now - state.last_snow).count() >= SNOW_PAUSE) {
+    reshade::log::message(reshade::log::level::info,
+                          std::format("ffxiv: it snows, {} flakes a draw", instance_count).c_str());
   }
+  state.last_snow = now;
   return false;
 }
 
+// Leaves and the flakes of the first scene stay the game's.
 inline bool OnSnowDraw(reshade::api::command_list* cmd_list) {
-  if (cmd_list->get_device() == state.device) {
-    state.last_snow = std::chrono::steady_clock::now();
-  }
+  if (!state.snowing) return true;
   return BindRainCover(cmd_list);
 }
 

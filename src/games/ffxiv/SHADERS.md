@@ -65,11 +65,12 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0xAFEEED16 | ps | VFX | VFX clamping its premultiplied color per channel | known |
 | 0xD7CC9D75 | ps | VFX | VFX clamping its premultiplied color per channel | known |
 | 0x1E9355EB | ps | G-buffer | last draw into the G-buffer: grass, normal and shader type 224 where the stencil marks it | known |
-| 0x2AB38C0F | ps | Weather | the game's roof map for rain and snow (256x256, `g_RoofParameter`), drawn only then | known |
+| 0x2AB38C0F | ps | Weather | the game's roof map for rain, snow and falling leaves (256x256, `g_RoofParameter`), drawn only then | known |
 | 0x12373D33 | ps | Weather | the game's roof map | known |
 | 0x41B9A04F | ps | Weather | the game's roof map | known |
 | 0x041087D6 | vs | Weather | rain (36 draws of 1200 vertices, ps 0x26F22F79) | known |
-| 0x57990E4C | vs | Weather | snow flakes (16 instanced draws, ps 0xD2CCFFD1) | known |
+| 0x57990E4C | vs | Weather | snow flakes (16 to 20 draws of 150 instances, ps 0xD2CCFFD1) | known |
+| 0x3D589EAB | vs | Weather | falling leaves in Gridania in fair weather (21 to 34 draws of 1 instance, ps 0xF0646FCC, a flake shader too) | known |
 | 0x21A32293 | vs | Weather | splashes of the rain on the ground (ps 0x42925445 rings, 0x4336CDBF) | known |
 | 0x4C699FFE | cs | Motion | velocity buffer (full res), first pass after the G-buffer (rain puddles behind it) | hooked |
 | 0xD3925C06 | ps | Exposure | luminance chain 64x64 (harmonic mean of 1 / (L + 0.1)) | known |
