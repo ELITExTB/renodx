@@ -65,6 +65,7 @@ struct LampBuffer {
   UINT size = 0u;
   std::vector<MemoryBlock> memory;  // what the game wrote last
   void* mapped = nullptr;           // the buffer's own memory, from the map to the next unmap
+  uint32_t open_maps = 0u;          // on all contexts, also those the game keeps its own memory for
   bool is_written = false;          // in this scene
   bool is_shared = false;           // was mapped on two contexts at once: left alone from then on, and kept
 };
@@ -86,17 +87,18 @@ struct State {
   uint32_t lamp_count = 0u;
   uint32_t width = 0u;  // of the scene
   uint32_t height = 0u;
-  bool has_grid = false;   // from there to the end of the scene
+  bool has_grid = false;  // from its build to the end of the scene
 };
 
 inline State state;
 inline std::atomic<DWORD> render_thread = 0u;  // the only one that touches the state
-inline std::atomic_bool capturing = false;      // from the velocity pass to the first drops or flakes
+inline std::atomic_bool capturing = false;  // from the velocity pass to the first drops or flakes
 
-// The map events may come from any thread and don't tell the context.
+// The map events may come from any thread and don't tell the context. No buffer may be released with the mutex held:
+// other add-ons hear of it at once, and may map one.
 inline std::mutex lamp_buffers_mutex;
 inline std::vector<LampBuffer> lamp_buffers;
-inline std::atomic_uint32_t open_maps = 0u;  // lamp buffers with .mapped
+inline std::atomic_uint64_t lamp_buffer_bits = 0u;  // LampBufferBit of each, sorts out most others without the mutex
 inline ShaderInjectData* injection = nullptr;
 inline float setting_strength = 0.f;
 
@@ -132,6 +134,10 @@ inline ComPtr<ID3D11Buffer> GetConstantBuffer(ID3D11DeviceContext* context, UINT
   context1->PSGetConstantBuffers1(slot, 1u, &buffer, &first_constant, &num_constants);
   if (first_constant != 0u) return nullptr;
   return buffer;
+}
+
+inline uint64_t LampBufferBit(uint64_t handle) {
+  return 1ull << ((handle * 0x9E3779B97F4A7C15ull) >> 58u);
 }
 
 // With lamp_buffers_mutex held. Null: not one of them.
@@ -214,29 +220,34 @@ inline bool CreateResources() {
 
 inline void OnMapBufferRegion(reshade::api::device*, reshade::api::resource resource, uint64_t, uint64_t,
                               reshade::api::map_access access, void** data) {
-  if (!capturing && open_maps == 0u) return;
+  if ((lamp_buffer_bits & LampBufferBit(resource.handle)) == 0u) return;
   const std::scoped_lock lock(lamp_buffers_mutex);
   auto* lamp_buffer = FindLampBuffer(reinterpret_cast<ID3D11Buffer*>(resource.handle));
   if (lamp_buffer == nullptr) return;
   lamp_buffer->is_written = false;
-  lamp_buffer->is_shared |= lamp_buffer->mapped != nullptr;
+  lamp_buffer->is_shared |= lamp_buffer->open_maps != 0u;
+  ++lamp_buffer->open_maps;
   // Without discard the rest of the buffer has to stay.
   if (lamp_buffer->is_shared || !capturing || access != reshade::api::map_access::write_discard) return;
   lamp_buffer->mapped = std::exchange(*data, lamp_buffer->memory.data());
-  ++open_maps;
 }
 
 // Also behind the capture, and on every thread: whichever context's unmap it is, the first one behind the map still
 // finds the buffer's memory mapped, and no pointer is kept longer.
 inline void OnUnmapBufferRegion(reshade::api::device*, reshade::api::resource resource) {
-  if (open_maps == 0u) return;
+  if ((lamp_buffer_bits & LampBufferBit(resource.handle)) == 0u) return;
   const std::scoped_lock lock(lamp_buffers_mutex);
   auto* lamp_buffer = FindLampBuffer(reinterpret_cast<ID3D11Buffer*>(resource.handle));
-  if (lamp_buffer == nullptr || lamp_buffer->mapped == nullptr) return;
+  if (lamp_buffer == nullptr) return;
+  if (lamp_buffer->open_maps == 0u) {
+    lamp_buffer->is_shared = true;  // mapped before it was known: an unmap may have been taken for another context's
+    return;
+  }
+  --lamp_buffer->open_maps;
+  if (lamp_buffer->mapped == nullptr) return;
   std::memcpy(lamp_buffer->mapped, lamp_buffer->memory.data(), lamp_buffer->size);
   lamp_buffer->mapped = nullptr;
   lamp_buffer->is_written = !lamp_buffer->is_shared;
-  --open_maps;
 }
 
 // Keeps a lamp's data at its draw. The first lamp of a buffer not seen before is missing for one frame.
@@ -254,20 +265,29 @@ inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t, uint32
 
   const auto source = GetConstantBuffer(context, LAMP_SLOT);
   if (source == nullptr) return false;
+  D3D11_BUFFER_DESC desc;
+  source->GetDesc(&desc);
+  std::vector<LampBuffer> removed;  // released behind the lock
   const std::scoped_lock lock(lamp_buffers_mutex);
   const auto* lamp_buffer = FindLampBuffer(source.Get());
   if (lamp_buffer == nullptr) {
-    D3D11_BUFFER_DESC desc;
-    source->GetDesc(&desc);
     if (desc.Usage != D3D11_USAGE_DYNAMIC || desc.ByteWidth < LAMP_BYTES) return false;
     if (lamp_buffers.size() >= MAX_LAMP_BUFFERS) {
-      std::erase_if(lamp_buffers, [](const LampBuffer& entry) { return entry.mapped == nullptr && !entry.is_shared; });
+      const auto unused = std::ranges::partition(
+          lamp_buffers, [](const LampBuffer& entry) { return entry.open_maps != 0u || entry.is_shared; });
+      std::ranges::move(unused, std::back_inserter(removed));
+      lamp_buffers.erase(unused.begin(), unused.end());
     }
     lamp_buffers.push_back({
         .buffer = source,
         .size = desc.ByteWidth,
         .memory = std::vector<MemoryBlock>((desc.ByteWidth + sizeof(MemoryBlock) - 1u) / sizeof(MemoryBlock)),
     });
+    uint64_t bits = 0u;
+    for (const auto& entry : lamp_buffers) {
+      bits |= LampBufferBit(reinterpret_cast<uint64_t>(entry.buffer.Get()));
+    }
+    lamp_buffer_bits = bits;
     return false;
   }
   if (!lamp_buffer->is_written) return false;
@@ -341,9 +361,10 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   }
   state = {};
   capturing = false;
+  lamp_buffer_bits = 0u;
+  std::vector<LampBuffer> removed;  // released behind the lock
   const std::scoped_lock lock(lamp_buffers_mutex);
-  lamp_buffers.clear();
-  open_maps = 0u;
+  removed.swap(lamp_buffers);
 }
 
 inline void Use(DWORD fdw_reason, ShaderInjectData* data) {

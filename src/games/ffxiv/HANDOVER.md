@@ -422,9 +422,12 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   mapped memory back at the unmap: 0.9 ms on the CPU at 80 lamps, the exchange 0.03 ms (a benchmark that reads right
   behind its own write shows nothing of it, the compiler takes the source).
 - **Safety of the exchange** (review, Jan 2027): the lamp buffers have a mutex of their own, and the first unmap behind
-  a map puts the data back, on any thread and also behind the scene: no pointer outlives its mapping. A buffer mapped
-  on two contexts at once is left alone for good. In all 18 traces (68,000 maps) the game does neither. An add-on
-  that exchanges the same pointer too would conflict, none is known.
+  a map puts the data back, on any thread and also behind the scene: no pointer outlives its mapping. All maps of the
+  lamp buffers are counted, also outside the capture: one mapped on two contexts at once is left alone for good. Only
+  the first time can its data be wrong for a frame, the events don't tell whose unmap it is. In all 18 traces
+  (68,000 maps) the game does neither. Other buffers are sorted out by a bit mask (the mutex for all of them: 0.09 ms
+  a frame). Release buffers only without the mutex: `destroy_resource` runs at once, in every add-on. An add-on that
+  exchanges the same pointer too would conflict, none is known.
 - Lamps and scale count only from buffers bound from their start, the scale only from the scene's own composite.
 - **Grid** (`rain_light.cs_5_0.hlsl`): 96x40x64 cells over the picture, 0.5 to 100 m, built once before the first
   drops, splashes or flakes, up to 128 lamps. Forward scattering (half Henyey-Greenstein, g 0.6): brightest with the
