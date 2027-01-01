@@ -49,6 +49,7 @@
 #include "../core/compute_backup.hpp"
 #include "../core/d3d11_state_backup.hpp"
 #include "../shared.h"
+#include "./rain_light.hpp"
 
 namespace puddles {
 
@@ -63,7 +64,9 @@ inline constexpr uint32_t MAX_IDLE_PRESENTS = 8u;  // without the scene, other w
 inline constexpr std::array<UINT, 2> SCENE_CONSTANT_BYTES = {22u * 16u, 2u * 16u};
 // Slots of the rain's pixel shaders (rain_cover.hlsli) that no shader of the game uses.
 inline constexpr UINT RAIN_CONSTANTS_SLOT = 12u;
-inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask, ground
+inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask, ground, light of the lamps
+inline constexpr size_t RAIN_VIEW_COUNT = 5u;
+inline constexpr UINT RAIN_SAMPLER_SLOT = 10u;
 inline constexpr float RIPPLE_FADE_SECONDS = 2.f;
 inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts on it
 inline constexpr UINT SKY_VISIBILITY_SLOT = 1u;  // CS slot of the velocity pass' G-buffer 3
@@ -137,6 +140,7 @@ struct State {
   std::chrono::steady_clock::time_point last_snow;  // last draw of the game's flakes
   float snow = 0.f;  // 0..1, how much of it lies on the ground
   bool rain_cover_bound = false;
+  ComPtr<ID3D11SamplerState> rain_sampler;  // the game's at RAIN_SAMPLER_SLOT, meanwhile
 };
 
 inline State state;
@@ -339,6 +343,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   state.has_covers = false;
   state.scene_depth.Reset();
   state.scene_constants_ready = false;
+  rain_light::EndScene();
   if (state.indexed_draws < MIN_SCENE_DRAWS) {
     if (++state.empty_scenes == LOADING_SCENES) {
       reshade::log::message(reshade::log::level::info, "ffxiv: loading screen, puddles and snow start over");
@@ -365,7 +370,7 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   const bool snowing = std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
   const float snow_step = injection->custom_puddle_seconds / SNOW_SECONDS;
   state.snow = std::clamp(state.snow + (snowing ? snow_step : -snow_step), 0.f, 1.f);
-  if (!Enabled()) return;
+  if (!Enabled() && !rain_light::Enabled()) return;
 
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
       || state.water_pass.handle == 0u || state.vertex_shader == nullptr
@@ -383,6 +388,13 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     state.height = desc.texture.height;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  rain_light::BeginScene(state.rain > 0.f || snowing, state.width, state.height);
+  if (!Enabled()) {
+    injection->custom_puddle_ripples = 0.f;
+    state.scene_constants_ready = CopySceneConstants(context);
+    state.ran_this_frame = true;
+    return;
+  }
   if (CameraJumped(context)) {
     ReleaseWorldMaps(device);
   }
@@ -597,28 +609,23 @@ inline void OnDepthCopyDrawn(reshade::api::command_list* cmd_list) {
 // they end under the roofs of the cover map, splashes on the puddles too when those have rings.
 inline bool BindRainCover(reshade::api::command_list* cmd_list) {
   state.rain_cover_bound = false;
-  if (!Enabled() || cmd_list->get_device() != state.device || !state.scene_constants_ready
-      || (state.cover_tile.srv.handle == 0u && injection->custom_puddle_ripples == 0.f)) {
+  if (cmd_list->get_device() != state.device || !state.scene_constants_ready) return true;
+  rain_light::Build(cmd_list, state.scene_constants.Get());
+  if (state.cover_tile.srv.handle == 0u && injection->custom_puddle_ripples == 0.f && !rain_light::state.has_grid) {
     return true;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  ComPtr<ID3D11RenderTargetView> target;
-  context->OMGetRenderTargets(1u, &target, nullptr);
-  if (target == nullptr) return true;
-  ComPtr<ID3D11Resource> resource;
-  target->GetResource(&resource);
-  ComPtr<ID3D11Texture2D> texture;
-  if (FAILED(resource.As(&texture))) return true;
-  D3D11_TEXTURE2D_DESC desc;
-  texture->GetDesc(&desc);
-  if (desc.Width != state.width || desc.Height != state.height) return true;  // not the scene's camera
+  if (!rain_light::DrawsIntoScene(context, state.width, state.height)) return true;  // not the scene's camera
 
-  const std::array<ID3D11ShaderResourceView*, 4> views = {
+  const std::array<ID3D11ShaderResourceView*, RAIN_VIEW_COUNT> views = {
       reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_height.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.cover_tile.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.mask.srv.handle),
       reinterpret_cast<ID3D11ShaderResourceView*>(state.ground.srv.handle),
+      (rain_light::state.has_grid ? rain_light::state.grid_view.Get() : nullptr),
   };
+  context->PSGetSamplers(RAIN_SAMPLER_SLOT, 1u, state.rain_sampler.ReleaseAndGetAddressOf());
+  context->PSSetSamplers(RAIN_SAMPLER_SLOT, 1u, rain_light::state.sampler.GetAddressOf());
   context->PSSetConstantBuffers(RAIN_CONSTANTS_SLOT, 1u, state.scene_constants.GetAddressOf());
   context->PSSetShaderResources(RAIN_VIEWS_SLOT, static_cast<UINT>(views.size()), views.data());
   state.rain_cover_bound = true;
@@ -655,9 +662,11 @@ inline void OnRainDrawn(reshade::api::command_list* cmd_list) {
   state.rain_cover_bound = false;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   ID3D11Buffer* no_buffer = nullptr;
-  constexpr std::array<ID3D11ShaderResourceView*, 4> NO_VIEWS = {};
+  constexpr std::array<ID3D11ShaderResourceView*, RAIN_VIEW_COUNT> NO_VIEWS = {};
   context->PSSetConstantBuffers(RAIN_CONSTANTS_SLOT, 1u, &no_buffer);
   context->PSSetShaderResources(RAIN_VIEWS_SLOT, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
+  context->PSSetSamplers(RAIN_SAMPLER_SLOT, 1u, state.rain_sampler.GetAddressOf());
+  state.rain_sampler.Reset();
 }
 
 // The end of the scene, behind all weather: the next one has another camera, also if its velocity pass is
@@ -666,6 +675,7 @@ inline void OnToneMapDrawn() {
   state.has_covers = false;
   state.scene_depth.Reset();
   state.scene_constants_ready = false;
+  rain_light::EndScene();
 }
 
 inline void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {

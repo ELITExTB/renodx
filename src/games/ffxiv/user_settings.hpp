@@ -21,6 +21,7 @@
 #include "./tonemap/prism_custom.hpp"
 #include "./materials/parallax.hpp"
 #include "./materials/puddles.hpp"
+#include "./materials/rain_light.hpp"
 #include "./materials/pupils.hpp"
 #include "./postprocess/scene_finish.hpp"
 #include "./core/shader_injection.hpp"
@@ -1951,6 +1952,17 @@ inline renodx::utils::settings::Settings settings = {
         .is_visible = &IsAdvancedMode,
     },
     new renodx::utils::settings::Setting{
+        .key = "RainLight",
+        .binding = &rain_light::setting_strength,
+        .default_value = 0.f,
+        .label = "Lit by Lamps",
+        .section = "Rain and Snowfall (Experimental)",
+        .tooltip = "Lamps light falling rain, its splashes and snow flakes, most of all with the lamp behind them (in\n"
+                   "vanilla they have the same color everywhere). Without shadows. In percent, 0 = vanilla.",
+        .max = 200.f,
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "SnowCover",
         .binding = &puddles::setting_snow,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -2152,6 +2164,7 @@ inline void OnPresetOff() {
       {"SSRDebug", 0.f},
       {"RainPuddles", 0.f},
       {"RainPuddleDebug", 0.f},
+      {"RainLight", 0.f},
       {"SnowCover", 0.f},
       {"AOResolution", 0.f},
       {"AOResolutionVanilla", 0.f},

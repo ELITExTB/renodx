@@ -405,7 +405,32 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (60 random inputs each; 1 or 2 pixels in a million at the threshold of a discard differ). Mask without
   rings unchanged bit for bit, rings +0.11 ms at Amount 40, +0.18 with everything under water.
 - **In game** (Tom, Dec 30, 2026): roofs, rings and the splashes on puddles; again after the review.
-- **Next**: lit rain drops.
+
+### Rain Light: lit drops, splashes and flakes (Jan 2027)
+- The game's rain and snow have one color per layer, no light. `Lit by Lamps` (Weather page, 0 = off) adds the
+  lamps' light (`LitRain` in `rain_cover.hlsli`, patched into all 14 shaders by `generate_from_asm.py`), also with
+  puddles and snow cover off.
+- **Lamps** (`rain_light.hpp`): all 1572 lamp shaders have `g_LightParam` at PS b2, in view space. Form (point,
+  spot, soft spot, tube, area), falloff (1/d, 1/d^2, 1/d^3) and clip box are only in the shaders' code:
+  `lighting/lamp_shapes.hpp`, by `scripts/generate_lamp_shapes.py <asm folder>` (again after a game patch).
+- **Reading them**: the game maps the same 4 buffers again before every lamp. From the velocity pass to the first
+  drops, the map event hands it the mod's own memory, the unmap event puts that into the buffer. Buffers are
+  learned at the lamps' draws (their first lamp is missing for one frame). Don't go back to GPU copies between the
+  lamps: they make the GPU wait (Tom's recordings: frame +0.32 ms with 0.10 ms in the rows; test program: +0.18 to
+  0.26 ms at 90 lamps), and their `performance::Scope` closed the span of `Point Lights`, which showed 0.
+- **Grid** (`rain_light.cs_5_0.hlsl`): 96x40x64 cells over the picture, 0.5 to 100 m, built once before the first
+  drops, splashes or flakes, up to 128 lamps. Forward scattering (half Henyey-Greenstein, g 0.6): brightest with the
+  lamp behind. At PS t27 with a sampler at s10 (the game's is put back).
+- The scene has square roots of colors times `m_Misc2.x`: `sqrt(color^2 + light * scale^2)`. The splashes' shaders
+  don't have the scale and come first, so it is copied at the background composite and is already in the grid.
+- Not in it: shadows, the projected textures of some spots, the exact fade to the range (the game's is a texture),
+  sun and moon.
+- **Numbers** (test programs, RX 7900 XTX): grid as the reference within 0.1 %, all 14 shaders without lamps as the
+  game's (40 random inputs each; up to 4 pixels in a million at the threshold of a discard differ). Grid 0.04 ms at
+  30 lamps, 0.06 at 95. CPU 0.03 ms at 80 lamps.
+- **In game** (Tom, Jan 1, 2027): drops, splashes and flakes. The new way to read costs 0.07 ms in the grid's row and
+  `Point Lights` shows its time again; the whole frame wasn't compared with 0 once more.
+- Performance page: `Rain / Snow Light` (the grid) and `Rain / Snow` (the draws).
 
 ### Follow Relief: puddles and snow in the joints (Dec 2026)
 - `TraceParallax` compares the height map at the hit with its mean over an eighth of the texture (one more

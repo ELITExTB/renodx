@@ -79,7 +79,8 @@ def PatchRain(source, text):
   # Straight alpha blending: the alpha is enough, in the depth of field's second target too.
   return (f'#include "../rain_cover.hlsli"\n\n{source[:body + 1]}\n'
           f"  const float rain_cover = {cover}({position.group(1)}.xyz);\n  if (rain_cover >= 1.f) discard;\n"
-          + source[body + 1:end] + "".join(f"  {output}.w *= 1.f - rain_cover;\n" for output, _ in outputs)
+          + source[body + 1:end] + f"  o0.xyz = LitRain(o0.xyz, {position.group(1)}.xyz);\n"
+          + "".join(f"  {output}.w *= 1.f - rain_cover;\n" for output, _ in outputs)
           + source[end:]), 1
 
 
@@ -110,8 +111,9 @@ FAMILIES = [
         "prefix": "Rain",
         "select": IsRain,
         "patch": PatchRain,
-        "preamble": "// Rain or its splashes. Only change: nothing where a roof is above it, no splashes on puddles.\n",
-        "summary": "rain and its splashes, ending under roofs",
+        "preamble": "// Rain or its splashes. Only changes: nothing where a roof is above it, no splashes on puddles, lit by\n"
+                    "// the lamps (rain_light.hpp).\n",
+        "summary": "rain and its splashes, lit by the lamps, ending under roofs",
     },
     {
         "name": "snow",
@@ -119,8 +121,8 @@ FAMILIES = [
         "prefix": "Snow",
         "select": IsSnow,
         "patch": PatchRain,
-        "preamble": "// Snow flakes. Only change: nothing where a roof is above them.\n",
-        "summary": "snow flakes, ending under roofs",
+        "preamble": "// Snow flakes. Only changes: nothing where a roof is above them, lit by the lamps (rain_light.hpp).\n",
+        "summary": "snow flakes, lit by the lamps, ending under roofs",
     },
 ]
 

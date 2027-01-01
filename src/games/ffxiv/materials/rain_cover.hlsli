@@ -6,9 +6,12 @@
 #define SCENE_CONSTANTS_REGISTER b12
 #include "./puddles_camera.hlsli"
 #include "./puddles_cover_map.hlsli"
+#include "./rain_light.hlsli"
 
 Texture2D<float4> g_PuddleMaskT : register(t25);  // puddles_mask
 Texture2D<uint> g_GroundT : register(t26);        // puddles_ground
+Texture3D<float4> g_RainLightT : register(t27);    // rain_light, unbound: no lamps
+SamplerState g_RainLightS : register(s10);        // linear, clamp
 
 static const float FLOOR_TOLERANCE = 0.5f;  // meters, further away the ground map holds another floor
 
@@ -28,6 +31,14 @@ float RainCover(float3 position) {
     ground = -COVER_MIN_HEIGHT;
   }
   return Cover(world, max(-ground, 0.f), float3(g_camera[3].w, g_camera[4].w, g_camera[5].w));
+}
+
+// Adds the lamps' light to the game's color of a drop, splash or flake: the scene holds square roots of colors.
+float3 LitRain(float3 color, float3 position) {
+  const float depth = -ViewPosition(position.xy, position.z).z;
+  const float3 light = g_RainLightT.SampleLevel(
+      g_RainLightS, float3(position.xy * g_ScreenParameter[1].zw, RainLightSlice(max(depth, RAIN_LIGHT_NEAR))), 0.f).rgb;
+  return sqrt(color * color + light);
 }
 
 // Splashes also end on the puddles, which have the rings of their own drops.

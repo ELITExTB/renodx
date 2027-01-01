@@ -58,6 +58,7 @@
 #include "./materials/puddles.hpp"
 #include "./materials/pupils.hpp"
 #include "./materials/rain.hpp"
+#include "./materials/rain_light.hpp"
 #include "./materials/snow.hpp"
 #include "./ao/sky_occlusion.hpp"
 #include "./tonemap/prism_custom.hpp"
@@ -158,6 +159,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
                     ao_full::CompositeBentNormalView(cmd_list));
   parallax::OnCompositeDraw(cmd_list, composite::state.bound);
   puddles::OnBackgroundCompositeDraw(cmd_list);
+  rain_light::OnBackgroundCompositeDraw(cmd_list);
   return true;
 }
 
@@ -850,6 +852,12 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     for (const uint32_t crc32 : {0x9DC59665u, 0xEEB01C17u, 0xEFF706B6u, 0xABA675C4u, 0x5FA9D33Cu, 0x0E4B9506u, 0x71EEC21Fu, 0x6A2EEAD2u}) {
       time_draws(crc32, performance::SUN_LIGHT);
     }
+    for (const auto& [crc32, code] : rain::kShaders) {
+      time_draws(crc32, performance::RAIN);
+    }
+    for (const auto& [crc32, code] : snow::kShaders) {
+      time_draws(crc32, performance::RAIN);
+    }
     for (const auto& sun : point_lights::kSuns) {
       if (!sun.code.empty()) {
         time_draws(sun.crc32, performance::SUN_LIGHT);
@@ -879,6 +887,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   pupils::Use(fdw_reason, &shader_injection);
   parallax::Use(fdw_reason, &shader_injection);
   puddles::Use(fdw_reason, &shader_injection);
+  rain_light::Use(fdw_reason, &shader_injection);
   renodx::utils::random::Use(fdw_reason, {&shader_injection.custom_random});
 
   if (fdw_reason == DLL_PROCESS_ATTACH) {

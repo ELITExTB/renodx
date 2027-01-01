@@ -77,6 +77,7 @@ enum Id : uint32_t {
   BLOOM,
   MOTION_BLUR,
   PUDDLES,
+  RAIN_LIGHT,
   SCENE_FINISH,
   // Game passes
   AO_PASS,
@@ -88,6 +89,7 @@ enum Id : uint32_t {
   TONE_MAP,
   COLOR_GRADING,
   WATER_REFLECTIONS,
+  RAIN,
   ID_COUNT,
 };
 inline constexpr uint32_t FIRST_GAME_PASS = AO_PASS;
@@ -113,6 +115,7 @@ inline constexpr std::array<Row, ID_COUNT> ROWS = {{
     {"Bloom", "The mod's bloom pyramid (Pyramid, Glare, Convolution)."},
     {"Motion Blur", "Camera velocity pass (the blur itself runs in the tone map)."},
     {"Puddles / Snow", "Rain Puddles and Snow Cover: the maps of roofs, ground and water, the masks and the draws that put them into the G-buffer."},
+    {"Rain / Snow Light", "Lit by Lamps: the lamps added up in a grid in front of the camera (only while it rains or snows)."},
     {"Sharpening / Grain / ReShade Before UI", "Passes after the scene is copied into the back buffer."},
     {"AO Pass", "The game's half res AO pass (GT-VBAO when the mod replaces it, else vanilla)."},
     {"Sun Light", "The game's sun light draws with the mod's shaders (diffuse BRDF, contact shadows)."},
@@ -123,6 +126,7 @@ inline constexpr std::array<Row, ID_COUNT> ROWS = {{
     {"Tone Map", "The game's tone map draw with the mod's shader (tone mapping, motion blur, debug views)."},
     {"Color Grading", "The game's color grading LUT draw with the mod's shader."},
     {"Water Reflections", "The game's water reflection trace and mix draws."},
+    {"Rain / Snow", "The game's rain, splash and flake draws (the mod's copies with Dry Under Cover, Rain Ripples or Lit by Lamps)."},
 }};
 
 inline constexpr uint32_t FRAME_LATENCY = 4u;       // frames in flight before a frame should be read back
