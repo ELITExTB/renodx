@@ -82,6 +82,7 @@ inline constexpr float WATER_ROUGHNESS = 0.04f;  // below SSR_MIRROR_ROUGHNESS (
 
 struct State {
   reshade::api::device* device = nullptr;  // first D3D11 device, see ao_full::State
+  reshade::api::swapchain* swapchain = nullptr;  // the game's: the first on its device, Dalamud's windows have others
   reshade::api::pipeline cover_pass = {0u};
   reshade::api::pipeline ground_pass = {0u};
   reshade::api::pipeline measure_pass = {0u};
@@ -132,7 +133,7 @@ struct State {
   std::chrono::steady_clock::time_point last_run;
   std::chrono::steady_clock::time_point last_rain;  // last draw of the game's rain
   float rain = 0.f;  // 0..1, follows it
-  float puddles = 1.f;  // 0..1, how far they have grown in this place; the game's wetness does the rest
+  float puddles = 0.f;  // 0..1, how far they have grown in this place; the game's wetness does the rest
   std::chrono::steady_clock::time_point last_snow;  // last draw of the game's flakes
   float snow = 0.f;  // 0..1, how much of it lies on the ground
   bool rain_cover_bound = false;
@@ -333,21 +334,39 @@ inline bool CameraJumped(ID3D11DeviceContext* context) {
 // Behind the game's velocity pass 0x4C699FFE: camera (b0), screen size (b1), depth (t0) and the
 // velocity buffer (u0) are still bound.
 inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
-  if (!Enabled() || cmd_list->get_device() != state.device || state.ran_this_frame) return;
-  state.has_covers = false;  // still set after a frame without the tone map
+  if (cmd_list->get_device() != state.device || state.ran_this_frame) return;
+  // Still set after a frame without the tone map.
+  state.has_covers = false;
+  state.scene_depth.Reset();
+  state.scene_constants_ready = false;
   if (state.indexed_draws < MIN_SCENE_DRAWS) {
-    if (++state.empty_scenes < LOADING_SCENES) return;
-    if (state.empty_scenes == LOADING_SCENES) {
+    if (++state.empty_scenes == LOADING_SCENES) {
       reshade::log::message(reshade::log::level::info, "ffxiv: loading screen, puddles and snow start over");
+      ReleaseTextures(cmd_list->get_device());
+      state.rain = 0.f;
+      state.puddles = 0.f;
+      state.snow = 0.f;
+      state.last_snow = {};
     }
-    ReleaseTextures(cmd_list->get_device());
-    state.rain = 0.f;
-    state.puddles = 0.f;
-    state.snow = 0.f;
-    state.last_snow = {};
     return;
   }
   state.empty_scenes = 0u;
+
+  // The weather goes on while both effects are off: switched on, they are as far as they would be.
+  const auto now = std::chrono::steady_clock::now();
+  const float seconds = std::chrono::duration<float>(now - state.last_run).count();
+  state.last_run = now;
+  const float fade = seconds / RIPPLE_FADE_SECONDS;
+  const bool raining = now - state.last_rain < std::chrono::milliseconds(250);
+  state.rain = std::clamp(state.rain + (raining ? fade : -fade), 0.f, 1.f);
+  // Clamped: nothing grows or melts while the game doesn't draw (minimized).
+  injection->custom_puddle_seconds = std::min(seconds, 0.1f);
+  state.puddles = std::min(state.puddles + (injection->custom_puddle_seconds / PUDDLE_SECONDS), 1.f);
+  const bool snowing = std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
+  const float snow_step = injection->custom_puddle_seconds / SNOW_SECONDS;
+  state.snow = std::clamp(state.snow + (snowing ? snow_step : -snow_step), 0.f, 1.f);
+  if (!Enabled()) return;
+
   if (state.cover_pass.handle == 0u || state.ground_pass.handle == 0u || state.measure_pass.handle == 0u
       || state.water_pass.handle == 0u || state.vertex_shader == nullptr
       || ao_full::state.constants_layout.handle == 0u) {
@@ -413,24 +432,12 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
     CopyCamera(context);
     context->CSGetShaderResources(0u, 1u, &state.scene_depth);
   }
-  const auto now = std::chrono::steady_clock::now();
-  const float seconds = std::chrono::duration<float>(now - state.last_run).count();
-  injection->custom_puddle_seconds = std::min(seconds, 0.1f);
-  state.last_run = now;
   state.frame = (state.frame + 1u) % 240u;  // whole rounds of all patterns the shaders take from it
   injection->custom_puddle_frame = static_cast<float>(state.frame);
-  const float fade = seconds / RIPPLE_FADE_SECONDS;  // all of a loading screen: no rings of the last zone's rain
-  const bool raining = now - state.last_rain < std::chrono::milliseconds(250);
-  state.rain = std::clamp(state.rain + (raining ? fade : -fade), 0.f, 1.f);
   injection->custom_puddle_ripples = (has_puddles ? setting_ripples * state.rain : 0.f);
   injection->custom_puddle_time = std::fmod(injection->custom_puddle_time + injection->custom_puddle_seconds,
                                             RIPPLE_TIME_WRAP);
-  // Both by the clamped time: nothing grows or melts while the game is minimized.
-  state.puddles = std::min(state.puddles + (injection->custom_puddle_seconds / PUDDLE_SECONDS), 1.f);
   injection->custom_puddle_amount = setting_amount * state.puddles;
-  const bool snowing = std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
-  const float snow_step = injection->custom_puddle_seconds / SNOW_SECONDS;
-  state.snow = std::clamp(state.snow + (snowing ? snow_step : -snow_step), 0.f, 1.f);
   ComPtr<ID3D11ShaderResourceView> sky_visibility;
   context->CSGetShaderResources(SKY_VISIBILITY_SLOT, 1u, &sky_visibility);
   const bool draw_snow = has_snow && state.snow > 0.f && sky_visibility != nullptr;
@@ -661,9 +668,22 @@ inline void OnToneMapDrawn() {
   state.scene_constants_ready = false;
 }
 
-inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,
+inline void OnInitSwapchain(reshade::api::swapchain* swapchain, bool) {
+  if (state.swapchain == nullptr && swapchain->get_device() == state.device) {
+    state.swapchain = swapchain;
+  }
+}
+
+inline void OnDestroySwapchain(reshade::api::swapchain* swapchain, bool resize) {
+  if (swapchain == state.swapchain && !resize) {
+    state.swapchain = nullptr;
+  }
+}
+
+inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain* swapchain, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
-  if (queue->get_device() != state.device) return;
+  // Another window's may come in the middle of the scene.
+  if (state.device == nullptr || swapchain != state.swapchain) return;
   state.ran_this_frame = false;
   state.indexed_draws = 0u;
   if (state.idle_presents < MAX_IDLE_PRESENTS && ++state.idle_presents == MAX_IDLE_PRESENTS) {
@@ -761,12 +781,16 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
       injection = data;
       reshade::register_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::register_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
+      reshade::register_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
       reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       reshade::register_event<reshade::addon_event::present>(OnPresent);
       break;
     case DLL_PROCESS_DETACH:
       reshade::unregister_event<reshade::addon_event::init_device>(OnInitDevice);
       reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
+      reshade::unregister_event<reshade::addon_event::init_swapchain>(OnInitSwapchain);
+      reshade::unregister_event<reshade::addon_event::destroy_swapchain>(OnDestroySwapchain);
       reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       reshade::unregister_event<reshade::addon_event::present>(OnPresent);
       break;

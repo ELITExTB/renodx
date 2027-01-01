@@ -146,20 +146,31 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const float bare = saturate(1.f - level / CLOSED_LEVEL);
   const float share = (1.f - bare * sqrt(bare)) * place;
 
-  // G-buffer 4 holds a color there, which doesn't mix with a normal: whole grains, larger ones far away.
-  const bool has_color = is_emissive || material.x >= 1.f;
-  const float grain_size = GRAIN_SIZE * (has_color ? exp2(ceil(max(log2(4.f * pixel_size / GRAIN_SIZE), 0.f))) : 1.f);
-  const float footprint = pixel_size / grain_size;
   // Slopes of the normal map catch less.
-  const float grain = GroundHeight(world.xz / grain_size, footprint) + (relief.y - mesh.y) * 0.3f * bare;
+  const float bias = (relief.y - mesh.y) * 0.3f * bare;
+  const float2 grains = world.xz / GRAIN_SIZE;
+  const float footprint = pixel_size / GRAIN_SIZE;
+  const bool has_color = is_emissive || material.x >= 1.f;
   float cover;
+  [branch]
   if (has_color) {
-    cover = step(1.f, share * 1.25f + grain);  // closed on gentle slopes too, as the others
+    // G-buffer 4 holds a color there, which doesn't mix with a normal: whole grains, larger ones far away.
+    const float size = max(log2(8.f * footprint), 0.f);
+    const float scale = exp2(floor(size));
+    const float blend = frac(size);
+    const float mixed = lerp(GroundHeight(grains / scale, footprint / scale),
+                             GroundHeight(grains / (2.f * scale), footprint / (2.f * scale)), blend);
+    // The mean of two even distributions isn't even: back to one, else there is less snow between two sizes.
+    const float least = max(min(blend, 1.f - blend), 1e-3f);
+    const float low = min(mixed, 1.f - mixed);
+    const float even = low < least ? low * low / (2.f * least * (1.f - least)) : (low - 0.5f * least) / (1.f - least);
+    // A little more than the share: closed on gentle slopes too, as the others.
+    cover = step(1.f, share * 1.25f + bias + (mixed < 0.5f ? even : 1.f - even));
   } else {
+    const float reach = share * (1.f + GRAIN_SOFTNESS) + bias;
     // Far away a pixel holds many grains: their mean.
-    const float reach = share * (1.f + GRAIN_SOFTNESS);
-    cover = lerp(smoothstep(0.f, GRAIN_SOFTNESS, reach - 1.f + grain), GrainIntegral(reach) - GrainIntegral(reach - 1.f),
-                 saturate((footprint - 0.1f) / 0.3f));
+    cover = lerp(smoothstep(0.f, GRAIN_SOFTNESS, reach - 1.f + GroundHeight(grains, footprint)),
+                 GrainIntegral(reach) - GrainIntegral(reach - 1.f), saturate((footprint - 0.1f) / 0.3f));
   }
   if (cover <= 0.f) return;
 

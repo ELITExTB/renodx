@@ -430,9 +430,12 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   passes, but draws nothing into them. Traces of a login, a house and the aethernet: 1 indexed draw before the
   velocity pass; 625 in the emptiest room, 1,700 and more outside. So fewer than `MIN_SCENE_DRAWS` in
   `LOADING_SCENES` scenes in a row are one (`OnDrawIndexed` counts from the present on; one line in ReShade.log).
+  Only the presents of the game's swapchain count (the first on its device): one of a Dalamud window between the
+  draws and the velocity pass would look like loading. Not reset at the tone map, the UI behind it has 188 draws.
+  Loading, growing and melting also go on while both effects are off: else the last zone's snow came back with them.
   The teleport traces only caught the new zone already loaded behind the black screen. Snow grows over 90 s
   from there, the puddles' amount over 60 s (`state.puddles`, also while it is dry: later rain then only
-  follows the game's wetness, as before). Their time is clamped: nothing changes while the game is minimized.
+  follows the game's wetness, as before). Their time is clamped: nothing changes while the game doesn't draw (minimized).
   In game by Tom (Jan 1, 2027), also teleports; no cutscene in the snow yet.
 - A camera that moves more than 50 m in a frame (`CameraJumped`, `m_InverseViewMatrix` read back 4 frames later
   without waiting) only gets new maps: a teleport without a loading screen or a far cut in a cutscene keeps
@@ -449,7 +452,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - Growth (Jan 2027, Tom: real snow doesn't start in patches, nor in the joints): `custom_snow_level` is a depth.
   Grains of 2 cm (the puddles' noise, soft edges) everywhere at once, closed from 0.7 (`CLOSED_LEVEL`), 10 %
   deeper or thinner from place to place. Far away a pixel holds many: their mean (`GrainIntegral`), so near and
-  far are as white (test program: within 0.03 from 3 m on). 5 cm with harder edges looked like camouflage. Slopes and
+  far are as white (test program: within 0.02 from 3 m on). 5 cm with harder edges looked like camouflage. Slopes and
   the edges of roofs take a share of the grains away, as before of the patches.
 - A closed cover takes on the ground's normal map: a quarter of it at least, more with Follow Relief while it is
   thin (`SnowRelief`, `snow_relief.hlsli`), which also keeps that much of the relief's sun shadows. Snow Amount 80 ends
@@ -457,7 +460,9 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   In game by Tom (Jan 1, 2027).
 - What: G-buffer 0 normal, 1 (specular, roughness, metal, wetness), 2 albedo, 4 the normal. With a specular
   color (G-buffer 1 .x = 1) or a faint emissive G-buffer 4 holds that color, which must not mix with a
-  normal: whole grains there, larger ones far away.
+  normal: whole grains there, larger ones far away,
+  blended between two sizes (hard steps of the size: 48 % of the pixels on their border changed when the camera
+  moved 1 cm, 3 % now, as elsewhere).
 - Roofs: an own map (`snow_roofs`), the cover map's was restless under trees (Tom, Gridania): the height map
   meets a leaf in one frame and a gap in the next, and other casters when the camera turns. It closes gaps of
   up to 2 cells, rises at up to 20 m/s in a cell's first second in view and all but keeps its height then (rises
