@@ -883,6 +883,19 @@ Open, not changed:
   him too). In cutscenes weather has no strength of its own and blurs like what is behind it. Known: behind the
   soft edge of something in front the surroundings are only estimated; a bright lamp hidden there leaves faint traces (lights count less in the estimate). Bloom is taken from the sharp picture. Ideas: blades, highlight strength,
   smoother front edges, more samples in the group pose.
+  - **Veil or lens (Jan 2, 2027, `dof_share.hlsli`, `dof_focus`, cutscenes only)**: some shots (Lv. 97 "The Land of
+    Levin", chain 0x8B24E473 -> 0xA844A267 -> 0x5230A842, far only) have a weak strength everywhere, 15 to 30 % by
+    an estimate from screenshots, and nothing in focus. The game blends its blur with the strength as the share, so it
+    hardly shows; our discs replaced the sharp picture from a radius of 1.5 half res pixels on, so everything was
+    blurred, more with a larger Bokeh Size. Blending all weak strengths like the game made every other cutscene look
+    like vanilla (Tom), since the game rarely goes higher. So `dof_focus` (one group, 128x128 samples of the half res
+    strength, a histogram of 64 strengths) writes for each strength how much the discs replace: fully if at least 4 %
+    of the picture is sharper by 0.16, not at all below 0.5 % or 0.04, and always from a strength of 0.6 on. The rest
+    is a veil: share = strength, in the square roots like the game (in linear light a lamp's sharp rest stands out).
+    Nothing carries over between frames, so cuts switch at once. Outside the game: with a quarter of the picture sharp
+    the same as 1.17.0 from a strength of 0.2 on, no jumps while the sharp part leaves the picture, 0.06 ms. In game:
+    figures keep 93 to 101 % of vanilla's detail at Bokeh Size 100 and 400; Tom: looks good, also the scene with a
+    real focus. The group pose is untouched (same compiled shaders), there the player sets the focus.
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
   the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no

@@ -11,6 +11,7 @@
  *     blur them, 0xBBC81D3A puts them over the scene (0x7958ED61: far only).
  * The mod takes the color with the strength, skips the game's blurs and draws the composite itself: before it run
  * a half res prefilter with its mips, the largest radius per tile and the gather of round discs (dof_gather).
+ * In cutscenes dof_focus tells a lens blur from a weak veil over the whole picture, see dof_share.hlsli.
  */
 
 #pragma once
@@ -45,16 +46,19 @@ inline constexpr Radius PHOTO_RADIUS = {.in_front = 0.0273f, .behind = 0.0273f};
 
 inline constexpr uint32_t MIPS = 5u;        // read by dof_gather (MAX_LEVEL)
 inline constexpr uint32_t TILE_SIZE = 16u;  // dof_common.hlsli DOF_TILE
+inline constexpr uint32_t FOCUS_SIZE = 64u;  // dof_share.hlsli DOF_FOCUS_SIZE
 inline constexpr uint32_t SAMPLER_SLOT = 15u;
 
 struct State {
   reshade::api::device* device = nullptr;  // the first D3D11 device (as ao_full)
   reshade::api::pipeline prefilter_cutscene = {0u};
   reshade::api::pipeline prefilter_photo = {0u};
+  reshade::api::pipeline focus_pass = {0u};
   reshade::api::pipeline downsample = {0u};
   reshade::api::pipeline tiles_pass = {0u};
   reshade::api::pipeline dilate = {0u};
-  reshade::api::pipeline gather = {0u};
+  reshade::api::pipeline gather_cutscene = {0u};
+  reshade::api::pipeline gather_photo = {0u};
   reshade::api::sampler linear_clamp = {0u};
   bool has_passes = false;
   reshade::api::command_list* chain = nullptr;  // draws a chain: between its first pass and the composite
@@ -62,6 +66,7 @@ struct State {
   uint32_t width = 0u;  // the game's color
   uint32_t height = 0u;
   ao_full::Pyramid color;
+  ao_full::Texture focus;
   ao_full::Texture tiles;
   ao_full::Texture dilated_tiles;
   ao_full::Texture behind;
@@ -80,6 +85,7 @@ inline bool Enabled(reshade::api::command_list* cmd_list) {
 
 inline void DestroyTextures(reshade::api::device* device) {
   ao_full::DestroyPyramid(device, state.color);
+  ao_full::DestroyTexture(device, state.focus);
   ao_full::DestroyTexture(device, state.tiles);
   ao_full::DestroyTexture(device, state.dilated_tiles);
   ao_full::DestroyTexture(device, state.behind);
@@ -98,6 +104,7 @@ inline bool CreateTextures(reshade::api::device* device, uint32_t width, uint32_
   constexpr auto COLOR_FORMAT = reshade::api::format::r16g16b16a16_float;
   constexpr auto TILES_FORMAT = reshade::api::format::r16g16_float;
   if (!ao_full::CreatePyramid(device, half_width, half_height, COLOR_FORMAT, state.color)
+      || !ao_full::CreateTexture(device, FOCUS_SIZE, 1u, reshade::api::format::r32_float, state.focus)
       || !ao_full::CreateTexture(device, tiles_width, tiles_height, TILES_FORMAT, state.tiles)
       || !ao_full::CreateTexture(device, tiles_width, tiles_height, TILES_FORMAT, state.dilated_tiles)
       || !ao_full::CreateTexture(device, half_width, half_height, COLOR_FORMAT, state.behind)
@@ -111,11 +118,11 @@ inline bool CreateTextures(reshade::api::device* device, uint32_t width, uint32_
 }
 
 inline void PushLayers(reshade::api::command_list* cmd_list, reshade::api::resource_view behind,
-                       reshade::api::resource_view front) {
-  const reshade::api::resource_view views[2] = {behind, front};
+                       reshade::api::resource_view front, reshade::api::resource_view focus) {
+  const reshade::api::resource_view views[3] = {behind, front, focus};
   cmd_list->push_descriptors(
       reshade::api::shader_stage::pixel, reshade::api::pipeline_layout{0u}, 0,
-      reshade::api::descriptor_table_update{{}, 20, 0, 2, reshade::api::descriptor_type::texture_shader_resource_view, views});
+      reshade::api::descriptor_table_update{{}, 20, 0, 3, reshade::api::descriptor_type::texture_shader_resource_view, views});
 }
 
 inline bool OnReplace(reshade::api::command_list* cmd_list) { return Enabled(cmd_list); }
@@ -139,7 +146,7 @@ bool OnCompositeDraw(reshade::api::command_list* cmd_list) {
     return true;
   }
   const performance::Scope scope(cmd_list, performance::DEPTH_OF_FIELD);
-  PushLayers(cmd_list, {0u}, {0u});
+  PushLayers(cmd_list, {0u}, {0u}, {0u});
   const auto source = renodx::utils::state::GetBoundResourceView(
       cmd_list, reshade::api::shader_stage::pixel, reshade::api::descriptor_type::shader_resource_view, 0u);
   if (source.handle == 0u) return true;
@@ -184,26 +191,30 @@ bool OnCompositeDraw(reshade::api::command_list* cmd_list) {
       ao_full::Dispatch(cmd_list, state.downsample, std::max(half_width >> mip, 1u), std::max(half_height >> mip, 1u));
     }
 
-    ao_full::PushUavs(cmd_list, 0, {state.tiles.uav});
     ao_full::PushSrvs(cmd_list, 20, {state.color.mip_srv[0]});
+    if constexpr (!IS_PHOTO) {
+      ao_full::PushUavs(cmd_list, 0, {state.focus.uav});
+      ao_full::Dispatch(cmd_list, state.focus_pass, 1u, 1u);
+    }
+    ao_full::PushUavs(cmd_list, 0, {state.tiles.uav});
     ao_full::Dispatch(cmd_list, state.tiles_pass, tiles_width, tiles_height);
     ao_full::PushUavs(cmd_list, 0, {state.dilated_tiles.uav});
     ao_full::PushSrvs(cmd_list, 20, {state.tiles.srv});
     ao_full::Dispatch(cmd_list, state.dilate, tiles_width, tiles_height);
 
     ao_full::PushUavs(cmd_list, 0, {state.behind.uav, state.front.uav});
-    ao_full::PushSrvs(cmd_list, 20, {state.color.srv, state.dilated_tiles.srv});
-    ao_full::Dispatch(cmd_list, state.gather, half_width, half_height);
-    ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}});
+    ao_full::PushSrvs(cmd_list, 20, {state.color.srv, state.dilated_tiles.srv, state.focus.srv});
+    ao_full::Dispatch(cmd_list, (IS_PHOTO ? state.gather_photo : state.gather_cutscene), half_width, half_height);
+    ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}});
   }
-  PushLayers(cmd_list, state.behind.srv, state.front.srv);
+  PushLayers(cmd_list, state.behind.srv, state.front.srv, state.focus.srv);
   return true;
 }
 
 // Behind the composite: the layers are written as compute UAVs next frame.
 inline void OnCompositeDrawn(reshade::api::command_list* cmd_list) {
   if (!Enabled(cmd_list)) return;
-  PushLayers(cmd_list, {0u}, {0u});
+  PushLayers(cmd_list, {0u}, {0u}, {0u});
   injection->custom_pass_0 = 0.f;
   injection->custom_pass_1 = 0.f;
   injection->custom_pass_2 = 0.f;
@@ -215,21 +226,25 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.device = device;
   state.prefilter_cutscene = ao_full::CreateComputePipeline(device, __dof_prefilter_cutscene);
   state.prefilter_photo = ao_full::CreateComputePipeline(device, __dof_prefilter_photo);
+  state.focus_pass = ao_full::CreateComputePipeline(device, __dof_focus);
   state.downsample = ao_full::CreateComputePipeline(device, __dof_downsample);
   state.tiles_pass = ao_full::CreateComputePipeline(device, __dof_tiles);
   state.dilate = ao_full::CreateComputePipeline(device, __dof_dilate);
-  state.gather = ao_full::CreateComputePipeline(device, __dof_gather);
+  state.gather_cutscene = ao_full::CreateComputePipeline(device, __dof_gather_cutscene);
+  state.gather_photo = ao_full::CreateComputePipeline(device, __dof_gather_photo);
   device->create_sampler(reshade::api::sampler_desc{}, &state.linear_clamp);  // default: linear, clamp
   state.has_passes = state.prefilter_cutscene.handle != 0u && state.prefilter_photo.handle != 0u
-                     && state.downsample.handle != 0u && state.tiles_pass.handle != 0u && state.dilate.handle != 0u
-                     && state.gather.handle != 0u && state.linear_clamp.handle != 0u;
+                     && state.focus_pass.handle != 0u && state.downsample.handle != 0u
+                     && state.tiles_pass.handle != 0u && state.dilate.handle != 0u
+                     && state.gather_cutscene.handle != 0u && state.gather_photo.handle != 0u
+                     && state.linear_clamp.handle != 0u;
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (device != state.device) return;
   DestroyTextures(device);
-  for (const auto pipeline : {state.prefilter_cutscene, state.prefilter_photo, state.downsample, state.tiles_pass,
-                              state.dilate, state.gather}) {
+  for (const auto pipeline : {state.prefilter_cutscene, state.prefilter_photo, state.focus_pass, state.downsample,
+                              state.tiles_pass, state.dilate, state.gather_cutscene, state.gather_photo}) {
     if (pipeline.handle != 0u) device->destroy_pipeline(pipeline);
   }
   if (state.linear_clamp.handle != 0u) device->destroy_sampler(state.linear_clamp);

@@ -3,6 +3,9 @@
 //   what shows through its soft edge (premultiplied, alpha 0: nothing).
 // - front: what is in front of the focus, blurred over everything (premultiplied, alpha its coverage).
 #include "./dof_common.hlsli"
+#ifndef DOF_PHOTO
+#include "./dof_share.hlsli"
+#endif
 
 SamplerState s_linear_clamp : register(s15);
 Texture2D<float4> t_color : register(t20);  // dof_prefilter, all mips
@@ -77,7 +80,10 @@ void main(uint2 pixel : SV_DispatchThreadID) {
         const float radius = -color.a;
         // The share of the sample's light that ends up in one sample's area.
         const float extent = max(radius / spacing, 0.5f);
-        const float weight = saturate(radius - DOF_MIN_COC) * saturate(radius / spacing - ring + 0.5f) * 0.25f / (extent * extent);
+        float weight = saturate(radius - DOF_MIN_COC) * saturate(radius / spacing - ring + 0.5f) * 0.25f / (extent * extent);
+#ifndef DOF_PHOTO
+        weight *= DofShare(saturate(radius / DOF_NEAR_RADIUS));
+#endif
         front += float4(color.rgb, 1.f) * weight;
         // Only an estimate: lights count less, they would show as rings of dots.
         const float brightness = max(color.r, max(color.g, color.b));

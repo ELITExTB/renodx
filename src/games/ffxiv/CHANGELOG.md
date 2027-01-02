@@ -25,6 +25,8 @@ Before a release, `## Unreleased` is renamed to the version.
 - Some water had no reflections at all, also without the mod, most of it in Tulliyollal. It reflects now, with Water
   Full Resolution, Water Waves or Water Sky on.
 - **GT-VBAO** with Thickness Mode Auto: no more faint bands in soft shadows, most visible on Low.
+- **Bokeh depth of field**: some cutscene shots were blurred completely, faces too. The game lays a weak blur over the
+  whole picture there, it stays as mild as in vanilla now. Where something is in focus, the bokeh looks as before.
 
 ## 1.17.0
 
