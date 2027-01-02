@@ -7,7 +7,7 @@
 // (vanilla faded every ray past half of its steps, so far hits ended up at low confidence and the
 // mix showed only the blur), per pixel jitter from the pixel position instead of the uv, and a
 // binary refinement of the hit between the last cell in front and the first behind it. The waves bend
-// the rays (Water Waves; vanilla: flat water), with the normals of water_waves.hpp.
+// the rays (Water Waves; vanilla: flat water), with the normals of water_reflections.hpp.
 #include "../shared.h"
 
 #ifndef WATER_TRACE_STEPS
@@ -57,8 +57,8 @@ void main(
   float2 start_uv = uv * resolution_scale;
   float3 start = ProjectView(v3.xyz);
 
-  // mod: the normal with the waves. One sample between four pixels of the full resolution is their
-  // average. Hair and glass are in the texture too: anything over 60 degrees off is not the water.
+  // mod: the normal with the waves, bilinear: the texture has the full resolution. Hair and glass are in it
+  // too: anything over 60 degrees off is not the water.
   float3 wave_normal = normal;
   float4 packed_normal = g_WaterNormal.SampleLevel(g_SamplerReflection_s, start_uv, 0.f);
   if (CUSTOM_WATER_WAVES > 0.f && packed_normal.a > 0.5f) {
@@ -73,9 +73,7 @@ void main(
   reflected = normalize(reflected - 2.f * min(dot(reflected, up), 0.f) * up);
 
   // Ray in (scaled uv, depth), cut at the screen edges and the depth range.
-  // mod: a ray towards the camera ends in front of it, a point behind it projects to the wrong side.
-  float ray_distance = (reflected.z > 0.f ? min(1000.f, -0.9f * v3.z / reflected.z) : 1000.f);
-  float3 direction = normalize(ProjectView(v3.xyz + reflected * ray_distance) - start);
+  float3 direction = normalize(ProjectView(v3.xyz + reflected * 1000.f) - start);
   float2 direction_uv = direction.xy * resolution_scale * float2(0.5f, -0.5f);
   float2 to_far_edge = (resolution_scale - start_uv) / direction_uv;
   float2 to_near_edge = -start_uv / direction_uv;
@@ -94,6 +92,8 @@ void main(
 
   // Hi-Z walk: step 2^(level + 1) pixels at the current level; in front of the cell: advance and
   // go up a level, behind it: stay and go down; below level 0 = hit.
+  // mod: no steps for a ray towards the camera. Nothing can hit there (a hit is not nearer than the
+  // water), and it would see the sides of things that face away from the camera.
   const int max_level = 3 - start_level;
   float3 position = float3(start_uv, start.z);
   float3 behind_position = position;
@@ -102,7 +102,7 @@ void main(
   float hit_depth = 0.f;
   uint steps = 0u;
   [loop]
-  while (level >= 0 && steps < (uint)WATER_TRACE_STEPS) {
+  while (reflected.z < 0.f && level >= 0 && steps < (uint)WATER_TRACE_STEPS) {
     int mip = level + start_level;
     float3 sample_position = position + exp2((float)(mip + 1)) * pixel_step;
     float cell_depth = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, sample_position.xy, mip).x;
@@ -148,13 +148,14 @@ void main(
     if (any(position.xy < 0.f) || any(position.xy > 1.f)) confidence = 0.f;
   }
 
-  // Only what is above the water plane (0.3 below the surface point) reflects.
-  float4 hit_view = float4(position.xy * float2(2.f, -2.f) + float2(-1.f, 1.f), position.z, 1.f);
+  // Only what is above the water plane (0.3 m tolerance) reflects.
+  // mod: the surface that was hit (vanilla: the ray, which is above the plane anyway), its uv without the
+  // dynamic resolution's scale, and the camera's side of the plane, also from below.
+  float4 hit_view = float4(behind_position.xy / resolution_scale * float2(2.f, -2.f) + float2(-1.f, 1.f), hit_depth, 1.f);
   hit_view = float4(dot(g_CameraParameter[14], hit_view), dot(g_CameraParameter[15], hit_view),
                     dot(g_CameraParameter[16], hit_view), dot(g_CameraParameter[17], hit_view));
   hit_view /= hit_view.w;
-  float plane_offset = -dot(normal, v3.xyz - float3(0.f, 0.3f, 0.f));
-  if (dot(hit_view, float4(normal, plane_offset)) < 0.f) confidence = 0.f;
+  if (dot(hit_view.xyz - v3.xyz, up) < -0.3f) confidence = 0.f;
 
   // Fade over the outer 5 % of the screen height around the edges.
   float2 from_center = abs(position.xy - resolution_scale * 0.5f);

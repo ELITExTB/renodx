@@ -1253,15 +1253,22 @@ Open, not changed:
   pixel position, 4 step binary refinement at the start level) and WaterReflectionMix_0x8DBE0BBF
   (weight lerp(saturate(a - 0.4), saturate(2a - 0.5), Water Sharpness); alpha follows the sharp
   color). Setting Water Reflections (C++ float, on_replace) = A/B against vanilla.
-  Waves (Jan 2027, `lighting/water_waves.hpp`, slider Water Waves): the trace bends its rays by the wave
-  normal. The game writes it at full resolution (world space, o0 * 2 - 1, a = 1) with 6 shaders into the
-  second G-buffer, long before the trace; hair and glass follow into the same texture (the trace refuses
-  normals more than 60 degrees off the mesh's). `water_waves.hpp` takes the render target behind the first
-  water draw of a frame, t20 in the trace, null without water. A ray into the water goes up again (next
-  wave). The surface shaders still shift the map by 0.015 * normal.x and take 10 % of the waves for the
-  cubemap: 420 variants, only with a pack (stage 3, with the rain rings). Tested by Tom (Jan 2): works, water
-  passes 0.178 -> 0.218 ms (3440x1440). Next, stage 2: full resolution
-  with an own texture in place of g_SamplerReflectionMap (sampled by normalized uv, its size is free).
+  Waves (Jan 2027, `lighting/water_reflections.hpp`, slider Water Waves): the trace bends its rays by the
+  wave normal. The game writes it at full resolution (world space, o0 * 2 - 1, a = 1) with 6 shaders into
+  the second G-buffer, long before the trace; hair and glass follow into the same texture (the trace refuses
+  normals more than 60 degrees off the mesh's; RT1 would tell them apart, these six write exactly (0, 0.3,
+  0, 0) there, no other shader in the dump does: for stage 2). The module takes the render target behind the
+  first water draw, t20 in the trace, null without water, let go at the mix. A ray into the water goes up
+  again (next wave). The surface shaders still shift the map by 0.015 * normal.x and take 10 % of the waves
+  for the cubemap: 420 variants, only with a pack (stage 3, with the rain rings). Tested by Tom (Jan 2):
+  works, water passes 0.178 -> 0.218 ms (3440x1440). From Balthasar's review: the plane test checks the
+  surface that was hit, with unscaled uv, on the camera's side of the water (under water almost every hit
+  was lost, also in vanilla); no steps for rays towards the camera. Not taken: RT1 (stage 2 reads the
+  normals per pixel, then). Next, stage 2: full resolution with an own texture in place of
+  g_SamplerReflectionMap (sampled by normalized uv, its size is free).
+  Under water (trace underwater.txt, Jan 2) the game draws the whole chain too, and the surface shaders
+  (0x34F82A17, 0x12601905, 0x9E84FA81) read the map. Tom saw no reflection from below, with the fix too:
+  they weight it by Fresnel, seen from below the refraction seems to cover it.
 - **Watch list from the reviews** (do only once Tom sees the problem in game):
   - SSR grazing stretch (ssr_sample.hlsli, 5 taps) has no depth weights: possible bleeding of
     long streaks across object edges (Melchior and Balthasar).

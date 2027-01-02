@@ -18,6 +18,7 @@
 #include "../../utils/settings.hpp"
 #include "./ao/ao_full.hpp"
 #include "./lighting/gi.hpp"
+#include "./lighting/water_reflections.hpp"
 #include "./tonemap/prism_custom.hpp"
 #include "./materials/parallax.hpp"
 #include "./materials/puddles.hpp"
@@ -32,7 +33,6 @@ namespace user_settings {
 
 // Values of settings whose features live in addon.cpp's hooks.
 inline float remove_cutscene_letterbox = 0.f;  // Remove Cutscene Letterbox
-inline float water_reflections = 1.f;          // Water Reflections (off = vanilla)
 
 inline const float TONE_MAP_TYPE_PSYCHOV = 2.f;
 inline const float TONE_MAP_TYPE_RENODRT = 3.f;  // = renodx::draw::TONE_MAP_TYPE_RENO_DRT
@@ -1858,7 +1858,7 @@ inline renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .key = "WaterReflections",
-        .binding = &water_reflections,
+        .binding = &water_reflections::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 1.f,
         .label = "Water Reflections",
@@ -1876,7 +1876,7 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "How sharp the water reflections are where a ray hit. 0 = vanilla, which shows mostly its\n"
                    "blurred copy. The reflection is traced at half resolution.",
         .max = 100.f,
-        .is_enabled = []() { return water_reflections != 0.f; },
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
@@ -1889,7 +1889,7 @@ inline renodx::utils::settings::Settings settings = {
                    "water and stay clear on calm water. 0 = vanilla, which reflects as if the water was flat.\n"
                    "What a ray doesn't find on screen keeps the game's environment map with its weaker waves.",
         .max = 100.f,
-        .is_enabled = []() { return water_reflections != 0.f; },
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
