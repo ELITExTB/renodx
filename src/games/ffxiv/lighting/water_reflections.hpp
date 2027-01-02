@@ -48,7 +48,8 @@ struct Target {
   D3D11_VIEWPORT viewport = {};
 };
 inline Target reflection_map;  // from the mix to the tone map
-inline Target scene;           // during a late trace
+inline const void* reflection_map_context = nullptr;
+inline Target scene;  // during a late trace, else empty
 
 inline Target GetTarget(ID3D11DeviceContext* context) {
   Target target;
@@ -151,9 +152,11 @@ inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
   const std::array<ID3D11ShaderResourceView*, 3> views = {normals.Get(), water_sky::View(context), ground.Get()};
   context->PSSetShaderResources(20u, static_cast<UINT>(views.size()), views.data());
   context->PSSetSamplers(15u, 1u, water_sky::state.sampler.GetAddressOf());
-  if (reflection_map.color != nullptr) {
+  if (reflection_map.color != nullptr && reflection_map_context == context) {
     scene = GetTarget(context);
-    SetTarget(context, reflection_map);
+    if (scene.color != nullptr) {
+      SetTarget(context, reflection_map);
+    }
   }
   return true;
 }
@@ -166,7 +169,9 @@ inline void OnTraceDrawn(reshade::api::command_list* cmd_list) {
 
 inline void OnMixDrawn(reshade::api::command_list* cmd_list) {
   if (normals == nullptr) return;
-  reflection_map = GetTarget(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  reflection_map = GetTarget(context);
+  reflection_map_context = context;
 }
 
 inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {

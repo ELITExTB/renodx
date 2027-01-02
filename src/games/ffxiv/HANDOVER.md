@@ -1292,7 +1292,9 @@ Open, not changed:
   Late water (Jan 2027): some water, in Tulliyollal the largest part (trace tulliyolal_night.txt), is traced after the
   mix, at full resolution straight into the scene. Its surface (0x61ED3521) is drawn over that and reads the reflection
   map, where nothing was traced for it: no reflections, in vanilla too. Why the game does that is unknown. The mod draws
-  it into the map behind the mix (`OnMixDrawn`, `OnTraceDraw`), without the blur, only with Water Waves or Water Sky on.
+  it into the map behind the mix (`OnMixDrawn`, `OnTraceDraw`), only with Water Waves or Water Sky on. So it skips blur
+  and mix: Water Sharpness has no effect there, and weak hits stay sharp. With a low sharpness, late water may look
+  sharper than the water beside it (to filter both together, the draws would have to come before the blur).
   Tested by Tom (Jan 2): stars, day and Tulliyollal by night.
   Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far
   reflections off the shore or turned them over (reproduced outside the game with a constant tilt of 0.03; the

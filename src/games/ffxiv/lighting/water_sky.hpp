@@ -331,7 +331,7 @@ inline void DrawStars(reshade::api::command_list* cmd_list, UINT sky_slot, uint3
   if (blend != nullptr) {
     blend->GetDesc(&blend_desc);
   }
-  blend_desc.RenderTarget[0].RenderTargetWriteMask = COLOR_ONLY;
+  blend_desc.RenderTarget[0].RenderTargetWriteMask &= COLOR_ONLY;
   if (FAILED(state.device->CreateBlendState(&blend_desc, blend.ReleaseAndGetAddressOf()))) return;
   SetTargetState(context, blend.Get());
 
