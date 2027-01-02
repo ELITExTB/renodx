@@ -11,11 +11,14 @@ Before a release, `## Unreleased` is renamed to the version.
   the reflections found nothing on screen. In caves and under roofs that one stays. Moon and sun are not in the
   reflected sky.
   100 by default, 0 = as before.
+- **Water Full Resolution** (Reflections, with Water Reflections on, on by default): the water reflections are traced
+  for every pixel instead of every fourth, with finer edges, waves and stars. Costs 0.3 to 0.5 ms with water in the
+  picture (RX 7900 XTX, 3440x1440) and about 100 MB of graphics memory at that size. Off = as before.
 
 ### Fixed
 - **Water Waves**: far reflections no longer come loose from the shore or turn upside down at some camera angles.
 - Some water had no reflections at all, also without the mod, most of it in Tulliyollal. It reflects now, with Water
-  Waves or Water Sky on.
+  Full Resolution, Water Waves or Water Sky on.
 
 ## 1.17.0
 

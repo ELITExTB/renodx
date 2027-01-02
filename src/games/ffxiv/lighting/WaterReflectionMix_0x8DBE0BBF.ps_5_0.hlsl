@@ -1,5 +1,5 @@
-// Water reflection mix (hand ported from the disassembly): the half resolution trace
-// (water_reflection_trace.hlsli) over its blurred copy, into the reflection map the water surface
+// Water reflection mix (hand ported from the disassembly): the trace (water_reflection_trace.hlsli; at half resolution
+// the game has blurred it once, at full resolution it is the trace itself) over its blurred copy, into the reflection map the water surface
 // shaders read. Vanilla shows the blur alone below confidence 0.4 and still 40 % blur at full
 // confidence, so the water mostly showed contourless smears. Water Reflection Sharpness blends
 // towards the sharp trace: blur only where the trace is unsure (confidence below 0.25), fully sharp

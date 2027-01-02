@@ -1264,8 +1264,7 @@ Open, not changed:
   works, water passes 0.178 -> 0.218 ms (3440x1440). From Balthasar's review: the plane test checks the
   surface that was hit, with unscaled uv, on the camera's side of the water (under water almost every hit
   was lost, also in vanilla); no steps for rays towards the camera. Not taken: RT1 (stage 2 reads the
-  normals per pixel, then). Next, stage 2: full resolution with an own texture in place of
-  g_SamplerReflectionMap (sampled by normalized uv, its size is free).
+  normals per pixel, then). Stage 2: see Full resolution below.
   Under water (trace underwater.txt, Jan 2) the game draws the whole chain too, and the surface shaders
   (0x34F82A17, 0x12601905, 0x9E84FA81) read the map. Tom saw no reflection from below, with the fix too:
   they weight it by Fresnel, seen from below the refraction seems to cover it.
@@ -1292,10 +1291,21 @@ Open, not changed:
   Late water (Jan 2027): some water, in Tulliyollal the largest part (trace tulliyolal_night.txt), is traced after the
   mix, at full resolution straight into the scene. Its surface (0x61ED3521) is drawn over that and reads the reflection
   map, where nothing was traced for it: no reflections, in vanilla too. Why the game does that is unknown. The mod draws
-  it into the map behind the mix (`OnMixDrawn`, `OnTraceDraw`), only with Water Waves or Water Sky on. So it skips blur
+  it into the map behind the mix (`OnMixDrawn`, `OnTraceDraw`), only with Water Full Resolution, Water Waves or Water Sky on. So it skips blur
   and mix: Water Sharpness has no effect there, and weak hits stay sharp. With a low sharpness, late water may look
   sharper than the water beside it (to filter both together, the draws would have to come before the blur).
   Tested by Tom (Jan 2): stars, day and Tulliyollal by night.
+  Full resolution (Jan 2027, `lighting/water_full_resolution.hpp`, setting Water Full Resolution, no pack): trace and mix
+  are drawn into the mod's own textures, the surface shaders get the own map where the game binds its one
+  (push_descriptors, from the mix to the tone map, like the AO). In place of the game's stencil mask the water is tested
+  against a copy of the scene's depth. The color comes from the scene itself (the game: a half copy). The blur stays
+  at half resolution and reads the full trace. The mix takes the trace itself, the game's is blurred once before: so
+  Water Sharpness 0 is a bit sharper than vanilla here. The targets are set once per trace pass, the game binds
+  everything anew behind it (checked in all traces). Measured by Tom (Jan 2, 3440x1440, two places): Water Reflections
+  0.18 -> 0.47 and 0.27 -> 0.75 ms, the frame +0.27 and +0.49 ms. Offline with the whole picture full of water the trace
+  takes 1.2 to 1.4 ms instead of 0.45. About 100 MB, made with the first water, released when switched off.
+  Next, stage 3: rain rings. On the surface itself only with a pack (420 variants); maybe in the reflections alone
+  through the six water normal shaders (an idea, not checked).
   Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far
   reflections off the shore or turned them over (reproduced outside the game with a constant tilt of 0.03; the
   tilt itself was not measured in the game). So the trace takes the average of 9 taps along the row out there, without

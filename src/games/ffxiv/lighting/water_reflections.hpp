@@ -16,6 +16,8 @@
  * Late water: some of it (most of Tulliyollal's) the game traces after the mix, at full resolution straight into the
  * scene. The surface is drawn over that and finds nothing in the reflection map, it stays without reflections. These
  * draws go into the map instead, over the mix.
+ *
+ * Full resolution: water_full_resolution.hpp.
  */
 
 #pragma once
@@ -31,6 +33,7 @@
 #include "../../../utils/state.hpp"
 #include "../shared.h"
 #include "../ui/performance.hpp"
+#include "./water_full_resolution.hpp"
 #include "./water_sky.hpp"
 
 namespace water_reflections {
@@ -102,8 +105,10 @@ inline void OnWaterDrawn(reshade::api::command_list* cmd_list) {
 inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   water_sky::Drop();
   reflection_map = {};
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  water_full_resolution::BeginScene(context, setting_enabled != 0.f);
   if (!HasSky() || normals == nullptr) return;
-  reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())->PSGetShaderResources(8u, 1u, ground.ReleaseAndGetAddressOf());
+  context->PSGetShaderResources(8u, 1u, ground.ReleaseAndGetAddressOf());
 }
 
 inline void OnSkyDrawn(reshade::api::command_list* cmd_list) {
@@ -147,12 +152,13 @@ inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t index_c
 
 // Without water t20 is cleared: the trace takes the flat normal then. Without a sky t21 is.
 inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
-  if (!HasWaves() && !HasSky()) return true;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  const bool is_full_resolution = water_full_resolution::OnTraceDraw(context);
+  if (!HasWaves() && !HasSky()) return true;
   const std::array<ID3D11ShaderResourceView*, 3> views = {normals.Get(), water_sky::View(context), ground.Get()};
   context->PSSetShaderResources(20u, static_cast<UINT>(views.size()), views.data());
   context->PSSetSamplers(15u, 1u, water_sky::state.sampler.GetAddressOf());
-  if (reflection_map.color != nullptr && reflection_map_context == context) {
+  if (!is_full_resolution && reflection_map.color != nullptr && reflection_map_context == context) {
     scene = GetTarget(context);
     if (scene.color != nullptr) {
       SetTarget(context, reflection_map);
@@ -162,19 +168,23 @@ inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
 }
 
 inline void OnTraceDrawn(reshade::api::command_list* cmd_list) {
-  if (scene.color == nullptr) return;
-  SetTarget(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()), scene);
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  if (water_full_resolution::OnDrawn(context) || scene.color == nullptr) return;
+  SetTarget(context, scene);
   scene = {};
 }
 
 inline void OnMixDrawn(reshade::api::command_list* cmd_list) {
-  if (normals == nullptr) return;
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  if (water_full_resolution::OnDrawn(context) || normals == nullptr) return;
   reflection_map = GetTarget(context);
   reflection_map_context = context;
 }
 
 inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {
+  if (water_full_resolution::scene.context == reinterpret_cast<const void*>(cmd_list->get_native())) {
+    water_full_resolution::EndScene();
+  }
   if (normals == nullptr) return;
   normals.Reset();
   ground.Reset();
@@ -204,10 +214,12 @@ inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
   switch (fdw_reason) {
     case DLL_PROCESS_ATTACH:
       injection = data;
+      water_full_resolution::Use(fdw_reason);
       reshade::register_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
       reshade::register_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       break;
     case DLL_PROCESS_DETACH:
+      water_full_resolution::Use(fdw_reason);
       reshade::unregister_event<reshade::addon_event::destroy_device>(OnDestroyDevice);
       reshade::unregister_event<reshade::addon_event::draw_indexed>(OnDrawIndexed);
       break;

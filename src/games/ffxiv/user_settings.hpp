@@ -1874,10 +1874,21 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Water Sharpness",
         .section = "Screen Space Reflections",
         .tooltip = "How sharp the water reflections are where a ray hit. 0 = vanilla, which shows mostly its\n"
-                   "blurred copy. The reflection is traced at half resolution.",
+                   "blurred copy.",
         .max = 100.f,
         .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionFullResolution",
+        .binding = &water_full_resolution::setting_enabled,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Water Full Resolution",
+        .section = "Screen Space Reflections",
+        .tooltip = "Traces the water reflections for every pixel instead of every fourth: finer edges, waves and\n"
+                   "stars, for more GPU time with much water in the picture. Off = vanilla.",
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
     },
     new renodx::utils::settings::Setting{
         .key = "WaterReflectionWaves",

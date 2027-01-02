@@ -371,8 +371,10 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .crc32 = 0x8DBE0BBF,
          .code = __0x8DBE0BBF,
          .on_replace = &water_reflections::OnReplace,
+         .on_draw = &water_full_resolution::OnMixDraw,
          .on_drawn = &water_reflections::OnMixDrawn,
      }},
+    {0x9A2EEC52, {.crc32 = 0x9A2EEC52, .on_draw = &water_full_resolution::OnBlurDraw}},  // not replaced
     // The sky (not replaced): drawn once more for the water.
     {0xBA613B73, {.crc32 = 0xBA613B73, .on_drawn = &water_reflections::OnSkyDrawn}},
     {0xBAB25431, {.crc32 = 0xBAB25431, .on_drawn = &water_reflections::OnSkyDrawn}},  // two textures

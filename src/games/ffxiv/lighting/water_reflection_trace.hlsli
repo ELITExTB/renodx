@@ -1,6 +1,7 @@
 // Water screen space reflection trace (the game's 0x5901A900, 64 steps, and 0xC7460E51, 32 steps;
-// hand ported from the disassembly). Drawn as the water meshes into a half resolution target, the
-// water surface shaders read the blurred result (water_reflection_mix: 0x8DBE0BBF) in screen space.
+// hand ported from the disassembly). Drawn as the water meshes into a half resolution target (mod: or a full one,
+// water_full_resolution.hpp), the water surface shaders read the blurred result (water_reflection_mix: 0x8DBE0BBF) in
+// screen space.
 // Output contract unchanged: rgb = reflected color * confidence (+ fog along the reflected path),
 // a = confidence * step fade.
 // Mod changes (marked "mod:"): twice the steps, the step fade only over the last quarter of them

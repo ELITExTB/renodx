@@ -62,7 +62,7 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x5F3C7F36 | ps | Water | water reflection mask (depth test against Hi-Z), the mod's with Water Sky (`WaterReflectionMask`) | replaced |
 | 0x5901A900 | ps | Water | water reflection trace, 64 steps (`WaterReflectionTrace`) | replaced |
 | 0xC7460E51 | ps | Water | water reflection trace, 32 steps (lower setting) | replaced |
-| 0x9A2EEC52 | ps | Water | water reflection blur | known |
+| 0x9A2EEC52 | ps | Water | water reflection blur, reads the full trace with Water Full Resolution | hooked |
 | 0x264796FF | ps | Water | water reflection blur | known |
 | 0x8DBE0BBF | ps | Water | water reflection mix of trace and blur (`WaterReflectionMix`) | replaced |
 | 0xC2857DD3 | ps | Water | tessellated water surface reading the reflection map | known |
