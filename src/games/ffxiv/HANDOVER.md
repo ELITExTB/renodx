@@ -1467,6 +1467,21 @@ Tom: looks great, most visible on bushes.
   Before: Auto ~4.4 vs Fixed ~2.1 ms at 3440x1440 (ratio 2.1). Tom's measurement after the trims
   (another scene, medians): Fixed 1.21 ms, Auto 2.32 ms (ratio 1.9), GI 1.21 ms in both, frame
   14.59 vs 15.73 ms. Looks fine in game.
+
+### Noise comparison (Jan 2, 2027)
+
+Checked whether EA's FAST noise (github.com/electronicarts/fastnoise, BSD-3-Clause, not MIT; the texture of the
+Falcom mod, 128x128x32 with two uniform values) would improve the mod's effects: no, not taken. Offline, idealized
+march jitter and cone samples through a simple TAA: the interleaved gradient noise (IGN) and R2 formulas we use leave
+less error than the texture; its advantage is that the rest has hardly any regular pattern. Then the real AO passes
+(main, denoise, temporal) on a synthetic scene, some of the game's constants guessed, without bent normals, sky
+occlusion and DLSS:
+- CORTAO: its hash stays. IGN + R2 flickers more and leaves fine streaks, Hilbert + R2 and FAST are only a few
+  percent better.
+- GT-VBAO Auto: the thickness noise used R3's third constant 0.43016, which is 1 - 0.56984, so it only mirrored the
+  step noise and left bands that never averaged out. Now sqrt(2) - 1: error after all filters on Low 0.0103 -> 0.0044
+  still, 0.0132 -> 0.0095 in motion, flicker on Low 0.0046 -> 0.0057. Tom: looks good. Never pair 0.56984 with 0.43016.
+
 ## Auto Thickness for the GI (Dec 21, 2026, phase 1b, done: an option)
 
 `GIThicknessMode` (0 Auto, 1 Fixed, default Auto since it measured +0.07 ms, Advanced) binds a C++ float (`gi::thickness_mode`)

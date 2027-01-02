@@ -336,10 +336,10 @@ void main(uint3 vThreadID : SV_DispatchThreadID) {
   const float thin_base = 1.f + cConstant0[1].w;
 #if AO_AUTO_THICKNESS
   // Auto thickness: cap, the unbiased center for the first slope, and a third noise dimension for
-  // the thickness scale.
+  // the thickness scale (sqrt(2) - 1: R3's 0.4302 is 1 - 0.5698, which only mirrors noise.y and left bands).
   const float max_thickness = min(effect_radius * 2.f, 4.f);
   const float3 center_point = ViewPosition(uv, center_z);  // unbiased: the first slope
-  const float thickness_noise = frac(float(hilbert + 288u * frame) * 0.430159709f + 0.37f);
+  const float thickness_noise = frac(float(hilbert + 288u * frame) * 0.414213562f + 0.37f);
   // Thickness Mode 0 (Auto): grass and bushes partly transparent; 2 (Auto, Solid Foliage): not.
   const bool foliage_enabled = CUSTOM_AO_THICKNESS_MODE == 0.f;
 #endif

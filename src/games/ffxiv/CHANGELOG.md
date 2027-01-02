@@ -24,6 +24,7 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Water Waves**: far reflections no longer come loose from the shore or turn upside down at some camera angles.
 - Some water had no reflections at all, also without the mod, most of it in Tulliyollal. It reflects now, with Water
   Full Resolution, Water Waves or Water Sky on.
+- **GT-VBAO** with Thickness Mode Auto: no more faint bands in soft shadows, most visible on Low.
 
 ## 1.17.0
 
