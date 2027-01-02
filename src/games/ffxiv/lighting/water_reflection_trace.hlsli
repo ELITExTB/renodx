@@ -123,7 +123,9 @@ void main(
   [branch]
   if (CUSTOM_WATER_RIPPLES > 0.f && pixel_size < RIPPLE_WAVE_LENGTH * 0.5f && dot(normal, to_camera) > 0.f) {
     float3 world_up = float3(g_CameraParameter[0].y, g_CameraParameter[1].y, g_CameraParameter[2].y);
-    float cover = Cover(world, 0.f, float3(g_CameraParameter[3].w, g_CameraParameter[4].w, g_CameraParameter[5].w));
+    // Like the drops over unknown ground (RainCover): low piers are roofs too.
+    float cover = Cover(world, COVER_MIN_HEIGHT,
+                        float3(g_CameraParameter[3].w, g_CameraParameter[4].w, g_CameraParameter[5].w));
     ripples = RainRipples(world.xz, pixel_size)
               * (CUSTOM_WATER_RIPPLES * RIPPLE_STRENGTH * (1.f - cover) * ground_open
                  * smoothstep(0.8f, 0.95f, dot(normal, world_up)));
@@ -257,13 +259,14 @@ void main(
 
   // mod: under a grey sky a bent reflection looks the same, and from above water reflects little. So the rings get light
   // from the sky on their far side. The surface shaders square the map and multiply it by a Fresnel table: divided
-  // out here, as far as known (Schlick for water).
+  // out here, as far as known (Schlick for water). Squared like the map's colors, which are weighted by the confidence.
   if (any(ripples != 0.f)) {
     float2 along = mul(-to_camera, view_to_world).xz;
     float3 sky_light = g_Sky.SampleLevel(g_Sky_s, float3(0.f, 1.f, 0.f), 8.f).rgb;
     float fresnel = 0.02f + 0.98f * pow(1.f - saturate(dot(surface_normal, to_camera)), 5.f);
     float3 light = sky_light * sky_light
-                   * (dot(ripples, along) / max(length(along), 0.2f) * RIPPLE_LIGHT * o0.a / max(fresnel, RIPPLE_FRESNEL));
+                   * (dot(ripples, along) / max(length(along), 0.2f) * RIPPLE_LIGHT * o0.a * o0.a
+                      / max(fresnel, RIPPLE_FRESNEL));
     o0.rgb = sqrt(max(o0.rgb * o0.rgb + light, 0.f));
   }
 }

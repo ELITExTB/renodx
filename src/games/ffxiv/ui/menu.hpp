@@ -5,8 +5,8 @@
 
 // Settings menu: pages (a list of tabs on the left), a search over all settings and an info page.
 // More tabs only make the list longer, not the window wider: the game stays visible next to it.
-// First version after Rat's Endfield mod menu (github.com/ItsTheSewerRat/renodx, endfield-unified,
-// src/games/endfield/menu.hpp, MIT). The controls stay RenoDX's own (settings::OnRegisterOverlay),
+// Search, info table and the overlay wrapping after Rat's Endfield mod menu (github.com/ItsTheSewerRat/renodx,
+// endfield-unified, src/games/endfield/menu.hpp, MIT). The controls stay RenoDX's own (settings::OnRegisterOverlay),
 // so presets, Simple/Advanced, per setting reset and the config keep working unchanged: the menu
 // only decides which settings are visible and draws flat section headings instead of tree nodes.
 

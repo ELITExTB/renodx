@@ -896,8 +896,8 @@ Open, not changed:
   over label, section, tooltip and key, flat section headings, and an info page (`DrawInfo` in
   `ui/info_page.hpp`: GPU, NVIDIA driver, resolution, display HDR on/off, output, tone mapper, the brightness
   values the shaders actually use, versions of the addon (release version or "dev build"), ReShade, Dalamud and DLSS, "Copy all" for
-  bug reports). Layout after Rat's Endfield mod (github.com/ItsTheSewerRat/renodx, endfield-unified,
-  MIT). The controls stay RenoDX's own: the menu only wraps each setting's `is_visible` and swaps
+  bug reports). Search, info table and the overlay wrapping after Rat's Endfield mod (github.com/ItsTheSewerRat/renodx,
+  endfield-unified, MIT), the layout is our own by now. The controls stay RenoDX's own: the menu only wraps each setting's `is_visible` and swaps
   the overlay callback (`menu::Use` after `settings::Use`), drawing `settings::OnRegisterOverlay`
   twice: once for the header (presets + Settings Mode only), once with presets off for the page.
   A new section needs its tab in `menu::kPages`, otherwise it lands on the Info page. Performance has
@@ -1315,7 +1315,9 @@ Open, not changed:
   Schlick, at least 0.05), more than real water shows from above. Only on level water seen from above, up to
   half a wave per pixel (about 10 m at a flat angle), not under the cover map's roofs (only with puddles or snow and Dry
   Under Cover) nor where the ground below sees no sky. Strength times `puddles::state.rain`, which also runs with puddles
-  off. Needs Water Sky (else the map's alpha is 0 between the hits). Offline at 3440x1440 with the picture full of water:
+  off. A cover map roof counts from about a meter above the water (piers), so a character
+  standing in the water has no rings right around it. Needs Water Sky (else the map's alpha is 0 between the hits). Where the
+  game draws no sky (fog, blizzards) only the reflection bends, without the light: left like that. Offline at 3440x1440 with the picture full of water:
   0.1 to 0.25 ms in rain, up to 0.05 without, where the output stays the same bit for bit. Tested by Tom (Jan 2).
   Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far
   reflections off the shore or turned them over (reproduced outside the game with a constant tilt of 0.03; the

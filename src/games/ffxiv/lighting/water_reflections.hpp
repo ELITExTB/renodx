@@ -164,7 +164,7 @@ inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
   const bool is_full_resolution = water_full_resolution::OnTraceDraw(context);
   if (!HasWaves() && !HasSky()) return true;
   std::array<ID3D11ShaderResourceView*, VIEW_COUNT> views = {normals.Get(), water_sky::View(context), ground.Get()};
-  if (puddles::state.has_covers) {
+  if (normals != nullptr && puddles::state.has_covers) {  // else the tone map doesn't let go of them
     views[3] = reinterpret_cast<ID3D11ShaderResourceView*>(puddles::state.cover_height.srv.handle);
     views[4] = reinterpret_cast<ID3D11ShaderResourceView*>(puddles::state.cover_tile.srv.handle);
   }
