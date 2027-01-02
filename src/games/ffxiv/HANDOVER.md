@@ -1258,7 +1258,7 @@ Open, not changed:
   the second G-buffer, long before the trace; hair and glass follow into the same texture (the trace refuses
   normals more than 60 degrees off the mesh's; RT1 would tell them apart, these six write exactly (0, 0.3,
   0, 0) there, no other shader in the dump does: for stage 2). The module takes the render target behind the
-  first water draw, t20 in the trace, null without water, let go at the mix. A ray into the water goes up
+  first water draw, t20 in the trace, null without water, let go at the tone map. A ray into the water goes up
   again (next wave). The surface shaders still shift the map by 0.015 * normal.x and take 10 % of the waves
   for the cubemap: 420 variants, only with a pack (stage 3, with the rain rings). Tested by Tom (Jan 2):
   works, water passes 0.178 -> 0.218 ms (3440x1440). From Balthasar's review: the plane test checks the

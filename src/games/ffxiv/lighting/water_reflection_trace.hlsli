@@ -127,12 +127,12 @@ void main(
   float distance_to_hit = 0.f;
   if (hit) {
     // mod: binary refinement between the last position in front and the cell behind it, at the
-    // finest level.
+    // finest level. Cells nearer than the water are passed like in the walk.
     [unroll]
     for (int i = 0; i < 4; ++i) {
       float3 middle = (position + behind_position) * 0.5f;
       float middle_depth = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, middle.xy, start_level).x;
-      if (middle_depth < middle.z) {
+      if (middle_depth < middle.z || start.z < middle_depth) {
         position = middle;
       } else {
         behind_position = middle;

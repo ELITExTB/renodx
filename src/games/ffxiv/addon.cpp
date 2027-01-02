@@ -81,6 +81,7 @@ void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
 
 bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
   debug_views::OnDraw(cmd_list);
+  water_reflections::OnToneMapDraw(cmd_list);  // clears t20, which the motion blur binds next
   motion_blur::OnToneMapDraw(cmd_list);
   return true;
 }
@@ -355,13 +356,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     WATER_TRACE_ENTRY(0x5901A900),  // 64 steps
     WATER_TRACE_ENTRY(0xC7460E51),  // 32 steps (lower setting)
 #undef WATER_TRACE_ENTRY
-    {0x8DBE0BBF,
-     {
-         .crc32 = 0x8DBE0BBF,
-         .code = __0x8DBE0BBF,
-         .on_replace = &water_reflections::OnReplace,
-         .on_draw = &water_reflections::OnMixDraw,
-     }},
+    {0x8DBE0BBF, {.crc32 = 0x8DBE0BBF, .code = __0x8DBE0BBF, .on_replace = &water_reflections::OnReplace}},
     // The water into the second G-buffer (not replaced): its normals have the waves for the trace.
 #define WATER_NORMAL_ENTRY(crc) {crc, {.crc32 = crc, .on_drawn = &water_reflections::OnWaterDrawn}}
     WATER_NORMAL_ENTRY(0x700EF5F3),

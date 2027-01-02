@@ -4,8 +4,9 @@
  *
  * Waves: the game traces with the water's flat normal. It draws the water into a second G-buffer
  * before (light reaches the water through it), with the waves in the normal. That texture goes to
- * the trace at t20 and is let go at the mix, the end of the chain: not at the present, other windows
- * have their own, also on other threads.
+ * the trace at t20 and is let go at the tone map, the end of the scene: not at the present, other
+ * windows have their own, also on other threads. Not at the mix either, with the game's reflections
+ * off it never runs.
  */
 
 #pragma once
@@ -62,15 +63,12 @@ inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
-inline bool OnMixDraw(reshade::api::command_list* cmd_list) {
-  if (normals != nullptr) {
-    normals.Reset();
-    reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())->PSSetShaderResources(20u, 1u, normals.GetAddressOf());
-  }
-  return true;
+inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {
+  if (normals == nullptr) return;
+  normals.Reset();
+  reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())->PSSetShaderResources(20u, 1u, normals.GetAddressOf());
 }
 
-// The game's reflections can be off: water without trace and mix.
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (normals == nullptr) return;
   Microsoft::WRL::ComPtr<ID3D11Device> normals_device;
