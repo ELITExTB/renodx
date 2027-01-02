@@ -14,7 +14,7 @@ struct Face {
   float4 forward;
 };
 
-cbuffer Faces : register(b1) {
+cbuffer Faces : register(b4) {
   Face faces[FACE_COUNT] : packoffset(c0);
 }
 

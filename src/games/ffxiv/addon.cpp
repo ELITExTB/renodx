@@ -354,8 +354,15 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     // surface shaders read the result). Trace and mix are the mod's while Water Reflections is on,
     // the mask only with Water Sky.
     {0x5F3C7F36, {.crc32 = 0x5F3C7F36, .code = __0x5F3C7F36, .on_replace = &water_reflections::OnReplaceMask}},
-#define WATER_TRACE_ENTRY(crc) \
-  {crc, {.crc32 = crc, .code = __##crc, .on_replace = &water_reflections::OnReplace, .on_draw = &water_reflections::OnTraceDraw}}
+#define WATER_TRACE_ENTRY(crc)                            \
+  {crc,                                                   \
+   {                                                      \
+       .crc32 = crc,                                      \
+       .code = __##crc,                                   \
+       .on_replace = &water_reflections::OnReplace,       \
+       .on_draw = &water_reflections::OnTraceDraw,        \
+       .on_drawn = &water_reflections::OnTraceDrawn,      \
+   }}
     WATER_TRACE_ENTRY(0x5901A900),  // 64 steps
     WATER_TRACE_ENTRY(0xC7460E51),  // 32 steps (lower setting)
 #undef WATER_TRACE_ENTRY

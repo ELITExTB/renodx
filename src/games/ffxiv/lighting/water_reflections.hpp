@@ -10,9 +10,12 @@
  *
  * Sky: where a ray finds nothing, the game's environment map stays (baked, blurred). The trace puts the real sky
  * there (water_sky.hpp, t21), as far as the sky is open: seen at the edge of the screen, else by the sky
- * visibility of the ground below the water (G-buffer 3 .z, t22). Only up to the mix: behind it the game draws
- * some of the water with the trace's shader straight into the scene. The sampler at s15 stays bound, no pixel shader
- * of the game has one there.
+ * visibility of the ground below the water (G-buffer 3 .z, t22). The sampler at s15 stays bound, no pixel shader of
+ * the game has one there.
+ *
+ * Late water: some of it (most of Tulliyollal's) the game traces after the mix, at full resolution straight into the
+ * scene. The surface is drawn over that and finds nothing in the reflection map, it stays without reflections. These
+ * draws go into the map instead, over the mix.
  */
 
 #pragma once
@@ -38,6 +41,27 @@ inline float setting_enabled = 1.f;
 
 inline Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> normals;  // null: no water drawn
 inline Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> ground;   // G-buffer 3 of the opaque scene
+
+struct Target {
+  Microsoft::WRL::ComPtr<ID3D11RenderTargetView> color;
+  Microsoft::WRL::ComPtr<ID3D11DepthStencilView> depth;
+  D3D11_VIEWPORT viewport = {};
+};
+inline Target reflection_map;  // from the mix to the tone map
+inline Target scene;           // during a late trace
+
+inline Target GetTarget(ID3D11DeviceContext* context) {
+  Target target;
+  context->OMGetRenderTargets(1u, &target.color, &target.depth);
+  UINT viewport_count = 1u;
+  context->RSGetViewports(&viewport_count, &target.viewport);
+  return target;
+}
+
+inline void SetTarget(ID3D11DeviceContext* context, const Target& target) {
+  context->OMSetRenderTargets(1u, target.color.GetAddressOf(), target.depth.Get());
+  context->RSSetViewports(1u, &target.viewport);
+}
 
 inline bool OnReplace(reshade::api::command_list*) { return setting_enabled != 0.f; }
 
@@ -76,6 +100,7 @@ inline void OnWaterDrawn(reshade::api::command_list* cmd_list) {
 // its tone map may have left its sky.
 inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   water_sky::Drop();
+  reflection_map = {};
   if (!HasSky() || normals == nullptr) return;
   reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())->PSGetShaderResources(8u, 1u, ground.ReleaseAndGetAddressOf());
 }
@@ -86,12 +111,25 @@ inline void OnSkyDrawn(reshade::api::command_list* cmd_list) {
   water_sky::DrawSky(cmd_list);
 }
 
-// The clouds come between the sky and the water. The same shapes are drawn for the cloud shadows too, before the sky
-// and with other shaders.
-inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t index_count, uint32_t, uint32_t first_index,
-                          int32_t vertex_offset, uint32_t) {
+// Stars and clouds come between the sky and the water. The clouds' shapes are drawn for the cloud shadows too, before
+// the sky and with other shaders.
+inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t index_count, uint32_t instance_count,
+                          uint32_t first_index, int32_t vertex_offset, uint32_t first_instance) {
   if (water_sky::clouds_context != reinterpret_cast<const void*>(cmd_list->get_native())) return false;
+  const auto draw_stars = [&](UINT sky_slot) {
+    const performance::Scope scope(cmd_list, performance::WATER_SKY);
+    water_sky::DrawStars(cmd_list, sky_slot, index_count, instance_count, first_index, vertex_offset, first_instance);
+  };
   switch (renodx::utils::state::GetCurrentShaderHash(cmd_list, reshade::api::pipeline_stage::pixel_shader)) {
+    case 0xE68709DBu:  // the whole sky with the milky way
+      draw_stars(3u);
+      break;
+    case 0x0B9870BBu:  // single stars
+      draw_stars(1u);
+      break;
+    case 0x7DAFDD73u:  // bright ones with rays
+      draw_stars(2u);
+      break;
     case 0x1F6933D8u:
     case 0x3142D05Du:  // two textures
     case 0x94CB17DEu:  // near the horizon
@@ -113,15 +151,29 @@ inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
   const std::array<ID3D11ShaderResourceView*, 3> views = {normals.Get(), water_sky::View(context), ground.Get()};
   context->PSSetShaderResources(20u, static_cast<UINT>(views.size()), views.data());
   context->PSSetSamplers(15u, 1u, water_sky::state.sampler.GetAddressOf());
+  if (reflection_map.color != nullptr) {
+    scene = GetTarget(context);
+    SetTarget(context, reflection_map);
+  }
   return true;
 }
 
-inline void OnMixDrawn(reshade::api::command_list*) { water_sky::Drop(); }
+inline void OnTraceDrawn(reshade::api::command_list* cmd_list) {
+  if (scene.color == nullptr) return;
+  SetTarget(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()), scene);
+  scene = {};
+}
+
+inline void OnMixDrawn(reshade::api::command_list* cmd_list) {
+  if (normals == nullptr) return;
+  reflection_map = GetTarget(reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native()));
+}
 
 inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {
   if (normals == nullptr) return;
   normals.Reset();
   ground.Reset();
+  reflection_map = {};
   water_sky::Drop();
   constexpr std::array<ID3D11ShaderResourceView*, 3> NO_VIEWS = {};
   reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())
@@ -139,6 +191,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   if (reinterpret_cast<ID3D11Device*>(device->get_native()) == normals_device.Get()) {
     normals.Reset();
     ground.Reset();
+    reflection_map = {};
   }
 }
 

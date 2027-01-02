@@ -1898,8 +1898,8 @@ inline renodx::utils::settings::Settings settings = {
         .default_value = 100.f,
         .label = "Water Sky",
         .section = "Screen Space Reflections",
-        .tooltip = "Reflects the real sky with its clouds in the water, with the full waves. 0 = vanilla, which shows\n"
-                   "a blurred environment map. Under roofs and in caves that one stays. Stars, moon and sun are not\n"
+        .tooltip = "Reflects the real sky with its clouds and stars in the water, with the full waves. 0 = vanilla,\n"
+                   "which shows a blurred environment map. Under roofs and in caves that one stays. Moon and sun are not\n"
                    "in the reflected sky.",
         .max = 100.f,
         .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },

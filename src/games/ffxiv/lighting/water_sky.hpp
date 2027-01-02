@@ -5,7 +5,9 @@
  * The sky shaders turn the screen position into a direction with two matrices, the cloud shaders use the view
  * projection matrix of the camera buffer: only these are swapped, for one draw per face. Without the face below,
  * reflections go up. The alpha is 1 everywhere: 0 tells the trace that no sky is bound.
- * Stars, moon and sun are not in it (own draws into the scene).
+ * The stars come from three draws with a matrix of their own. They only show where they are brighter than the sky, which
+ * they read from a texture: here a small copy per face.
+ * Moon and sun are not in it (the game places them on the screen, only while they are in view).
  */
 
 #pragma once
@@ -15,6 +17,7 @@
 
 #include <array>
 #include <atomic>
+#include <span>
 
 #include <include/reshade.hpp>
 
@@ -42,8 +45,12 @@ inline constexpr std::array<Face, 5> FACES = {{
 }};
 inline constexpr std::array<UINT, FACES.size()> FACE_SLICES = {0u, 1u, 5u, 4u, 2u};  // in D3D's order of the faces
 
-inline constexpr UINT SIZE = 512u;
+inline constexpr auto COLOR_ONLY =
+    static_cast<UINT8>(D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE);
+inline constexpr UINT SIZE = 1024u;
+inline constexpr UINT SKY_COLOR_SIZE = 64u;  // the sky without clouds is smooth
 inline constexpr UINT CAMERA_BYTES = 160u;  // the game's camera buffer up to the view projection matrix (rows 6..9)
+inline constexpr UINT STAR_BYTES = 80u;     // a matrix and a row to spare, or the star shaders' parameters
 
 struct State {
   ID3D11Device* device = nullptr;
@@ -53,10 +60,14 @@ struct State {
   ComPtr<ID3D11Buffer> identity;
   ComPtr<ID3D11Buffer> faces;
   std::array<ComPtr<ID3D11Buffer>, FACES.size()> cameras;
-  ComPtr<ID3D11Buffer> cameras_output;
-  ComPtr<ID3D11UnorderedAccessView> cameras_uav;
+  std::array<ComPtr<ID3D11RenderTargetView>, FACES.size()> sky_color_targets;
+  std::array<ComPtr<ID3D11ShaderResourceView>, FACES.size()> sky_colors;
+  std::array<ComPtr<ID3D11Buffer>, FACES.size() + 1u> star_constants;  // a matrix per face, the parameters
+  ComPtr<ID3D11Buffer> constants_output;
+  ComPtr<ID3D11UnorderedAccessView> constants_uav;
   ComPtr<ID3D11VertexShader> vertex_shader;
   ComPtr<ID3D11ComputeShader> cameras_shader;
+  ComPtr<ID3D11ComputeShader> stars_shader;
   ComPtr<ID3D11RasterizerState> rasterizer;
   ComPtr<ID3D11BlendState> blend_sky;
   ComPtr<ID3D11BlendState> blend_clouds;
@@ -65,12 +76,13 @@ struct State {
   // This frame
   bool has_sky = false;
   bool has_cameras = false;
+  bool has_star_constants = false;
 };
 
 inline State state;
 
-// Where the game draws its clouds, from its sky to the first use of the cube map. Every indexed draw asks for it, other
-// contexts and threads too: only this one may touch the state.
+// Where the game draws its stars and clouds, from its sky to the first use of the cube map. Every indexed draw asks
+// for it, other contexts and threads too: only this one may touch the state.
 inline std::atomic<const void*> clouds_context = nullptr;
 
 inline void Drop() {
@@ -127,6 +139,27 @@ inline bool CreateCube(ID3D11DeviceContext* context) {
   return true;
 }
 
+inline bool CreateSkyColors() {
+  const D3D11_TEXTURE2D_DESC desc = {
+      .Width = SKY_COLOR_SIZE,
+      .Height = SKY_COLOR_SIZE,
+      .MipLevels = 1u,
+      .ArraySize = 1u,
+      .Format = DXGI_FORMAT_R16G16B16A16_FLOAT,
+      .SampleDesc = {.Count = 1u},
+      .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
+  };
+  for (size_t i = 0u; i < FACES.size(); ++i) {
+    ComPtr<ID3D11Texture2D> texture;
+    if (FAILED(state.device->CreateTexture2D(&desc, nullptr, &texture))
+        || FAILED(state.device->CreateShaderResourceView(texture.Get(), nullptr, &state.sky_colors[i]))
+        || FAILED(state.device->CreateRenderTargetView(texture.Get(), nullptr, &state.sky_color_targets[i]))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 inline bool CreateMatrices() {
   using Matrix = std::array<std::array<float, 4>, 4>;
   for (size_t i = 0u; i < FACES.size(); ++i) {
@@ -142,6 +175,9 @@ inline bool CreateMatrices() {
       return false;
     }
   }
+  for (auto& buffer : state.star_constants) {
+    if (!CreateConstants(nullptr, STAR_BYTES, &buffer)) return false;
+  }
   constexpr Matrix IDENTITY = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}, {0.f, 0.f, 0.f, 1.f}}};
   if (!CreateConstants(IDENTITY.data(), sizeof(IDENTITY), &state.identity)
       || !CreateConstants(FACES.data(), sizeof(FACES), &state.faces)) {
@@ -153,13 +189,13 @@ inline bool CreateMatrices() {
       .Usage = D3D11_USAGE_DEFAULT,
       .BindFlags = D3D11_BIND_UNORDERED_ACCESS,
   };
-  if (FAILED(state.device->CreateBuffer(&output_desc, nullptr, &state.cameras_output))) return false;
+  if (FAILED(state.device->CreateBuffer(&output_desc, nullptr, &state.constants_output))) return false;
   const D3D11_UNORDERED_ACCESS_VIEW_DESC uav_desc = {
       .Format = DXGI_FORMAT_R32G32B32A32_FLOAT,
       .ViewDimension = D3D11_UAV_DIMENSION_BUFFER,
       .Buffer = {.FirstElement = 0u, .NumElements = output_desc.ByteWidth / 16u},
   };
-  return SUCCEEDED(state.device->CreateUnorderedAccessView(state.cameras_output.Get(), &uav_desc, &state.cameras_uav));
+  return SUCCEEDED(state.device->CreateUnorderedAccessView(state.constants_output.Get(), &uav_desc, &state.constants_uav));
 }
 
 inline bool CreatePipeline() {
@@ -168,8 +204,6 @@ inline bool CreatePipeline() {
       .CullMode = D3D11_CULL_NONE,  // a cube's faces are mirrored against the game's view
       .DepthClipEnable = TRUE,
   };
-  constexpr auto COLOR_ONLY =
-      static_cast<UINT8>(D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE);
   D3D11_BLEND_DESC blend_desc = {};
   blend_desc.RenderTarget[0] = {
       .BlendEnable = FALSE,
@@ -197,7 +231,9 @@ inline bool CreatePipeline() {
          && SUCCEEDED(state.device->CreateVertexShader(__final_vertex_shader.data(), __final_vertex_shader.size(), nullptr,
                                                        &state.vertex_shader))
          && SUCCEEDED(state.device->CreateComputeShader(__water_sky_cameras.data(), __water_sky_cameras.size(), nullptr,
-                                                        &state.cameras_shader));
+                                                        &state.cameras_shader))
+         && SUCCEEDED(state.device->CreateComputeShader(__water_sky_stars.data(), __water_sky_stars.size(), nullptr,
+                                                        &state.stars_shader));
 }
 
 // Inside a D3D11StateBackup. The depth buffer has the size of the screen, off with it.
@@ -216,7 +252,7 @@ inline void DrawSky(reshade::api::command_list* cmd_list) {
   context->GetDevice(&device);
   if (state.device != device.Get()) {
     state = {.device = device.Get()};
-    if (!CreateCube(context) || !CreateMatrices() || !CreatePipeline()) {
+    if (!CreateCube(context) || !CreateSkyColors() || !CreateMatrices() || !CreatePipeline()) {
       state = {};  // tried again at the next frame
       return;
     }
@@ -236,39 +272,85 @@ inline void DrawSky(reshade::api::command_list* cmd_list) {
     context->OMSetRenderTargets(1u, state.targets[i].GetAddressOf(), nullptr);
     context->Draw(3u, 0u);
   }
+  constexpr D3D11_VIEWPORT COLOR_VIEWPORT = {
+      .Width = static_cast<float>(SKY_COLOR_SIZE), .Height = static_cast<float>(SKY_COLOR_SIZE), .MaxDepth = 1.f};
+  context->RSSetViewports(1u, &COLOR_VIEWPORT);
+  for (size_t i = 0u; i < FACES.size(); ++i) {
+    context->PSSetConstantBuffers(0u, 1u, state.sky_matrices[i].GetAddressOf());
+    context->OMSetRenderTargets(1u, state.sky_color_targets[i].GetAddressOf(), nullptr);
+    context->Draw(3u, 0u);
+  }
   state.has_sky = true;
   state.has_cameras = false;
+  state.has_star_constants = false;
   clouds_context = context;
 }
 
-inline void CreateCameras(reshade::api::command_list* cmd_list) {
+// Runs a shader on the constants of the game's vertex shader (b0..b3) and hands the blocks it writes to the buffers.
+inline void WriteConstants(reshade::api::command_list* cmd_list, ID3D11ComputeShader* shader,
+                           std::span<const ComPtr<ID3D11Buffer>> outputs, UINT block_bytes) {
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   const ComputeBackup compute_backup(cmd_list);
-  ComPtr<ID3D11Buffer> camera;
-  if (ComPtr<ID3D11DeviceContext1> context1; SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(&context1)))) {
-    UINT first_constant = 0u;
-    UINT num_constants = 0u;
-    context1->VSGetConstantBuffers1(0u, 1u, &camera, &first_constant, &num_constants);
-    context1->CSSetConstantBuffers1(0u, 1u, camera.GetAddressOf(), &first_constant, &num_constants);
-  } else {
-    context->VSGetConstantBuffers(0u, 1u, &camera);
-    context->CSSetConstantBuffers(0u, 1u, camera.GetAddressOf());
+  for (UINT slot = 0u; slot < 4u; ++slot) {
+    ComPtr<ID3D11Buffer> buffer;
+    if (ComPtr<ID3D11DeviceContext1> context1; SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(&context1)))) {
+      UINT first_constant = 0u;
+      UINT num_constants = 0u;
+      context1->VSGetConstantBuffers1(slot, 1u, &buffer, &first_constant, &num_constants);
+      context1->CSSetConstantBuffers1(slot, 1u, buffer.GetAddressOf(), &first_constant, &num_constants);
+    } else {
+      context->VSGetConstantBuffers(slot, 1u, &buffer);
+      context->CSSetConstantBuffers(slot, 1u, buffer.GetAddressOf());
+    }
   }
-  context->CSSetConstantBuffers(1u, 1u, state.faces.GetAddressOf());
-  context->CSSetUnorderedAccessViews(0u, 1u, state.cameras_uav.GetAddressOf(), nullptr);
-  context->CSSetShader(state.cameras_shader.Get(), nullptr, 0u);
+  context->CSSetConstantBuffers(4u, 1u, state.faces.GetAddressOf());
+  context->CSSetUnorderedAccessViews(0u, 1u, state.constants_uav.GetAddressOf(), nullptr);
+  context->CSSetShader(shader, nullptr, 0u);
   context->Dispatch(1u, 1u, 1u);
-  for (UINT i = 0u; i < FACES.size(); ++i) {
-    const D3D11_BOX box = {.left = i * CAMERA_BYTES, .right = (i + 1u) * CAMERA_BYTES, .bottom = 1u, .back = 1u};
-    context->CopySubresourceRegion(state.cameras[i].Get(), 0u, 0u, 0u, 0u, state.cameras_output.Get(), 0u, &box);
+  for (UINT i = 0u; i < outputs.size(); ++i) {
+    const D3D11_BOX box = {.left = i * block_bytes, .right = (i + 1u) * block_bytes, .bottom = 1u, .back = 1u};
+    context->CopySubresourceRegion(outputs[i].Get(), 0u, 0u, 0u, 0u, state.constants_output.Get(), 0u, &box);
   }
-  state.has_cameras = true;
+}
+
+// Before one of the game's star draws (with the same arguments), all three have the same constants. sky_slot: where the
+// pixel shader reads the sky.
+inline void DrawStars(reshade::api::command_list* cmd_list, UINT sky_slot, uint32_t index_count, uint32_t instance_count,
+                      uint32_t first_index, int32_t vertex_offset, uint32_t first_instance) {
+  if (!state.has_star_constants) {
+    WriteConstants(cmd_list, state.stars_shader.Get(), state.star_constants, STAR_BYTES);
+    state.has_star_constants = true;
+  }
+  auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
+  const D3D11StateBackup state_backup(context);
+
+  // The game's blending, but the cube map keeps its alpha.
+  ComPtr<ID3D11BlendState> blend;
+  context->OMGetBlendState(&blend, nullptr, nullptr);
+  D3D11_BLEND_DESC blend_desc = CD3D11_BLEND_DESC(CD3D11_DEFAULT{});
+  if (blend != nullptr) {
+    blend->GetDesc(&blend_desc);
+  }
+  blend_desc.RenderTarget[0].RenderTargetWriteMask = COLOR_ONLY;
+  if (FAILED(state.device->CreateBlendState(&blend_desc, blend.ReleaseAndGetAddressOf()))) return;
+  SetTargetState(context, blend.Get());
+
+  const auto& parameters = state.star_constants.back();
+  context->VSSetConstantBuffers(3u, 1u, parameters.GetAddressOf());
+  context->PSSetConstantBuffers(0u, 1u, parameters.GetAddressOf());
+  for (size_t i = 0u; i < FACES.size(); ++i) {
+    context->VSSetConstantBuffers(2u, 1u, state.star_constants[i].GetAddressOf());
+    context->PSSetShaderResources(sky_slot, 1u, state.sky_colors[i].GetAddressOf());
+    context->OMSetRenderTargets(1u, state.targets[i].GetAddressOf(), nullptr);
+    context->DrawIndexedInstanced(index_count, instance_count, first_index, vertex_offset, first_instance);
+  }
 }
 
 // Before one of the game's cloud draws (with the same arguments): all but the camera and the target is its own.
 inline void DrawClouds(reshade::api::command_list* cmd_list, uint32_t index_count, uint32_t first_index, int32_t vertex_offset) {
   if (!state.has_cameras) {
-    CreateCameras(cmd_list);
+    WriteConstants(cmd_list, state.cameras_shader.Get(), state.cameras, CAMERA_BYTES);
+    state.has_cameras = true;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   const D3D11StateBackup state_backup(context);

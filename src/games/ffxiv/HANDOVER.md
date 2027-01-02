@@ -1270,19 +1270,30 @@ Open, not changed:
   (0x34F82A17, 0x12601905, 0x9E84FA81) read the map. Tom saw no reflection from below, with the fix too:
   they weight it by Fresnel, seen from below the refraction seems to cover it.
   Sky (Jan 2027, `lighting/water_sky.hpp`, slider Water Sky): where a ray finds nothing, the trace adds the real
-  sky with confidence 1, so the surface shaders use it in place of the cubemap. It is a cube map of 512 per face
-  (5 faces, none below) around the camera, drawn with the game's sky and cloud shaders behind and before the game's
+  sky with confidence 1, so the surface shaders use it in place of the cubemap. It is a cube map of 1024 per face
+  (5 faces, none below) around the camera, drawn with the game's sky, star and cloud shaders behind and before the game's
   own draws, with other matrices (`water_sky_cameras` writes the cloud shaders' camera). Order in a frame:
-  water G-buffer, background composite, sky, clouds, trace, mix, then some water straight into the scene with the
-  trace's shader (no sky there, `OnMixDrawn`). The clouds are only taken from the context that drew the sky (`clouds_context`), and
-  every background composite drops the sky of a scene that never got to its tone map (Balthasar's review). No sky under roofs and in caves: seen at the edge of the screen, else
+  water G-buffer, background composite, sky, stars, clouds, trace, mix, late water (below). Stars and clouds are
+  only taken from the context that drew the sky (`clouds_context`), and every background composite drops the sky of a scene that never got to its tone map (Balthasar's review). No sky under roofs and in caves: seen at the edge of the screen, else
   by the sky visibility of the ground below the water (G-buffer 3 .z, baked), fading to the horizon. The game's mask
   0x5F3C7F36 leaves out water whose reflection goes back towards the camera (a circle when looking down), the mod's
-  does not. Cost: about 0.03 ms (3440x1440). Known: no stars, moon and sun; the surface shaders' extra glow of
+  does not. Cost: about 0.03 ms (3440x1440, before the stars and with 512 per face). Known: no moon and sun; the surface shaders' extra glow of
   sun and moon (g_AmbientExtra) goes where the reflection map has alpha; the variants with two textures are in no
   trace. In fog, blizzards and some snow the sky is one color (0xFDB2F4FC) and the water stays the game's: houses,
   the inn and the view under water draw it too, and nothing reliable tells them apart (the inn has sun light as well).
   Tested by Tom (Jan 2) by day, night, in rain, at piers and in an open cave.
+  Stars (Jan 2027): three draws between sky and clouds, the field with the milky way (0xE68709DB) and two kinds of
+  sprites (0x0B9870BB, 0x7DAFDD73). `water_sky_stars` writes their matrix (VS b2, turned by b0) for each face and their
+  parameters (b3): the sprites twice as large as in the sky (STAR_SCALE), else they get lost in the softer reflection.
+  They only show where they are brighter than the sky, which they read from the screen's sky texture: here a 64x64
+  copy per face. Checked outside the game against a normal camera: median offset below half a pixel. The moon
+  (0x3B62A394) is a quad the game places on the screen, seemingly only while it is in view, so its data is missing when
+  you look at the water; the sun is 0xBBCB756B. Both left out.
+  Late water (Jan 2027): some water, in Tulliyollal the largest part (trace tulliyolal_night.txt), is traced after the
+  mix, at full resolution straight into the scene. Its surface (0x61ED3521) is drawn over that and reads the reflection
+  map, where nothing was traced for it: no reflections, in vanilla too. Why the game does that is unknown. The mod draws
+  it into the map behind the mix (`OnMixDrawn`, `OnTraceDraw`), without the blur, only with Water Waves or Water Sky on.
+  Tested by Tom (Jan 2): stars, day and Tulliyollal by night.
   Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far
   reflections off the shore or turned them over (reproduced outside the game with a constant tilt of 0.03; the
   tilt itself was not measured in the game). So the trace takes the average of 9 taps along the row out there, without

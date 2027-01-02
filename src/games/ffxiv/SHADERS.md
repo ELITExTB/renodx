@@ -43,6 +43,10 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0xBA613B73 | ps | Fog | sky color target the fog reads (t1), drawn once more for Water Sky | hooked |
 | 0xBAB25431 | ps | Fog | sky color with two textures (transitions, in no trace) | hooked |
 | 0xFDB2F4FC | ps | Sky | one color in place of the sky (fog, blizzard, some snow; also houses and under water) | known |
+| 0xE68709DB | ps | Sky | stars: the field with the milky way, drawn once more for Water Sky | hooked |
+| 0x0B9870BB | ps | Sky | stars: sprites, drawn once more for Water Sky | hooked |
+| 0x7DAFDD73 | ps | Sky | stars: bright sprites, drawn once more for Water Sky | hooked |
+| 0x3B62A394 | ps | Sky | moon with its phase, a quad on the screen | known |
 | 0x1F6933D8 | ps | Sky | clouds, drawn once more for Water Sky | hooked |
 | 0x3142D05D | ps | Sky | clouds with two textures (in no trace) | hooked |
 | 0x94CB17DE | ps | Sky | clouds near the horizon, drawn once more for Water Sky | hooked |
