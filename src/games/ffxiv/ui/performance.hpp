@@ -79,6 +79,7 @@ enum Id : uint32_t {
   DEPTH_OF_FIELD,
   PUDDLES,
   RAIN_LIGHT,
+  WATER_SKY,
   SCENE_FINISH,
   // Game passes
   AO_PASS,
@@ -119,6 +120,7 @@ inline constexpr std::array<Row, ID_COUNT> ROWS = {{
     {"Depth of Field", "The mod's bokeh passes (only in cutscenes and group pose with depth of field)."},
     {"Puddles / Snow", "Rain Puddles and Snow Cover: the maps of roofs, ground and water, the masks and the draws that put them into the G-buffer."},
     {"Rain / Snow Light", "Lit by Lamps: the lamps added up in a grid in front of the camera (only while it rains or snows)."},
+    {"Water Sky", "Water Sky: the game's sky and clouds drawn once more around the camera (only with water in the picture)."},
     {"Sharpening / Grain / ReShade Before UI", "Passes after the scene is copied into the back buffer."},
     {"AO Pass", "The game's half res AO pass (GT-VBAO when the mod replaces it, else vanilla)."},
     {"Sun Light", "The game's sun light draws with the mod's shaders (diffuse BRDF, contact shadows)."},

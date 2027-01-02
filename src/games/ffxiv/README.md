@@ -237,6 +237,7 @@ glass keep their own reflections. Off by default.
 | Water Reflections | On | Better hits for the game's own water reflections, independent of the setting above. Needs Real-time Reflections in the game's settings. |
 | Water Sharpness | 75 | How sharp the water reflections are. 0 = vanilla, mostly a blurred copy. |
 | Water Waves | 50 | How much the waves bend the water reflections. 0 = vanilla, as if the water was flat. |
+| Water Sky | 100 | The real sky with its clouds in the water, where the reflections find nothing on screen. 0 = vanilla, a blurred environment map (it stays under roofs and in caves). Without stars, moon and sun. |
 | Debug View *(Advanced)* | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
 
 ### Rain puddles (Experimental)

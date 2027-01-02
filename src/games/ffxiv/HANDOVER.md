@@ -1269,6 +1269,23 @@ Open, not changed:
   Under water (trace underwater.txt, Jan 2) the game draws the whole chain too, and the surface shaders
   (0x34F82A17, 0x12601905, 0x9E84FA81) read the map. Tom saw no reflection from below, with the fix too:
   they weight it by Fresnel, seen from below the refraction seems to cover it.
+  Sky (Jan 2027, `lighting/water_sky.hpp`, slider Water Sky): where a ray finds nothing, the trace adds the real
+  sky with confidence 1, so the surface shaders use it in place of the cubemap. It is a cube map of 512 per face
+  (5 faces, none below) around the camera, drawn with the game's sky and cloud shaders behind and before the game's
+  own draws, with other matrices (`water_sky_cameras` writes the cloud shaders' camera). Order in a frame:
+  water G-buffer, background composite, sky, clouds, trace, mix, then some water straight into the scene with the
+  trace's shader (no sky there, `OnMixDrawn`). No sky under roofs and in caves: seen at the edge of the screen, else
+  by the sky visibility of the ground below the water (G-buffer 3 .z, baked), fading to the horizon. The game's mask
+  0x5F3C7F36 leaves out water whose reflection goes back towards the camera (a circle when looking down), the mod's
+  does not. Cost: about 0.03 ms (3440x1440). Known: no stars, moon and sun; the surface shaders' extra glow of
+  sun and moon (g_AmbientExtra) goes where the reflection map has alpha; the variants with two textures are in no
+  trace. Tested by Tom (Jan 2) by day, night, in rain, at piers and in an open cave.
+  Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far
+  reflections off the shore or turned them over (reproduced outside the game with a constant tilt of 0.03; the
+  tilt itself was not measured in the game). So the trace takes the average of 9 taps along the row out there, without
+  hair and feathers (depth, 25 degrees): with them, patches of reflections appeared beside the character. Slight distortions
+  are left at the tips of a mount's wings now and then, fine for Tom. The price: far
+  reflections are less distorted, fine for Tom. The trace costs up to 0.1 ms more with the whole picture full of far water.
 - **Watch list from the reviews** (do only once Tom sees the problem in game):
   - SSR grazing stretch (ssr_sample.hlsli, 5 taps) has no depth weights: possible bleeding of
     long streaks across object edges (Melchior and Balthasar).

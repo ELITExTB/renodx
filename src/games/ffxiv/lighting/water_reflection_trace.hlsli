@@ -7,7 +7,9 @@
 // (vanilla faded every ray past half of its steps, so far hits ended up at low confidence and the
 // mix showed only the blur), per pixel jitter from the pixel position instead of the uv, and a
 // binary refinement of the hit between the last cell in front and the first behind it. The waves bend
-// the rays (Water Waves; vanilla: flat water), with the normals of water_reflections.hpp.
+// the rays (Water Waves; vanilla: flat water), with the normals of water_reflections.hpp. Rays that find nothing
+// take the sky (Water Sky; vanilla: nothing, the surface shaders show the environment map there).
+#include "../materials/parallax_shadow.hlsli"
 #include "../shared.h"
 
 #ifndef WATER_TRACE_STEPS
@@ -31,6 +33,9 @@ SamplerState g_SamplerReflection_s : register(s1);
 Texture2D<float4> g_SamplerHierarchicalZ : register(t0);
 Texture2D<float4> g_SamplerReflection : register(t1);
 Texture2D<float4> g_WaterNormal : register(t20);  // mod: world space, waves included, a = 0: none
+TextureCube<float4> g_Sky : register(t21);        // mod: water_sky.hpp, a = 0: none
+Texture2D<float4> g_GBuffer3 : register(t22);     // mod: of the opaque scene, here the ground below the water
+SamplerState g_Sky_s : register(s15);             // linear, with mips
 
 float LinearDepth(float z) {
   return (g_CameraParameter[16].z * z + g_CameraParameter[16].w) / (g_CameraParameter[17].z * z + g_CameraParameter[17].w);
@@ -57,6 +62,10 @@ void main(
   float2 start_uv = uv * resolution_scale;
   float3 start = ProjectView(v3.xyz);
 
+  // mod: interleaved gradient noise of the pixel position (vanilla fed it the scaled uv, which
+  // barely changes between neighbors and showed as banding).
+  float jitter = frac(52.9829189f * frac(dot(v0.xy, float2(0.06711056f, 0.00583715f)))) * 0.5f + 0.5f;
+
   // mod: the normal with the waves, bilinear: the texture has the full resolution. Hair and glass are in it
   // too: anything over 60 degrees off is not the water.
   float3 wave_normal = normal;
@@ -65,7 +74,32 @@ void main(
     float3 world_normal = normalize(packed_normal.xyz * 2.f - 1.f);
     float3 view_normal = float3(dot(g_CameraParameter[0].xyz, world_normal), dot(g_CameraParameter[1].xyz, world_normal),
                                 dot(g_CameraParameter[2].xyz, world_normal));
-    if (dot(view_normal, normal) > 0.5f) wave_normal = normalize(lerp(normal, view_normal, CUSTOM_WATER_WAVES));
+    if (dot(view_normal, normal) > 0.5f) {
+      // The game's wave maps do not average out to flat water. Far away only their average is left, and at a small
+      // angle it alone moves the reflections off the shore or turns them over. So there the average along the row
+      // (water at about the same distance) is taken out. Only of the water: characters stand in the row too, with their
+      // hair and feathers in the texture. They are nearer, or tilted more than far waves (25 degrees).
+      float far_weight = 1.f - smoothstep(0.1f, 0.35f, abs(dot(normal, to_camera)));
+      if (far_weight > 0.f) {
+        float4 average = 0.f;
+        [unroll]
+        for (int tap = -4; tap <= 4; ++tap) {
+          float2 tap_uv = start_uv + float2((tap + jitter - 0.75f) * 0.015f * resolution_scale.x, 0.f);
+          float4 tap_normal = g_WaterNormal.SampleLevel(g_SamplerReflection_s, tap_uv, 0.f);
+          float tap_depth = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, tap_uv, start_level).x;
+          tap_normal.xyz = normalize(tap_normal.xyz * 2.f - 1.f);
+          if (tap_normal.a > 0.5f && dot(tap_normal.xyz, world_normal) > 0.9f && tap_depth < start.z * 1.02f
+              && tap_uv.x > 0.f && tap_uv.x < resolution_scale.x) {
+            average += float4(tap_normal.xyz, 1.f);
+          }
+        }
+        average /= max(average.w, 1.f);
+        float3 view_average = float3(dot(g_CameraParameter[0].xyz, average.xyz), dot(g_CameraParameter[1].xyz, average.xyz),
+                                     dot(g_CameraParameter[2].xyz, average.xyz));
+        view_normal = normalize(view_normal - (view_average - normal * dot(view_average, normal)) * far_weight);
+      }
+      wave_normal = normalize(lerp(normal, view_normal, CUSTOM_WATER_WAVES));
+    }
   }
   float3 reflected = reflect(-to_camera, wave_normal);
   // mod: a wave tilted away sends the ray into the water, where the next wave reflects it up again.
@@ -85,9 +119,6 @@ void main(
   int2 start_pixel = int2(start_uv * g_ScreenParameter[0].xy);
   int2 end_pixel = int2((uv * resolution_scale + ray.xy) * g_ScreenParameter[0].xy);
   int2 pixel_delta = abs(end_pixel - start_pixel);
-  // mod: interleaved gradient noise of the pixel position (vanilla fed it the scaled uv, which
-  // barely changes between neighbors and showed as banding).
-  float jitter = frac(52.9829189f * frac(dot(v0.xy, float2(0.06711056f, 0.00583715f)))) * 0.5f + 0.5f;
   float3 pixel_step = ray * (jitter / (float)max(max(pixel_delta.x, pixel_delta.y), 1));
 
   // Hi-Z walk: step 2^(level + 1) pixels at the current level; in front of the cell: advance and
@@ -157,6 +188,8 @@ void main(
   hit_view /= hit_view.w;
   if (dot(hit_view.xyz - v3.xyz, up) < -0.3f) confidence = 0.f;
 
+  const bool found = confidence > 0.f;
+
   // Fade over the outer 5 % of the screen height around the edges.
   float2 from_center = abs(position.xy - resolution_scale * 0.5f);
   confidence *= 1.f - saturate((max(from_center.x, from_center.y) - resolution_scale.y * 0.45f) / (resolution_scale.y * 0.05f));
@@ -171,4 +204,26 @@ void main(
   o0.rgb = color;
   // mod: fade by the steps used only over the last quarter (vanilla: past half).
   o0.a = confidence * saturate(4.f - 4.f * (float)steps / (float)WATER_TRACE_STEPS);
+
+  // mod: the sky in place of what is missing. Certain where the ray leaves the screen in front of the sky:
+  // what stands there ends below. Else something may be above the screen's edge: as open as the ground below the
+  // water is to the sky (the game's own value, baked into the meshes), and not near the horizon (coasts, mountains).
+  float3 sky_direction = mul(reflected, float3x3(g_CameraParameter[0].xyz, g_CameraParameter[1].xyz, g_CameraParameter[2].xyz));
+  float4 sky = g_Sky.Sample(g_Sky_s, sky_direction);
+  if (CUSTOM_WATER_SKY > 0.f && sky.a > 0.f && sky_direction.y > 0.f) {
+    float sky_seen = 0.f;
+    if (reflected.z < 0.f) {
+      float2 exit = start_uv + direction_uv * (ray_length * 0.98f);
+      [unroll]
+      for (int tap = -2; tap <= 2; ++tap) {
+        float2 tap_uv = clamp(exit + float2(tap * 0.01f, 0.f) * resolution_scale, 0.f, resolution_scale * 0.999f);
+        sky_seen += (g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, tap_uv, start_level).x <= 0.f ? 0.2f : 0.f);
+      }
+    }
+    bool has_ground = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, start_uv, start_level).x > 0.f;
+    float open = (has_ground ? smoothstep(0.2f, 0.8f, LoadSkyVisibility(g_GBuffer3, start_uv)) : 1.f)
+                 * smoothstep(0.05f, 0.35f, sky_direction.y);
+    float missing = lerp((found ? 0.f : open), 1.f - confidence, sky_seen) * CUSTOM_WATER_SKY;
+    o0 += float4(sky.rgb, 1.f) * missing;
+  }
 }

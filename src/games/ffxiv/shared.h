@@ -170,6 +170,10 @@ struct ShaderInjectData {
   float custom_snow_level;      // 0..1, set by the addon: how deep the snow lies
   float custom_parallax_height;  // 0..1, set by the addon: how much puddles and snow follow the relief, 0: not written
   float custom_water_waves;     // 0..1, how much the waves bend the water reflections
+  float custom_water_sky;       // 0..1, the real sky in the water reflections instead of the environment map
+  float custom_pad_0;
+  float custom_pad_1;
+  float custom_pad_2;
 };
 
 #ifdef __cplusplus
@@ -310,6 +314,7 @@ cbuffer shader_injection : register(b13) {
 #define CUSTOM_SSR_FAST_ROUGH      shader_injection.custom_ssr_fast_rough
 #define CUSTOM_WATER_REFLECTION_SHARPNESS shader_injection.custom_water_reflection_sharpness
 #define CUSTOM_WATER_WAVES         shader_injection.custom_water_waves
+#define CUSTOM_WATER_SKY           shader_injection.custom_water_sky
 #define CUSTOM_SCENE_CAPTURE       shader_injection.custom_scene_capture
 #define CUSTOM_PRISM_PRIMARIES     shader_injection.custom_prism_primaries
 #define CUSTOM_BLOOM_GLARE         shader_injection.custom_bloom_glare

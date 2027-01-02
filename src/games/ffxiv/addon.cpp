@@ -81,7 +81,7 @@ void OnToneMapDrawn(reshade::api::command_list* cmd_list) {
 
 bool OnToneMapDraw(reshade::api::command_list* cmd_list) {
   debug_views::OnDraw(cmd_list);
-  water_reflections::OnToneMapDraw(cmd_list);  // clears t20, which the motion blur binds next
+  water_reflections::OnToneMapDraw(cmd_list);  // clears t20 to t22, which the motion blur binds next
   motion_blur::OnToneMapDraw(cmd_list);
   return true;
 }
@@ -156,6 +156,7 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
                     ao_full::CompositeBentNormalView(cmd_list));
   parallax::OnCompositeDraw(cmd_list, composite::state.bound);
   puddles::OnBackgroundCompositeDraw(cmd_list);
+  water_reflections::OnBackgroundCompositeDraw(cmd_list);
   rain_light::OnBackgroundCompositeDraw(cmd_list);
   return true;
 }
@@ -350,13 +351,24 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     GAME_SSR_ENTRY(0x79367196),  // blend onto the scene
 #undef GAME_SSR_ENTRY
     // Water reflections (half resolution chain: mask 0x5F3C7F36, trace, 2x blur, mix; the water
-    // surface shaders read the result). Trace and mix are the mod's while Water Reflections is on.
+    // surface shaders read the result). Trace and mix are the mod's while Water Reflections is on,
+    // the mask only with Water Sky.
+    {0x5F3C7F36, {.crc32 = 0x5F3C7F36, .code = __0x5F3C7F36, .on_replace = &water_reflections::OnReplaceMask}},
 #define WATER_TRACE_ENTRY(crc) \
   {crc, {.crc32 = crc, .code = __##crc, .on_replace = &water_reflections::OnReplace, .on_draw = &water_reflections::OnTraceDraw}}
     WATER_TRACE_ENTRY(0x5901A900),  // 64 steps
     WATER_TRACE_ENTRY(0xC7460E51),  // 32 steps (lower setting)
 #undef WATER_TRACE_ENTRY
-    {0x8DBE0BBF, {.crc32 = 0x8DBE0BBF, .code = __0x8DBE0BBF, .on_replace = &water_reflections::OnReplace}},
+    {0x8DBE0BBF,
+     {
+         .crc32 = 0x8DBE0BBF,
+         .code = __0x8DBE0BBF,
+         .on_replace = &water_reflections::OnReplace,
+         .on_drawn = &water_reflections::OnMixDrawn,
+     }},
+    // The sky (not replaced): drawn once more for the water.
+    {0xBA613B73, {.crc32 = 0xBA613B73, .on_drawn = &water_reflections::OnSkyDrawn}},
+    {0xBAB25431, {.crc32 = 0xBAB25431, .on_drawn = &water_reflections::OnSkyDrawn}},  // two textures
     // The water into the second G-buffer (not replaced): its normals have the waves for the trace.
 #define WATER_NORMAL_ENTRY(crc) {crc, {.crc32 = crc, .on_drawn = &water_reflections::OnWaterDrawn}}
     WATER_NORMAL_ENTRY(0x700EF5F3),

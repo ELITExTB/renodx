@@ -3,6 +3,17 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Added
+- **Water Sky** (Reflections, with Water Reflections on): water reflects the real sky with its clouds, with the
+  full waves, also when you look down at it. Before, it showed a blurred environment map wherever the reflections
+  found nothing on screen. In caves and under roofs that one stays. Stars, moon and sun are not in the reflected sky.
+  100 by default, 0 = as before.
+
+### Fixed
+- **Water Waves**: far reflections no longer come loose from the shore or turn upside down at some camera angles.
+
 ## 1.17.0
 
 ### Added

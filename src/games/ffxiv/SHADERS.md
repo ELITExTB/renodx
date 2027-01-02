@@ -40,7 +40,12 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x57A9C406 | ps | Fog | fullscreen fog (vs 0x9A5C99E7) | replaced |
 | 0xDB1A07BF | ps | Fog | fullscreen fog variant (no sky texture / volume map) | replaced |
 | 0x9A5C99E7 | vs | Fog | fog's vertex shader | known |
-| 0xBA613B73 | ps | Fog | sky color target the fog reads (t1) | known |
+| 0xBA613B73 | ps | Fog | sky color target the fog reads (t1), drawn once more for Water Sky | hooked |
+| 0xBAB25431 | ps | Fog | sky color with two textures (transitions, in no trace) | hooked |
+| 0x1F6933D8 | ps | Sky | clouds, drawn once more for Water Sky | hooked |
+| 0x3142D05D | ps | Sky | clouds with two textures (in no trace) | hooked |
+| 0x94CB17DE | ps | Sky | clouds near the horizon, drawn once more for Water Sky | hooked |
+| 0xE58E40CD | ps | Sky | clouds near the horizon with two textures (in no trace) | hooked |
 | 0x9BDF8B36 | ps | SSR | normal + roughness buffer for the game's SSR (water reads it) | known |
 | 0xDA88B885 | ps | SSR | game SSR: specular weight | skipped |
 | 0xD6B8B50C | ps | SSR | game SSR: Hi-Z trace | skipped |
@@ -49,7 +54,7 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x047B47EE | ps | SSR | game SSR: clear | known |
 | 0xBE761260 | ps | SSR | game SSR: resolve by roughness | skipped |
 | 0x79367196 | ps | SSR | game SSR: blend onto the scene | skipped |
-| 0x5F3C7F36 | ps | Water | water reflection mask (depth test against Hi-Z) | known |
+| 0x5F3C7F36 | ps | Water | water reflection mask (depth test against Hi-Z), the mod's with Water Sky (`WaterReflectionMask`) | replaced |
 | 0x5901A900 | ps | Water | water reflection trace, 64 steps (`WaterReflectionTrace`) | replaced |
 | 0xC7460E51 | ps | Water | water reflection trace, 32 steps (lower setting) | replaced |
 | 0x9A2EEC52 | ps | Water | water reflection blur | known |

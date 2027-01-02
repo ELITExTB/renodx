@@ -1887,7 +1887,20 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Screen Space Reflections",
         .tooltip = "How much the waves bend the water reflections: they break up and stretch towards you on moving\n"
                    "water and stay clear on calm water. 0 = vanilla, which reflects as if the water was flat.\n"
-                   "What a ray doesn't find on screen keeps the game's environment map with its weaker waves.",
+                   "What a ray doesn't find on screen: see Water Sky.",
+        .max = 100.f,
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionSky",
+        .binding = &shader_injection.custom_water_sky,
+        .default_value = 100.f,
+        .label = "Water Sky",
+        .section = "Screen Space Reflections",
+        .tooltip = "Reflects the real sky with its clouds in the water, with the full waves. 0 = vanilla, which shows\n"
+                   "a blurred environment map. Under roofs and in caves that one stays. Stars, moon and sun are not\n"
+                   "in the reflected sky.",
         .max = 100.f,
         .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
         .parse = [](float value) { return value * 0.01f; },
