@@ -44,13 +44,19 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   (Add a `## Unreleased` heading above the last release first if there is none; the heading must
   be on its own line, the release workflow matches `^## <version>`.)
 - **Releases:** rename `## Unreleased` to the version, push; the release (tag `ffxiv-vX.Y.Z`,
-  target `ffxiv-modernize`) is created on GitHub by hand with that section as notes. Tag pushes
-  from automation are blocked. The new tag starts `.github/workflows/release-ffxiv.yml`, which
+  target `ffxiv-modernize`) is created on GitHub by hand with that section as notes, or the tag is pushed
+  (worked from the agent session for 1.18.0, only after Tom's yes). The new tag starts `.github/workflows/release-ffxiv.yml`, which
   writes `release_version.h` from the tag (the version the Info page shows and the update check
   compares), builds the addon and attaches `renodx-ffxiv.addon64` / `.pdb` to the release (and rewrites the
   notes from the CHANGELOG section plus a link to the README at that tag), no manual build needed. The
   workflow neither builds nor attaches the three shader packs (`renodx\*.pak`; they need the shader dump):
-  build them locally and attach them to the release by hand. If the branch already has newer
+  build them locally and attach them to the release by hand.
+  The section starts with a line `**Shader packs:**` above `### Added`: each pack's version (as on the Info page, from
+  `core/shader_pack_abi.hpp`) and since which release it is unchanged, so that people see whether they have to
+  download it. Compare the SHA-256 of `build/Release/renodx/*.pak` with the last release's files (`digest` in the GitHub
+  API): a changed file needs a higher `pack_version`. `renodx-ffxiv.zip`, also by hand: the addon from the new
+  release (the local one says "dev build"), the packs and the current `README.md` (1.17.0 and 1.18.0 had 1.16.0's).
+  If the branch already has newer
   commits, the tag must point at the release commit: the release form's target list only shows
   the default branch, so push a helper branch at that commit and pick it (deleted afterwards by hand on GitHub:
   deleting remote branches from the agent session is blocked like tag pushes).

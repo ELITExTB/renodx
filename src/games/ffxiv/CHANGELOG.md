@@ -5,6 +5,9 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## 1.18.0
 
+**Shader packs:** materials v2.1, point lights v2.1, parallax v2.1. Unchanged since 1.16.0: if you have them, only
+replace `renodx-ffxiv.addon64`.
+
 ### Added
 - **Water Sky** (Reflections, with Water Reflections on): water reflects the real sky with its clouds and, at night,
   its stars, with the full waves, also when you look down at it. Before, it showed a blurred environment map wherever
