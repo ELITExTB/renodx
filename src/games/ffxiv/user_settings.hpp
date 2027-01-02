@@ -691,6 +691,7 @@ inline void ApplyAuthorsChoice() {
       {"DepthOfField", 1.f},
       {"DepthOfFieldSize", 400.f},
       {"DepthOfFieldLens", 0.f},
+      {"DepthOfFieldFullResolution", 1.f},
       {"MotionBlur", 1.f},
       {"MotionBlurCamera", 0.f},
       {"MotionBlurObject", 100.f},
@@ -1424,6 +1425,16 @@ inline renodx::utils::settings::Settings settings = {
                    "Ring: rings with a dark middle, like a mirror telephoto lens. Blurred edges look doubled.",
         .labels = {"Circle", "Anamorphic Oval", "Ring"},
         .is_enabled = []() { return dof::setting_type != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "DepthOfFieldFullResolution",
+        .binding = &dof::setting_full_resolution,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Full Resolution Edges",
+        .section = "Depth of Field",
+        .tooltip = "Cutscenes, Vanilla and Bokeh: decides for every pixel how blurred it is instead of for every fourth.\n"
+                   "Without it characters in front of a blurred background have jagged edges. Off = vanilla.",
     },
     new renodx::utils::settings::Setting{
         .key = "MotionBlur",
@@ -2413,6 +2424,7 @@ inline void OnPresetOff() {
       {"RemoveCutsceneLetterbox", 0.f},
       {"RenderReShadeBeforeUI", 0.f},
       {"DepthOfField", 0.f},
+      {"DepthOfFieldFullResolution", 0.f},
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},
       {"BRDFDiffuse", 0.f},

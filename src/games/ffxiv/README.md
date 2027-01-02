@@ -132,6 +132,7 @@ settings, or the group pose's own setting).
 | Depth of Field | Vanilla | *Vanilla*: the game's blur. *Bokeh*: discs like a lens, in HDR: lamps and the sun keep their light and become bright discs (after Jimenez, Call of Duty: Advanced Warfare, own implementation). |
 | Bokeh Size *(Bokeh)* | 100 | Size of the discs, 100 = as wide as the game's blur. |
 | Lens Shape *(Bokeh)* | Circle | Shape of the discs, best seen on lamps. *Circle*: an ordinary lens. *Anamorphic Oval*: upright ovals like in widescreen films, half as wide as high. *Ring*: rings with a dark middle, like a mirror telephoto lens. Blurred edges look doubled. |
+| Full Resolution Edges | On | Cutscenes, with *Vanilla* and *Bokeh*: decides for every pixel how blurred it is instead of for every fourth. Without it characters in front of a blurred background have jagged edges. Off = vanilla. |
 
 ### Motion blur
 

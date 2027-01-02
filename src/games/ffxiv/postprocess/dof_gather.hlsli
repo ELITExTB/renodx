@@ -10,6 +10,7 @@
 SamplerState s_linear_clamp : register(s15);
 Texture2D<float4> t_color : register(t20);  // dof_prefilter, all mips
 Texture2D<float2> t_tiles : register(t21);  // dof_dilate
+Texture2D<float4> t_background : register(t23);  // dof_prefilter, all mips: what is behind the focus (DofMergeBackground)
 RWTexture2D<float4> u_behind : register(u0);
 RWTexture2D<float4> u_front : register(u1);
 
@@ -82,15 +83,18 @@ void main(uint2 pixel : SV_DispatchThreadID) {
   float4 behind = 0.f;
   float4 front = 0.f;
 
+  const float4 background = t_background.Load(uint3(pixel, 0u));
+  const float background_radius = background.a * DOF_FAR_RADIUS;
   [branch]
-  if (center.a > DOF_MIN_COC) {
-    const uint rings = RingCount(center.a);
-    const float spacing = center.a / (rings + 0.5f);
-    const float level = GatherLevel(center.a, spacing);
+  if (background_radius > DOF_MIN_COC) {
+    const uint rings = RingCount(background_radius);
+    const float spacing = background_radius / (rings + 0.5f);
+    const float level = GatherLevel(background_radius, spacing);
     const float2 last = LastPosition(level);
     // The center at the samples' level too, else a small light leaves a bright dot in the middle of its disc.
-    const float4 middle = t_color.SampleLevel(s_linear_clamp, min(position, last) / texture_size, level);
-    behind = float4((middle.a > 0.5f * center.a ? middle.rgb : center.rgb), 1.f);
+    const float4 middle = t_background.SampleLevel(s_linear_clamp, min(position, last) / texture_size, level);
+    behind = (middle.a > 0.5f * background.a ? middle : background);
+    behind /= behind.a;
 #ifdef DOF_DONUT
     // In the hole: only for where everything around is sharp.
     behind *= 0.0001f;
@@ -98,10 +102,11 @@ void main(uint2 pixel : SV_DispatchThreadID) {
     for (uint ring = 1u; ring <= rings; ++ring) {
       for (uint i = 0u; i < 8u * ring; ++i) {
         const float2 uv = min(position + RingOffset(ring, i, spacing), last) / texture_size;
-        const float4 color = t_color.SampleLevel(s_linear_clamp, uv, level);
+        const float4 color = t_background.SampleLevel(s_linear_clamp, uv, level);
         // What is farther away doesn't blur over what is closer. Smaller discs aren't made brighter for their size:
         // at the edge of something sharp that gave it a halo.
-        behind += float4(color.rgb, 1.f) * RingCoverage(ring, min(color.a, center.a) / spacing);
+        const float radius = min(color.a * DOF_FAR_RADIUS, background_radius);
+        behind += float4(color.rgb / max(color.a, 0.000001f), 1.f) * RingCoverage(ring, radius / spacing);
       }
     }
     behind /= behind.a;

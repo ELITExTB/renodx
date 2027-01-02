@@ -89,7 +89,8 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x3D589EAB | vs | Weather | falling leaves (21 to 34 draws of 1 or 2 instances) and the weather of a cutscene (9 draws of 700), ps 0xF0646FCC: like the flakes, but with the sun's shadows | known |
 | 0x21A32293 | vs | Weather | splashes of the rain on the ground (ps 0x42925445 rings, 0x4336CDBF) | known |
 | 0x4C699FFE | cs | Motion | velocity buffer (full res), first pass after the G-buffer (rain puddles behind it) | hooked |
-| 0x8B24E473 | ps | Depth of field | cutscenes: color with the blur strength in the alpha (0.5 sharp) | hooked |
+| 0x56524F7F | ps | Depth of field | half res view depth, closest of four, packed into two 8 bit channels; the cutscenes' blur strength reads it | hooked |
+| 0x8B24E473 | ps | Depth of field | cutscenes: color with the blur strength in the alpha (0.5 sharp) (`DofCutsceneCoc`) | replaced |
 | 0xDAF7FF4C | ps | Depth of field | cutscenes: near / far split, quarter res | hooked |
 | 0xA844A267 | ps | Depth of field | cutscenes: far blur, 4 taps (a plain filter, also seen without the near / far split) | hooked |
 | 0xBE150F02 | ps | Depth of field | cutscenes: near blur, 16 taps | hooked |

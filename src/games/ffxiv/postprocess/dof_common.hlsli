@@ -36,4 +36,17 @@ float4 DofMerge(float4 samples[4]) {
   return float4(color / weight_sum, coc);
 }
 
+// The same for the background: only of what is behind the focus, so nothing sharp gets into its blur and it reaches up to
+// the edge in front of it. Color times alpha, alpha: coc as a share of DOF_FAR_RADIUS (half floats), 0 without any.
+float4 DofMergeBackground(float4 samples[4]) {
+  static const float NONE = 65536.f;
+  [unroll]
+  for (uint i = 0u; i < 4u; ++i) {
+    samples[i].a = (samples[i].a > DOF_MIN_COC ? samples[i].a : NONE);
+  }
+  const float4 merged = DofMerge(samples);
+  const float alpha = (merged.a < NONE ? merged.a / DOF_FAR_RADIUS : 0.f);
+  return float4(merged.rgb * alpha, alpha);
+}
+
 #endif  // SRC_GAMES_FFXIV_POSTPROCESS_DOF_COMMON_HLSLI_

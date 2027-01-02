@@ -953,6 +953,24 @@ Open, not changed:
     than `DofShare` says (the surroundings fall back to the front's own color). Neither was seen in a cutscene. A small
     sharp figure (1 % of the picture) doesn't count as a focus. The front's share costs at most 0.08 ms in the gather
     (3440x1440, all in front, Bokeh Size 400); one filtered sample instead of two loads was slower (0.50 to 0.45 ms).
+  - **Full Resolution Edges (Jan 2, 2027, `DofCutsceneCoc_0x8B24E473`)**: in cutscenes everything sharp in front of a
+    blurred background had steps of two pixels, with the game's blur too, DLSS on or off. `0x8B24E473` takes the distance
+    from a half res view depth (`0x56524F7F`: full res depth t0, and the closest of four from `0x18A005E9`) with a linear
+    filter. Now it reads that t0 itself, with a copy of `cViewDepthFactor`. That depth starts as a copy of the scene's
+    (`0xC47369C6`) and gets water, hair and glass, so the half res one isn't needed. If the capture is missing or its size
+    differs from the color's, the game's shader draws. Outside the game, with the game's compiled shaders and two edges
+    as in Liam's screenshots: amplitude of the two pixel steps 0.35 and 0.40 px with the game's mask (0.30 and 0.44 in
+    the screenshots), 0.00 with the new one. In game with Bokeh (Liam, Erenville cutscene): the edges are gone, 0.30 and
+    0.29 px without, 0.08 and 0.06 px with it, as without depth of field. Gone with the game's blur too (Liam, by eye).
+    The group pose (`0x0AE6FB29`) reads a raw depth, not the packed half res one, and Liam sees no such edges there; the
+    size of that depth isn't confirmed (no trace).
+  - **Background alone (Jan 2, 2027, `DofMergeBackground`)**: in a half res pixel with something sharp the closest
+    decided, so its color got into the blur behind it (an edge up to 2.4 px wider) and narrow gaps stayed sharp (80 % of
+    the background between strands 2.5 px apart). The prefilter now also writes only what is behind the focus,
+    premultiplied with its coc, with mips of its own; the gather blurs that. In the same test the edge stays within 0.05 px
+    and no gap stays sharp; a white picture stays white and a light keeps its energy, the group pose too. No measurable
+    cost (RTX 4090, 4.9 megapixels, 0.27 ms before the composite at radius 34). Vanilla's own quarter res blur still has
+    that halo.
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
   the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no

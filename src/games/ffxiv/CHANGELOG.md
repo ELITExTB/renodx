@@ -24,6 +24,11 @@ Before a release, `## Unreleased` is renamed to the version.
   experimental. Snow Cover still is.
 
 ### Fixed
+- **Depth of field in cutscenes**: characters in front of a blurred background had jagged edges, in vanilla too. The game
+  decides how blurred a pixel is at half the resolution, now every pixel has its own (**Full Resolution Edges** on the
+  Blur page, on by default, also with Depth of Field on Vanilla).
+- **Bokeh depth of field**: the colors of something sharp no longer get into the blur around it, and the background
+  between fine strands of hair is blurred too.
 - The preset **Off** left **Water Reflections**, **Remove Cutscene Letterbox** and **ReShade Before UI** on.
 
 ## 1.18.0
