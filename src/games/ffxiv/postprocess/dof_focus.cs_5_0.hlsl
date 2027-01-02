@@ -22,8 +22,8 @@ void main(uint2 thread : SV_GroupThreadID, uint index : SV_GroupIndex) {
   const float2 scale = float2((DOF_SIZE + 1u) / 2u) / (THREADS * SAMPLES);
   for (uint i = 0u; i < SAMPLES * SAMPLES; ++i) {
     const uint2 cell = thread * SAMPLES + uint2(i % SAMPLES, i / SAMPLES);
-    // Every row shifted by the golden ratio: an upright edge moving through the picture crosses them one by one.
-    const float coc = t_color.Load(uint3((cell + float2(frac(cell.y * 0.618034f), 0.5f)) * scale, 0u)).a;
+    // Rows and columns shifted by the golden ratio: an edge moving through the picture crosses them one by one.
+    const float coc = t_color.Load(uint3((cell + frac(cell.yx * 0.618034f)) * scale, 0u)).a;
     const float strength = saturate(abs(coc) / max((coc < 0.f ? DOF_NEAR_RADIUS : DOF_FAR_RADIUS), 0.0001f));
     const float bin = strength * (DOF_FOCUS_SIZE - 1u);
     const uint first = (uint)bin;

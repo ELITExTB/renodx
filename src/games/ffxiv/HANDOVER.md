@@ -896,6 +896,13 @@ Open, not changed:
     the same as 1.17.0 from a strength of 0.2 on, no jumps while the sharp part leaves the picture, 0.06 ms. In game:
     figures keep 93 to 101 % of vanilla's detail at Bokeh Size 100 and 400; Tom: looks good, also the scene with a
     real focus. The group pose is untouched (same compiled shaders), there the player sets the focus.
+    Balthasar's review, checked: the samples were shifted in x only, so a level edge (2 % of the picture sharp) changed
+    the share by up to 32 points from one pixel to the next, now in both directions and at most 7. Known, left as it
+    is: a veil in front of the focus is blended in linear light (`dof_gather` only keeps color and coverage), lamps there
+    have a brighter halo than behind it, textures look the same; and between veil and lens it is blurred a bit more
+    than `DofShare` says (the surroundings fall back to the front's own color). Neither was seen in a cutscene. A small
+    sharp figure (1 % of the picture) doesn't count as a focus. The front's share costs at most 0.08 ms in the gather
+    (3440x1440, all in front, Bokeh Size 400); one filtered sample instead of two loads was slower (0.50 to 0.45 ms).
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
   the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no
