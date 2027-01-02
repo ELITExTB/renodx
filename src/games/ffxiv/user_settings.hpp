@@ -656,6 +656,111 @@ inline renodx::utils::settings::Setting* SkyOcclusionQualitySetting(float mode) 
   });
 }
 
+// The button "Author's Choice": Tom's own preset. Only the modes it uses (PsychoV, Convolution, CORTAO), the others keep
+// their values. Left to the user: brightness, letterbox, ReShade Before UI and the global settings. The qualities of
+// CORTAO, SSR and GI are middle ones instead of Tom's, they depend on the GPU.
+inline void ApplyAuthorsChoice() {
+  renodx::utils::settings::UpdateSettings({
+      {"ToneMapType", 2.f},
+      {"WhitePoint", 1.f},
+      {"ColorGradeEyeAdaptation", 0.f},
+      {"ColorGradeExposure", 1.f},
+      {"PsychoVMidtones", 50.f},
+      {"PsychoVFlare", 0.f},
+      {"PsychoVConeBleach", 0.f},
+      {"ColorGradeHighlights", 50.f},
+      {"ColorGradeShadows", 50.f},
+      {"ColorGradeContrast", 50.f},
+      {"ColorGradeSaturation", 50.f},
+      {"ColorGradeLUTStrength", 100.f},
+      {"ColorGradeBlackFloorOffset", 0.f},
+      {"ColorGradeHueShift", 100.f},
+      {"ColorGradeHueShiftWhite", 80.f},
+      {"ColorGradeHueShiftBrightness", 100.f},
+      {"FxVignette", 0.f},
+      {"FxSharpening", 0.f},
+      {"FxFilmGrain", 20.f},
+      {"FxBloomMode", 3.f},
+      {"FxBloomConvolution", 130.f},
+      {"FxBloomGlareStrengthConvolution", 70.f},
+      {"FxBloomGlareLengthConvolution", 40.f},
+      {"FxBloomSaturationConvolution", 50.f},
+      {"FxBloomThresholdConvolution", 0.f},
+      {"FxBloomKneeConvolution", 0.f},
+      {"FxBloomRadiusConvolution", 100.f},
+      {"FogStrength", 100.f},
+      {"FogHuePreservation", 20.f},
+      {"DepthOfField", 1.f},
+      {"DepthOfFieldSize", 400.f},
+      {"MotionBlur", 1.f},
+      {"MotionBlurCamera", 0.f},
+      {"MotionBlurObject", 100.f},
+      {"MotionBlurShutter", 60.f},
+      {"MotionBlurQuality", 1.f},
+      {"AOMode", 2.f},
+      {"AOQuality", 2.f},
+      {"AOStrength", 100.f},
+      {"AORadius", 80.f},
+      {"AOSkyOcclusionOn", 1.f},
+      {"AOSkyOcclusionStrength", 30.f},
+      {"AOSkyOcclusionRange", 1024.f},
+      {"AOSkyOcclusionQuality", 1.f},
+      {"AOBackfaceBoost", 0.f},
+      {"AOSlopeCompensation", 1.f},
+      {"AOMultiBounce", 1.f},
+      {"AOBentNormals", 1.f},
+      {"AOSpecularOcclusion", 1.f},
+      {"AODebug", 0.f},
+      {"BRDFDiffuse", 3.f},
+      {"BRDFLightsOff", 0.f},
+      {"PointLightSpecular", 0.f},
+      {"PointLightSpecularScope", 0.f},
+      {"SSSEnable", 1.f},
+      {"SSSLength", 0.5f},
+      {"SSSThickness", 0.2f},
+      {"SSSStrength", 50.f},
+      {"SSSPointLights", 1.f},
+      {"SSSPointLightsMask", 0.f},
+      {"LightShafts", 20.f},
+      {"LightShaftsDebug", 0.f},
+      {"ParallaxImproved", 1.f},
+      {"ParallaxDepth", 100.f},
+      {"ParallaxShadows", 1.f},
+      {"ParallaxShadowStrength", 100.f},
+      {"GIEnable", 1.f},
+      {"GIStrength", 200.f},
+      {"GIRadius", 4.f},
+      {"GIQuality", 1.f},
+      {"GIThicknessMode", 0.f},
+      {"GIDebug", 0.f},
+      {"SSREnable", 1.f},
+      {"SSRStrength", 100.f},
+      {"SSRQuality", 1.f},
+      {"SSRMaxRoughness", 65.f},
+      {"SSRFastRoughRays", 0.f},
+      {"SSRDebug", 0.f},
+      {"WaterReflections", 1.f},
+      {"WaterReflectionSharpness", 75.f},
+      {"WaterReflectionFullResolution", 1.f},
+      {"WaterReflectionWaves", 50.f},
+      {"WaterReflectionSky", 100.f},
+      {"WaterReflectionRipples", 100.f},
+      {"RainPuddles", 1.f},
+      {"RainPuddleAmount", 30.f},
+      {"RainPuddleSize", 3.f},
+      {"RainRipples", 50.f},
+      {"RainDryUnderCover", 1.f},
+      {"RainPuddleDebug", 0.f},
+      {"RainLight", 200.f},
+      {"SnowCover", 1.f},
+      {"SnowAmount", 100.f},
+      {"WeatherFollowRelief", 70.f},
+      {"ReactivePupils", 1.f},
+      {"PupilStrength", 50.f},
+  });
+  ApplyDerivedSettings();
+}
+
 inline renodx::utils::settings::Settings settings = {
     new renodx::utils::settings::Setting{
         .key = "SettingsMode",
@@ -1367,7 +1472,7 @@ inline renodx::utils::settings::Settings settings = {
         .key = "AOMode",
         .binding = &shader_injection.custom_ao_mode,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
-        .default_value = 2.f,
+        .default_value = 0.f,
         .label = "Ambient Occlusion",
         .section = "Ambient Occlusion",
         .tooltip = "Vanilla: the game's XeGTAO (horizon based); Resolution Full runs it at full resolution (Advanced).\n"
@@ -1546,7 +1651,7 @@ inline renodx::utils::settings::Settings settings = {
         .key = "BRDFDiffuse",
         .binding = &brdf_diffuse,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
-        .default_value = 3.f,
+        .default_value = 0.f,
         .label = "Diffuse BRDF",
         .section = "Lighting (Experimental)",
         .tooltip = "Diffuse shading of the sun and the point, spot and area lights.\n"
@@ -1616,7 +1721,7 @@ inline renodx::utils::settings::Settings settings = {
         .key = "SSSEnable",
         .binding = &shader_injection.custom_sss,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 1.f,
+        .default_value = 0.f,
         .label = "Contact Shadows",
         .section = "Contact Shadows",
         .tooltip = "Screen space contact shadows: short shadows of small details the shadow maps miss\n"
@@ -1910,7 +2015,7 @@ inline renodx::utils::settings::Settings settings = {
         .key = "WaterReflections",
         .binding = &water_reflections::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 1.f,
+        .default_value = 0.f,
         .label = "Water Reflections",
         .section = "Water",
         .tooltip = "Improves the game's own water reflections (needs Real-time Reflections in the game's\n"
@@ -2109,7 +2214,7 @@ inline renodx::utils::settings::Settings settings = {
         .key = "ReactivePupils",
         .binding = &pupils::setting_enabled,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 1.f,
+        .default_value = 0.f,
         .label = "Reactive Pupils",
         .section = "Characters",
         .tooltip = "Pupils narrow in bright light and widen in the dark, following the game's eye adaptation\n"
@@ -2171,9 +2276,40 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Reset All",
         .section = "Options",
         .group = "button-line-1",
+        .tooltip = "Sets this preset back to the defaults: HDR tone mapping, every other effect off or vanilla.",
         .on_change = []() {
           renodx::utils::settings::ResetSettings();
           ApplyDerivedSettings();  // ResetSettings writes the values without the change callbacks
+        },
+    },
+    new renodx::utils::settings::Setting{
+        .value_type = renodx::utils::settings::SettingValueType::CUSTOM,
+        .label = "Author's Choice",
+        .section = "Options",
+        .group = "button-line-1",
+        .tooltip = "Sets this preset to the look the mod's author plays with: nearly everything on, so it costs much more\n"
+                   "GPU time. Adjust the quality settings to your GPU afterwards.\n"
+                   "Your brightness, output, letterbox and the options on this page stay as they are.",
+        .on_draw = []() {
+          bool applied = false;
+          if (ImGui::Button("Author's Choice")) {
+            ImGui::OpenPopup("confirm");
+          }
+          if (ImGui::BeginPopup("confirm")) {
+            ImGui::TextUnformatted("This replaces the settings of the active preset.");
+            // A hotkey may have switched to the preset Off behind the popup.
+            if (ImGui::Button("Apply") && renodx::utils::settings::preset_index != 0) {
+              ApplyAuthorsChoice();
+              applied = true;
+              ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+              ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+          }
+          return applied;
         },
     },
     new renodx::utils::settings::Setting{

@@ -9,6 +9,14 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Light Shafts** (Lights, off by default): sun and moon light up the air and shine in shafts between trees and
   buildings. 100 is a good start. Where nothing casts shadows it looks like a light haze. Hair, glass and effects
   get no shafts. Costs about 0.5 ms (RX 7900 XTX, 3440x1440).
+- **Author's Choice** (Info page, next to Reset All): sets the active preset to the look the mod's author plays with,
+  nearly everything on. Brightness, output, letterbox and the options on the Info page stay as they are.
+
+### Changed
+- **New defaults**: only the HDR tone mapping (PsychoV) is on, everything else is off or vanilla. That turns off
+  CORTAO, the Hammon diffuse shading, Contact Shadows, Water Reflections and Reactive Pupils, which were on before.
+  Presets in which you ever changed a setting keep all their values. Presets you never touched, and Reset All, use
+  the new defaults: turn the effects on one by one, or use Author's Choice.
 
 ### Fixed
 - The preset **Off** left **Water Reflections** on.

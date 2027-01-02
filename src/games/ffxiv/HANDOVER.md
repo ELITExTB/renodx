@@ -151,6 +151,13 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 ### Settings and injection
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
   callbacks. `shared.h`: `ShaderInjectData` (68 floats) and the `CUSTOM_*` macros.
+- Defaults (Jan 2, 2027, Tom's decision): only the tone mapper (PsychoV) is on, every other effect off or vanilla. Give
+  new effects a default of off; the sliders behind a switch keep useful defaults. Saved presets hold every key, so
+  only presets never changed and Reset All see new defaults.
+- Author's Choice (`ApplyAuthorsChoice`): Tom's preset 1 of that day as a fixed list, but with CORTAO (he had GT-VBAO on
+  there). Only the modes it uses, with middle qualities for CORTAO, SSR and GI (they depend on the GPU);
+  brightness, letterbox, ReShade Before UI and global settings are left out. A new setting has to be added to
+  `OnPresetOff` and, with Tom's value, to this list.
 
 ### Tone mapping and grading
 - `Tonemap_0x85E777EF`: HDR tone mapping (Vanilla / None / PsychoV / RenoDRT / Prism), color grading, film grain,

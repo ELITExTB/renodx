@@ -32,8 +32,14 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
    (Ctrl, Shift, Alt allowed). The game sees the key too, so prefer combinations like Ctrl + F1.
 
 **Settings Mode** at the top switches between *Simple* (the main settings) and *Advanced* (all
-fine tuning sliders, marked *Advanced* below). Hidden sliders keep their values. **Reset All** under
-Options restores the defaults.
+fine tuning sliders, marked *Advanced* below). Hidden sliders keep their values.
+
+At first only the HDR tone mapping (PsychoV) is on, every other effect is off or vanilla. Two buttons under
+Options (Info page) set the active preset at once:
+- **Author's Choice**: the look the mod's author plays with, nearly everything on. Costs much more GPU time,
+  adjust the quality settings to your GPU afterwards. Peak, game and UI brightness, output, the letterbox, ReShade
+  Before UI and the options on the Info page stay as they are.
+- **Reset All**: back to the defaults, brightness too.
 
 Works with Dalamud (use scRGB output, see below), DLSS through OptiScaler and gpose.
 
@@ -147,7 +153,7 @@ Vanilla keeps its own Resolution and Sky Occlusion settings (strength, radius an
 
 | Setting | Default | What it does |
 |---|---|---|
-| Ambient Occlusion | CORTAO | *Vanilla*: the game's XeGTAO (at Full resolution the same algorithm in the mod's own passes). *GT-VBAO*: visibility bitmask AO, objects have a thickness so light passes behind thin ones (no dark halos). *CORTAO*: screen space ray traced AO against circular occluders (Daniel Isheden), always full resolution. |
+| Ambient Occlusion | Vanilla | *Vanilla*: the game's XeGTAO (at Full resolution the same algorithm in the mod's own passes). *GT-VBAO*: visibility bitmask AO, objects have a thickness so light passes behind thin ones (no dark halos). *CORTAO*: screen space ray traced AO against circular occluders (Daniel Isheden), always full resolution. |
 | Resolution *(Advanced)* | Vanilla Half, GT-VBAO Full | Vanilla and GT-VBAO each keep their own. *Half*: inside the game's passes, like vanilla. *Full*: the mod's own full resolution passes (main, denoise, temporal); Vanilla Full looks a little finer than the game's AO and costs more. Falls back to Half if the game's inputs aren't found. |
 | Quality | GT-VBAO Medium, CORTAO Ultra | GT-VBAO: directions x steps (Low 4x4 … Ultra 9x12). CORTAO: occluder samples per pixel (Low 8 … Ultra 24). |
 | Strength | 100 | AO strength, 0–200 (with CORTAO, 100 is the physically based result). |
@@ -173,7 +179,7 @@ tone down artificial local specular highlights, and add contact shadows.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Diffuse BRDF | Hammon | *Lambert*: vanilla. *EON*: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024), flatter rough surfaces, more back scattering. *Proxima*: the diffuse model of The Callisto Protocol (Jimenez et al. 2023), softer light-shadow transition. *Hammon*: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering. |
+| Diffuse BRDF | Lambert | *Lambert*: vanilla. *EON*: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024), flatter rough surfaces, more back scattering. *Proxima*: the diffuse model of The Callisto Protocol (Jimenez et al. 2023), softer light-shadow transition. *Hammon*: GGX + Smith matched diffuse (Hammon 2017), the counterpart to the game's specular, with multi scattering. |
 | Lights Off (Debug) *(Advanced)* | Off | Removes the diffuse sun and point lights, to check that the replaced light shaders run. |
 | Smooth Terminator *(Advanced)* | 100 | Proxima: softens the hard edge where light turns into self shadow. |
 | Point Light Specular | 100 | Specular highlight intensity of local point, spot and area lights (100 = vanilla, 0 = off). Lowers artificial glossy blobs on non-metallic world surfaces so real SSR reflections come through cleanly, while keeping diffuse lighting, shadows, sun specular, characters/monsters, semi-transparent draws and metallic surfaces protected (metallic protection scales linearly with metallic; full at 1). |
@@ -183,7 +189,7 @@ tone down artificial local specular highlights, and add contact shadows.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Contact Shadows | On | Short screen space shadows of details the shadow maps miss (feet, furniture, stones, folds of clothing). |
+| Contact Shadows | Off | Short screen space shadows of details the shadow maps miss (feet, furniture, stones, folds of clothing). |
 | Length *(Advanced)* | 0.50 | Length in yalms. |
 | Thickness *(Advanced)* | 0.20 | Assumed object thickness. Lower = thin objects (grass, fences) cast less false shadow. |
 | Strength *(Advanced)* | 50 | Strength of the contact shadows. |
@@ -253,7 +259,7 @@ Reflections.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Water Reflections | On | Better hits for the game's own water reflections, so ships, rocks and buildings show in the water. Off = vanilla. |
+| Water Reflections | Off | Better hits for the game's own water reflections, so ships, rocks and buildings show in the water. Off = vanilla. |
 | Water Sharpness | 75 | How sharp the water reflections are. 0 = vanilla, mostly a blurred copy. |
 | Water Full Resolution | On | Traces the water reflections for every pixel instead of every fourth: finer edges, waves and stars, for more GPU time with much water in the picture (0.3 to 0.5 ms on an RX 7900 XTX at 3440x1440). Off = vanilla. |
 | Water Waves | 50 | How much the waves bend the water reflections. 0 = vanilla, as if the water was flat. |
@@ -299,7 +305,7 @@ none. Surface only: no real height and no footprints. Off by default.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Reactive Pupils | On | Pupils narrow in bright light and widen in the dark, following the game's eye adaptation (vanilla pupils never change). Works with every race, iris size and pupil shape. |
+| Reactive Pupils | Off | Pupils narrow in bright light and widen in the dark, following the game's eye adaptation (vanilla pupils never change). Works with every race, iris size and pupil shape. |
 | Pupil Strength | 50 | How strongly the pupils react. |
 
 ### Performance
