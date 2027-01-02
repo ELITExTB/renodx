@@ -1,8 +1,9 @@
-// First pass of the bokeh: half res color (linear) and coc.
+// First pass of the bokeh: half res color (linear) and coc, and the background alone.
 #include "./dof_coc.hlsli"
 
 Texture2D<float4> t_color : register(t20);  // the composite's input
 RWTexture2D<float4> u_output : register(u0);
+RWTexture2D<float4> u_background : register(u1);
 
 [numthreads(8, 8, 1)]
 void main(uint2 pixel : SV_DispatchThreadID) {
@@ -15,4 +16,5 @@ void main(uint2 pixel : SV_DispatchThreadID) {
     samples[i].a = DofCoc(samples[i].a);
   }
   u_output[pixel] = DofMerge(samples);
+  u_background[pixel] = DofMergeBackground(samples);
 }

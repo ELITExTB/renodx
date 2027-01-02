@@ -295,7 +295,15 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     .on_replace = &dof::OnReplace,                    \
     .on_draw = &dof::OnCompositeDraw<is_photo, has_front>, \
     .on_drawn = &dof::OnCompositeDrawn}}
-    {0x8B24E473, {.crc32 = 0x8B24E473, .on_draw = &dof::OnCocDraw}},  // cutscenes: blur strength (not replaced)
+    {0x56524F7F, {.crc32 = 0x56524F7F, .on_draw = &dof::OnHalfDepthDraw}},  // half res view depth (not replaced)
+    {0x8B24E473,
+     {
+         .crc32 = 0x8B24E473,
+         .code = __0x8B24E473,
+         .on_replace = &dof::OnCutsceneCocReplace,
+         .on_draw = &dof::OnCutsceneCocDraw,
+         .on_drawn = &dof::OnCutsceneCocDrawn,
+     }},  // cutscenes: blur strength, from the full res depth
     DOF_COC_ENTRY(0x0AE6FB29),   // group pose: blur strength, focus from the lens
     DOF_COC_ENTRY(0x69DE11C5),   // the same with near and far ranges
     DOF_BLUR_ENTRY(0xDAF7FF4C),  // cutscenes: near / far split
