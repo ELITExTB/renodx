@@ -10,7 +10,7 @@
 enum class ConstantStage { PIXEL, COMPUTE };
 
 // Also a buffer bound with an offset (D3D11.1). The target can't be a constant buffer, those take no partial copies
-// everywhere. False: not bound, or smaller than that.
+// everywhere. False: not bound, or the shader sees less of it than that.
 template <ConstantStage STAGE = ConstantStage::PIXEL>
 bool CopyConstants(ID3D11DeviceContext* context, UINT slot, UINT offset, UINT size, ID3D11Buffer* target,
                    UINT target_offset) {
@@ -36,7 +36,7 @@ bool CopyConstants(ID3D11DeviceContext* context, UINT slot, UINT offset, UINT si
   D3D11_BUFFER_DESC desc;
   source->GetDesc(&desc);
   const UINT begin = first_constant * 16u + offset;
-  if (begin + size > desc.ByteWidth) return false;
+  if (begin + size > desc.ByteWidth || (num_constants != 0u && offset + size > num_constants * 16u)) return false;
   const D3D11_BOX box = {.left = begin, .top = 0u, .front = 0u, .right = begin + size, .bottom = 1u, .back = 1u};
   context->CopySubresourceRegion(target, 0u, target_offset, 0u, 0u, source.Get(), 0u, &box);
   return true;

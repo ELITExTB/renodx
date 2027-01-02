@@ -9,16 +9,16 @@ StructuredBuffer<float4> g_Constants : register(t1);
 RWTexture3D<float> g_Scattered : register(u0);
 
 // Share of the light scattered per meter in clear air, and the most the game's height fog adds to it.
-static const float CLEAR_AIR = 0.001f;
+static const float CLEAR_AIR = 0.002f;
 static const float MAX_FOG = 0.005f;
 
 // The game's height fog (Fog_0x57A9C406): two layers, exp2(-density * length) is what they let through.
-float Scattering(float height) {
+float FogScattering(float height) {
   const float2 layers =
       exp2(-0.545968354f * max(float2(cExpHeightFogParam[0].y, cExpHeightFogParam[1].y), 1e-4f)
            * (height - float2(cExpHeightFogParam[0].w, cExpHeightFogParam[1].w)));
   const float density = dot(layers, float2(cExpHeightFogParam[0].z, cExpHeightFogParam[1].z));
-  return CLEAR_AIR + clamp(density * log(2.f) * saturate(cExpHeightFogParam[2].x), 0.f, MAX_FOG);
+  return clamp(density * log(2.f) * saturate(cExpHeightFogParam[2].x), 0.f, MAX_FOG);
 }
 
 [numthreads(8, 8, 1)]
@@ -39,8 +39,10 @@ void main(uint2 cell : SV_DispatchThreadID) {
     const float view_distance = SHAFT_START + depth * depth * reach;
     const float lit = g_Visibility[uint3(cell, slice)];
     const float middle = 0.5f * (previous_distance + view_distance);
-    const float passed =
-        exp(-Scattering(cFogParam[4].y + ray.y * middle) * (view_distance - previous_distance) * meters);
+    // The game's height fog only starts at a distance ([0].x): 300 m in clear weather, 20 to 50 m in fog and rain.
+    const float2 in_fog = max(float2(previous_distance, view_distance) * meters - cExpHeightFogParam[0].x, 0.f);
+    const float passed = exp(-CLEAR_AIR * (view_distance - previous_distance) * meters
+                             - FogScattering(cFogParam[4].y + ray.y * middle) * (in_fog.y - in_fog.x));
     scattered += transmittance * (1.f - passed) * 0.5f * (previous_lit + lit);
     transmittance *= passed;
     g_Scattered[uint3(cell, slice)] = scattered * CUSTOM_PASS_0;  // Light Shafts, 1 = all of it

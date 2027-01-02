@@ -10,6 +10,9 @@ Before a release, `## Unreleased` is renamed to the version.
   buildings. 100 is a good start. Where nothing casts shadows it looks like a light haze. Hair, glass and effects
   get no shafts. Costs about 0.5 ms (RX 7900 XTX, 3440x1440).
 
+### Fixed
+- The preset **Off** left **Water Reflections** on.
+
 ## 1.18.0
 
 **Shader packs:** materials v2.1, point lights v2.1, parallax v2.1. Unchanged since 1.16.0: if you have them, only

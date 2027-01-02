@@ -29,6 +29,7 @@
 #include "../core/compute_backup.hpp"
 #include "../core/copy_constants.hpp"
 #include "../core/d3d11_state_backup.hpp"
+#include "../materials/puddles.hpp"
 #include "../shared.h"
 #include "../ui/performance.hpp"
 #include "./fog.hpp"
@@ -148,12 +149,7 @@ inline bool CreateScattered(ID3D11ShaderResourceView* volume_view) {
 
 // Once whenever Debug View is turned on: what the traces don't tell, the volume's reach, the light and the fog.
 inline void LogConstants(ID3D11DeviceContext* context) {
-  if (debug_view == 0.f) {
-    state.log_age = 0u;
-    state.logged = false;
-    return;
-  }
-  if (state.logged) return;
+  if (debug_view == 0.f || state.logged) return;
   if (state.log_age == 0u) {
     auto* constants = state.constants.Get();
     if (!CopyConstants(context, 1u, 0u, 6u * REGISTER_BYTES, constants, FOG * REGISTER_BYTES)
@@ -182,7 +178,12 @@ inline void OnFogDrawn(reshade::api::command_list* cmd_list) {
   if (cmd_list->get_device() != state.device) return;
   const auto volume = std::exchange(state.volume, nullptr);
   const bool has_light = std::exchange(state.has_light, false);
-  if (!Enabled(cmd_list)) {
+  const bool enabled = Enabled(cmd_list);
+  if (!enabled || debug_view == 0.f) {
+    state.log_age = 0u;
+    state.logged = false;
+  }
+  if (!enabled) {
     state.scene = {};
     state.scattered = {};
     return;
@@ -272,9 +273,9 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 }
 
 // A scene without a fog draw (under water, loading screens) leaves nothing for the next one.
-inline void OnPresent(reshade::api::command_queue* queue, reshade::api::swapchain*, const reshade::api::rect*,
+inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain* swapchain, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
-  if (queue->get_device() != state.device) return;
+  if (swapchain != puddles::state.swapchain) return;  // another window's, may come in the middle of the scene
   state.volume.Reset();
   state.has_light = false;
 }

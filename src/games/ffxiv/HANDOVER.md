@@ -882,8 +882,8 @@ Open, not changed:
   the first pass), `0x1A231D9C` would add it up, but ran in none of 54 traces. The volume pass comes directly before
   the fog in 52 of them. Slices: uv.z = sqrt((view distance - 0.5) * InvShadowDistance), a reach of 300 and 450 m
   in the log.
-  Behind the fog draw the mod adds the lit air up along the view (`light_shafts_integrate`: clear air 0.001 per
-  meter, at most 0.005 more from the game's height fog) and puts the light over the scene in linear colors
+  Behind the fog draw the mod adds the lit air up along the view (`light_shafts_integrate`: clear air 0.002 per
+  meter, at most 0.005 more from the game's height fog, from the distance on where that starts) and puts the light over the scene in linear colors
   (`light_shafts`, Henyey-Greenstein 0.6). Color, direction and the camera come from the sun light draw, copied on the
   GPU (`core/copy_constants.hpp`, shared with the parallax shadows); the sun variants without shadows don't count.
   Under water the game draws another fog, without shafts. Water is drawn before the fog and gets them, hair, glass
@@ -894,6 +894,13 @@ Open, not changed:
   where nothing casts shadows. Debug View writes the constants to `ReShade.log` (register list in
   `light_shafts.hpp`). Ideas for stage 2: darker fog in the shade instead of light on top (less haze), strength per
   weather, steadiness; stage 3: an own, finer march.
+  Balthasar's review (Jan 2), all six points checked and fixed: Preset Off left the shafts and their Debug View on (and
+  Water Reflections, missing there for longer); the present of another window dropped the light in the middle of a scene;
+  `CopyConstants` only checked the size of the buffer, not the part bound; the log wasn't always written again; surfaces
+  closer than 0.5 m got the light of the whole first slice; the height fog counted from the camera on, while the game
+  starts it at 300 m in clear weather and 20 to 50 m in fog and rain (log). That made near air too hazy. Clear air went from 0.001 to
+  0.002 to keep the strength Tom had tested. Tested again by him: fits. Left out on purpose: the game's floor of the transmittance and the later
+  start of its own sun glow.
 - **Bokeh depth of field (Jan 2027, `postprocess/dof.hpp`, `dof_*.hlsl`), stage 1**: replaces both of the game's
   chains (listed in `dof.hpp`; cutscenes: strength around 0.5 in the alpha, group pose: signed strength, color cut
   at 10). With Bokeh the game's blur draws between the first pass and the composite are skipped and the mod draws

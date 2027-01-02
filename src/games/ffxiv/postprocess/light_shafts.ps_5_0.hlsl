@@ -29,9 +29,11 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
   const float view_distance = ShaftViewDistance(
       sDepth.SampleLevel(sDepth_s, cDynamicViewportResolutionParam[0].xy * uv, 0.f).x);
   const float slice = sqrt(saturate((view_distance - SHAFT_START) * g_Constants[SHAFT_VOLUME].w));
+  // The first slice holds all the light up to its distance, closer surfaces get their share.
+  const float scattered = g_Scattered.SampleLevel(g_LinearClamp, float3(uv, slice), 0.f)
+                          * saturate(view_distance / SHAFT_START);
   // The light's color is what a white surface facing it shows: its irradiance divided by pi.
-  const float3 light = g_Constants[SHAFT_LIGHT_COLOR].xyz
-                       * (PI * phase * g_Scattered.SampleLevel(g_LinearClamp, float3(uv, slice), 0.f));
+  const float3 light = g_Constants[SHAFT_LIGHT_COLOR].xyz * (PI * phase * scattered);
 
   const float scale = g_Constants[SHAFT_SCENE_SCALE].x;
   const float3 scene = g_Scene.Load(int3(position.xy, 0)).xyz;
