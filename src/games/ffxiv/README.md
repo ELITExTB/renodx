@@ -190,6 +190,16 @@ tone down artificial local specular highlights, and add contact shadows.
 | Point Lights | On | Also for lamps, torches, spot and area lights (interiors, night). Costs more where many lights overlap. |
 | Shadow Mask (Debug) *(Advanced)* | Off | Shows the contact shadow mask of those lights instead of their light. |
 
+### Light shafts
+
+Sun and moon light up the air and shine in shafts between trees and buildings, most when you look towards
+them. Uses the sun shadows in the air that the game computes but never shows.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Light Shafts | 0 | Strength of the light in the air. 0 = off (vanilla), 100 = a good start, up to 200. Without anything that casts shadows it looks like a light haze. |
+| Light Shafts Debug View *(Advanced)* | Off | Shows only the light of the shafts, over black, and writes their reach, the light and the fog to `ReShade.log` each time it is turned on. |
+
 ### Parallax mapping (Experimental)
 
 The game gives many floors and walls a relief (parallax occlusion mapping: stones, joints, planks).
@@ -313,6 +323,8 @@ into a CSV file next to the add-on (also with the menu closed) and shows the ave
 - Sky Occlusion needs the game's sun shadows; it has no effect where the game draws none.
 - Rain Puddles: ground and water that just came into view can still change for a moment (puddles take
   up to two seconds to settle on uneven ground, on water one can flash for a frame).
+- Light Shafts need the game's sun shadows and only come from the sun and moon, not from lamps. Hair, glass and
+  effects are drawn later and get none. There are none under water.
 - Parallax Self Shadows only come from the sun and moon, not from lamps.
 - Forward lit objects (some effects and transparent materials) don't get the new diffuse BRDF or
   contact shadows.

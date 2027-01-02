@@ -3,6 +3,13 @@
 Each release takes its notes from the section matching its tag (`ffxiv-v1.0.0` -> `## 1.0.0`).
 Before a release, `## Unreleased` is renamed to the version.
 
+## Unreleased
+
+### Added
+- **Light Shafts** (Lights, off by default): sun and moon light up the air and shine in shafts between trees and
+  buildings. 100 is a good start. Where nothing casts shadows it looks like a light haze. Hair, glass and effects
+  get no shafts. Costs about 0.5 ms (RX 7900 XTX, 3440x1440).
+
 ## 1.18.0
 
 **Shader packs:** materials v2.1, point lights v2.1, parallax v2.1. Unchanged since 1.16.0: if you have them, only

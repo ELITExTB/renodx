@@ -25,6 +25,7 @@
 #include "./materials/rain_light.hpp"
 #include "./materials/pupils.hpp"
 #include "./postprocess/dof.hpp"
+#include "./postprocess/light_shafts.hpp"
 #include "./postprocess/scene_finish.hpp"
 #include "./core/shader_injection.hpp"
 #include "./ao/sky_occlusion.hpp"
@@ -186,6 +187,7 @@ inline float ao_debug = 0.f;
 inline float gi_debug = 0.f;
 inline float ssr_debug = 0.f;
 inline float puddle_debug = 0.f;
+inline float light_shafts_debug = 0.f;
 inline float remember_preset = 0.f;  // global setting: restore the last active preset at start
 
 inline constexpr float kBloomVanilla = 0.f;
@@ -255,6 +257,7 @@ inline void ApplyDerivedSettings() {
   const bool show_debug = IsAdvancedMode();
   shader_injection.custom_ao_debug = (show_debug ? ao_debug : 0.f);
   shader_injection.custom_gi_debug = (show_debug ? gi_debug : 0.f);
+  light_shafts::debug_view = (show_debug ? light_shafts_debug : 0.f);
   shader_injection.custom_ssr_debug = (show_debug ? ssr_debug : 0.f);
   const bool has_debug_mask =
       puddle_debug == puddles::SNOW_DEBUG_VIEW ? puddles::SnowEnabled() : puddles::PuddlesEnabled();
@@ -1678,6 +1681,31 @@ inline renodx::utils::settings::Settings settings = {
         .tooltip = "Shows the contact shadow mask of the point, spot and area lights instead of their light\n"
                    "(white = lit, dark = shadowed).",
         .is_enabled = []() { return shader_injection.custom_sss != 0.f && sss_point_lights != 0.f; },
+        .on_change_value = [](float, float) { ApplyDerivedSettings(); },
+        .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "LightShafts",
+        .binding = &light_shafts::setting_strength,
+        .default_value = 0.f,
+        .label = "Light Shafts",
+        .section = "Light Shafts",
+        .tooltip = "Sun and moon light up the air and shine in shafts between trees and buildings, most when you look\n"
+                   "towards them. 0 = off (vanilla), 100 = a good start. Needs the game's shadows.\n"
+                   "Without anything that casts shadows it looks like a light haze.\n"
+                   "Hair, glass and effects are drawn later and get no shafts.",
+        .max = 200.f,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "LightShaftsDebug",
+        .binding = &light_shafts_debug,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 0.f,
+        .label = "Light Shafts Debug View",
+        .section = "Light Shafts",
+        .tooltip = "Shows only the light of the shafts, over black. Writes their reach, the light and the fog to\n"
+                   "ReShade.log each time it is turned on.",
+        .is_enabled = []() { return light_shafts::setting_strength > 0.f; },
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = &IsAdvancedMode,
     },

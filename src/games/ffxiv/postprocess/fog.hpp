@@ -23,9 +23,13 @@ using Microsoft::WRL::ComPtr;
 
 inline constexpr UINT SCENE_SLOT = 20u;
 
+struct SceneCopy {
+  ComPtr<ID3D11Texture2D> texture;
+  ComPtr<ID3D11ShaderResourceView> view;
+};
+
 struct State {
-  ComPtr<ID3D11Texture2D> scene_copy;
-  ComPtr<ID3D11ShaderResourceView> scene_copy_srv;
+  SceneCopy scene;
   bool bound = false;
 };
 
@@ -38,8 +42,8 @@ inline bool Replaced() {
 
 inline bool OnReplace(reshade::api::command_list*) { return Replaced(); }
 
-// Copies the scene target into scene_copy (recreated when its size or format changes).
-inline bool CopyScene(ID3D11DeviceContext* context) {
+// Copies the scene target into copy (recreated when its size or format changes), also for light_shafts.hpp.
+inline bool CopyScene(ID3D11DeviceContext* context, SceneCopy* copy) {
   ComPtr<ID3D11RenderTargetView> rtv;
   context->OMGetRenderTargets(1u, &rtv, nullptr);
   if (rtv == nullptr) return false;
@@ -54,11 +58,12 @@ inline bool CopyScene(ID3D11DeviceContext* context) {
   if (desc.MipLevels != 1u || desc.ArraySize != 1u || desc.SampleDesc.Count != 1u) return false;
 
   D3D11_TEXTURE2D_DESC copy_desc = {};
-  if (state.scene_copy != nullptr) state.scene_copy->GetDesc(&copy_desc);
-  if (state.scene_copy == nullptr || copy_desc.Width != desc.Width || copy_desc.Height != desc.Height
+  if (copy->texture != nullptr) {
+    copy->texture->GetDesc(&copy_desc);
+  }
+  if (copy->texture == nullptr || copy_desc.Width != desc.Width || copy_desc.Height != desc.Height
       || copy_desc.Format != desc.Format) {
-    state.scene_copy.Reset();
-    state.scene_copy_srv.Reset();
+    *copy = {};
     D3D11_RENDER_TARGET_VIEW_DESC rtv_desc;
     rtv->GetDesc(&rtv_desc);
     desc.Usage = D3D11_USAGE_DEFAULT;
@@ -72,33 +77,31 @@ inline bool CopyScene(ID3D11DeviceContext* context) {
     };
     ComPtr<ID3D11Device> native;
     context->GetDevice(&native);
-    if (FAILED(native->CreateTexture2D(&desc, nullptr, &state.scene_copy))
-        || FAILED(native->CreateShaderResourceView(state.scene_copy.Get(), &srv_desc, &state.scene_copy_srv))) {
-      state.scene_copy.Reset();
-      state.scene_copy_srv.Reset();
+    if (FAILED(native->CreateTexture2D(&desc, nullptr, &copy->texture))
+        || FAILED(native->CreateShaderResourceView(copy->texture.Get(), &srv_desc, &copy->view))) {
+      *copy = {};
       return false;
     }
   }
-  context->CopyResource(state.scene_copy.Get(), scene.Get());
+  context->CopyResource(copy->texture.Get(), scene.Get());
   return true;
 }
 
 inline bool OnDraw(reshade::api::command_list* cmd_list) {
   if (!Replaced() || injection->custom_fog_hue <= 0.f) {
     // Hue Preservation off: the copy isn't needed any more.
-    state.scene_copy.Reset();
-    state.scene_copy_srv.Reset();
+    state.scene = {};
     return true;
   }
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
-  if (!CopyScene(context)) {
+  if (!CopyScene(context, &state.scene)) {
     // The shader falls back to the vanilla color with t20 unbound: bind null (an earlier pass may
     // have left something there, e.g. the point lights' G-buffer 1).
     ID3D11ShaderResourceView* none = nullptr;
     context->PSSetShaderResources(SCENE_SLOT, 1u, &none);
     return true;
   }
-  ID3D11ShaderResourceView* view = state.scene_copy_srv.Get();
+  ID3D11ShaderResourceView* view = state.scene.view.Get();
   context->PSSetShaderResources(SCENE_SLOT, 1u, &view);
   state.bound = true;
   return true;

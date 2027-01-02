@@ -43,6 +43,7 @@
 #include "./core/d3d11_state_backup.hpp"
 #include "./postprocess/dof.hpp"
 #include "./postprocess/fog.hpp"
+#include "./postprocess/light_shafts.hpp"
 #include "./lighting/gi.hpp"
 #include "./postprocess/motion_blur.hpp"
 #include "./core/scene_capture.hpp"
@@ -161,11 +162,15 @@ bool OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
-// Sun light of the opaque scene: the G-buffers for the point lights, then the parallax sun shadows.
-template <uint32_t kGBuffer1Slot>
+// Sun light of the opaque scene: the G-buffers for the point lights, then the parallax sun shadows. Light shafts
+// only from the variants with shadows, without them the whole air would be lit.
+template <uint32_t kGBuffer1Slot, bool HAS_SHADOWS>
 bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
   light_prepass::OnSunLightDraw<kGBuffer1Slot>(cmd_list);
   parallax::OnSunLightDraw(cmd_list);
+  if constexpr (HAS_SHADOWS) {
+    light_shafts::OnSunLightDraw(cmd_list);
+  }
   return true;
 }
 
@@ -173,6 +178,11 @@ bool OnSunLightDraw(reshade::api::command_list* cmd_list) {
 bool OnFogDraw(reshade::api::command_list* cmd_list) {
   const performance::Scope scope(cmd_list, performance::FOG, fog::Replaced() && shader_injection.custom_fog_hue > 0.f);
   return fog::OnDraw(cmd_list);
+}
+
+void OnFogDrawn(reshade::api::command_list* cmd_list) {
+  fog::OnDrawn(cmd_list);
+  light_shafts::OnFogDrawn(cmd_list);
 }
 
 void OnSceneToBackBufferDrawn(reshade::api::command_list* cmd_list) {
@@ -328,8 +338,9 @@ renodx::mods::shader::CustomShaders custom_shaders = {
          .code = __0x57A9C406,
          .on_replace = &fog::OnReplace,
          .on_draw = &OnFogDraw,
-         .on_drawn = &fog::OnDrawn,
+         .on_drawn = &OnFogDrawn,
      }},
+    {0x2C139559, {.crc32 = 0x2C139559, .on_draw = &light_shafts::OnVolumeDraw}},  // sun shadow volume (not replaced)
     {0xDB1A07BF,
      {
          .crc32 = 0xDB1A07BF,
@@ -398,7 +409,7 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xF6E81A1B),  // Fullscreen gamma + filter LUT
     // Sun light (light pre-pass): diffuse BRDF and contact shadows. Every variant binds the material
     // G-buffers 1/2 at t4/t5 and captures them for the point lights drawn after it.
-#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw<4u>, .on_drawn = &parallax::OnSunLightDrawn}}
+#define SUN_LIGHT_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_draw = &OnSunLightDraw<4u, true>, .on_drawn = &parallax::OnSunLightDrawn}}
     SUN_LIGHT_ENTRY(0x9DC59665),  // opaque, 3 fake specular lights (main)
     SUN_LIGHT_ENTRY(0xEEB01C17),  // opaque, 2 fake specular lights
     SUN_LIGHT_ENTRY(0xEFF706B6),  // opaque, 1 fake specular light
@@ -749,7 +760,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
           .on_draw = (sun.gbuffer1_slot == 3u ? &light_prepass::OnSunLightDraw<3u> : &light_prepass::OnSunLightDraw<5u>),
       };
       if (sun.code.empty()) continue;  // fake specular only: doesn't use the sun's direction
-      shader.on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u> : &OnSunLightDraw<5u>);
+      shader.on_draw = (sun.gbuffer1_slot == 3u ? &OnSunLightDraw<3u, false> : &OnSunLightDraw<5u, false>);
       shader.on_drawn = &parallax::OnSunLightDrawn;
     }
     // Lamp shadow and occlusion volume masks multiply in the AO; with the sky occlusion they read the
@@ -934,6 +945,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   ao_full::Use(fdw_reason, &shader_injection);
   composite::Use(fdw_reason);
   fog::Use(fdw_reason, &shader_injection);
+  light_shafts::Use(fdw_reason, &shader_injection);
   scene_color::Use(fdw_reason, &shader_injection);
   scene_finish::Use(fdw_reason, &shader_injection);
   previous_positions::Use(fdw_reason, &shader_injection);

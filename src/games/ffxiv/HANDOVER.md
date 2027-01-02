@@ -14,7 +14,7 @@ name exists only once. Commit hashes and notes from before may still show the ol
 - `ao/`: ambient occlusion, sky occlusion, `ao_masks/` (generated), `cortao/`.
 - `lighting/`: sun and local lights, `point_lights/` (generated), diffuse BRDF, contact shadows,
   background composite, GI, SSR, water reflections.
-- `postprocess/`: bloom, fog, vignette, depth of field, motion blur, sharpening, scene finish.
+- `postprocess/`: bloom, fog, light shafts, vignette, depth of field, motion blur, sharpening, scene finish.
 - `tonemap/`: tone map, LUT, gamma and eye adaptation passes, Prism (`prism.hlsl`, `prism_custom.hpp`).
 - `materials/`: material pack, parallax pack, rain puddles, reactive pupils, `irises/`, `rain/` and `snow/` (generated).
 - `ui/`: menu, presets, info and performance pages, update check, debug views.
@@ -876,6 +876,24 @@ Open, not changed:
   0 object part. The object velocities in G-buffer 4 include the camera's motion (TAA/AO temporal
   reproject with them alone): verified in game (Tom, Dec 2026), with Camera 0 a standing character
   stays sharp while the camera turns, moving objects still blur. ShaderInjectData grew to 68 floats.
+- **Light shafts (Jan 2027, `light_shafts.hpp`, `light_shafts*.hlsl*`), stage 1**: the game computes every frame which
+  parts of the air the sun reaches and shows nothing of it. `0x2C139559` (cs) writes a 240x96x128 volume (1 = lit)
+  from the cascades and last frame's volume, `0xDF1B2974` blurs it back into the latter (the mod reads that one: t0 of
+  the first pass), `0x1A231D9C` would add it up, but ran in none of 54 traces. The volume pass comes directly before
+  the fog in 52 of them. Slices: uv.z = sqrt((view distance - 0.5) * InvShadowDistance), a reach of 300 and 450 m
+  in the log.
+  Behind the fog draw the mod adds the lit air up along the view (`light_shafts_integrate`: clear air 0.001 per
+  meter, at most 0.005 more from the game's height fog) and puts the light over the scene in linear colors
+  (`light_shafts`, Henyey-Greenstein 0.6). Color, direction and the camera come from the sun light draw, copied on the
+  GPU (`core/copy_constants.hpp`, shared with the parallax shadows); the sun variants without shadows don't count.
+  Under water the game draws another fog, without shafts. Water is drawn before the fog and gets them, hair, glass
+  and effects come later.
+  Outside the game: open sun within 1 % of the formula, full shade leaves the picture alone, no NaNs, 0.4 to
+  0.5 ms at 3440x1440 (RX 7900 XTX, scene in RGBA32F). Tom (Jan 2): works; 100 was too strong, so `FULL_STRENGTH`
+  halves it (100 = the old 50). He finds it a bit like light haze and leaves it at 0 himself: the light is only added, also
+  where nothing casts shadows. Debug View writes the constants to `ReShade.log` (register list in
+  `light_shafts.hpp`). Ideas for stage 2: darker fog in the shade instead of light on top (less haze), strength per
+  weather, steadiness; stage 3: an own, finer march.
 - **Bokeh depth of field (Jan 2027, `postprocess/dof.hpp`, `dof_*.hlsl`), stage 1**: replaces both of the game's
   chains (listed in `dof.hpp`; cutscenes: strength around 0.5 in the alpha, group pose: signed strength, color cut
   at 10). With Bokeh the game's blur draws between the first pass and the composite are skipped and the mod draws

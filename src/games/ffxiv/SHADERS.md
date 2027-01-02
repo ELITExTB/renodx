@@ -39,6 +39,9 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x3ED01E99 | ps | Composite | background composite (cubemap + SH + AO, fullscreen, twice per frame) | replaced (A/B) |
 | 0x57A9C406 | ps | Fog | fullscreen fog (vs 0x9A5C99E7) | replaced |
 | 0xDB1A07BF | ps | Fog | fullscreen fog variant (no sky texture / volume map) | replaced |
+| 0x2C139559 | cs | Fog | sun shadow volume (240x96x128) from the cascades and last frame's volume, right before the fog, for Light Shafts | hooked |
+| 0xDF1B2974 | cs | Fog | blurs the sun shadow volume into the one kept for the next frame | known |
+| 0x1A231D9C | cs | Fog | adds the sun shadow volume up for the fog; ran in none of 54 traces | known |
 | 0x9A5C99E7 | vs | Fog | fog's vertex shader | known |
 | 0xBA613B73 | ps | Fog | sky color target the fog reads (t1), drawn once more for Water Sky | hooked |
 | 0xBAB25431 | ps | Fog | sky color with two textures (transitions, in no trace) | hooked |
