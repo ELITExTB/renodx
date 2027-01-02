@@ -152,8 +152,8 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
 - `addon.cpp`: shader table, settings (Simple/Advanced via `SettingsMode`, global), presets,
   callbacks. `shared.h`: `ShaderInjectData` (68 floats) and the `CUSTOM_*` macros.
 - Defaults (Jan 2, 2027, Tom's decision): only the tone mapper (PsychoV) is on, every other effect off or vanilla. Give
-  new effects a default of off; the sliders behind a switch keep useful defaults. Saved presets hold every key, so
-  only presets never changed and Reset All see new defaults.
+  new effects a default of off; the sliders behind a switch keep useful defaults. Loading decides per key: saved
+  ones keep their value, keys missing in an older preset, unused presets and Reset All get the new defaults.
 - Author's Choice (`ApplyAuthorsChoice`): Tom's preset 1 of that day as a fixed list, but with CORTAO (he had GT-VBAO on
   there). Only the modes it uses, with middle qualities for CORTAO, SSR and GI (they depend on the GPU);
   brightness, letterbox, ReShade Before UI and global settings are left out. A new setting has to be added to
@@ -246,7 +246,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   game's sqrt encoded space on purpose. The merge samples it at PS t20 with a 9.18x gain: the
   game's `0x5E42F039` weights sum to 3.03 and it runs twice. The result is unbound after the merge.
 
-### Lighting (`Lighting (Experimental)`)
+### Lighting
 - `diffuse_brdf.hlsli`: Lambert / EON / Proxima (Callisto) / Hammon / Debug. Hammon's rough term
   is capped at 2x (`1 + 0.5 / max(N.H, 0.5)`); back facing normals fade to vanilla.
 - `screen_space_shadows.hlsli`: contact shadows (own implementation). Sun: squared like the game's

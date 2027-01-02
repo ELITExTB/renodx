@@ -660,7 +660,7 @@ inline renodx::utils::settings::Setting* SkyOcclusionQualitySetting(float mode) 
 // their values. Left to the user: brightness, letterbox, ReShade Before UI and the global settings. The qualities of
 // CORTAO, SSR and GI are middle ones instead of Tom's, they depend on the GPU.
 inline void ApplyAuthorsChoice() {
-  renodx::utils::settings::UpdateSettings({
+  const bool complete = renodx::utils::settings::UpdateSettings({
       {"ToneMapType", 2.f},
       {"WhitePoint", 1.f},
       {"ColorGradeEyeAdaptation", 0.f},
@@ -675,8 +675,6 @@ inline void ApplyAuthorsChoice() {
       {"ColorGradeLUTStrength", 100.f},
       {"ColorGradeBlackFloorOffset", 0.f},
       {"ColorGradeHueShift", 100.f},
-      {"ColorGradeHueShiftWhite", 80.f},
-      {"ColorGradeHueShiftBrightness", 100.f},
       {"FxVignette", 0.f},
       {"FxSharpening", 0.f},
       {"FxFilmGrain", 20.f},
@@ -758,6 +756,9 @@ inline void ApplyAuthorsChoice() {
       {"ReactivePupils", 1.f},
       {"PupilStrength", 50.f},
   });
+  if (!complete) {
+    reshade::log::message(reshade::log::level::warning, "ffxiv: Author's Choice: a setting of the list doesn't exist");
+  }
   ApplyDerivedSettings();
 }
 
@@ -1653,7 +1654,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
         .label = "Diffuse BRDF",
-        .section = "Lighting (Experimental)",
+        .section = "Lighting",
         .tooltip = "Diffuse shading of the sun and the point, spot and area lights.\n"
                    "Lambert: vanilla.\n"
                    "EON: energy preserving Oren-Nayar (Portsmouth, Kutz, Hill 2024). Rough surfaces look flatter, more back scattering, no energy loss.\n"
@@ -1668,7 +1669,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Lights Off (Debug)",
-        .section = "Lighting (Experimental)",
+        .section = "Lighting",
         .tooltip = "Removes the diffuse sun and point, spot and area light, to check that the replaced light shaders run\n"
                    "(what stays lit comes from shaders the mod doesn't replace).",
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
@@ -1679,7 +1680,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &shader_injection.custom_brdf_smooth_terminator,
         .default_value = 100.f,
         .label = "Smooth Terminator",
-        .section = "Lighting (Experimental)",
+        .section = "Lighting",
         .tooltip = "Proxima: softens the hard edge where light turns into self shadow (low poly faceting).",
         .max = 100.f,
         .parse = [](float value) { return value * 0.01f; },
@@ -1690,7 +1691,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &shader_injection.custom_point_light_specular,
         .default_value = 100.f,
         .label = "Point Light Specular",
-        .section = "Lighting (Experimental)",
+        .section = "Lighting",
         .tooltip = "Specular highlight intensity of local point, spot and area lights (100 = vanilla, 0 = off).\n"
                    "Reduces artificial glossy blobs on non-metallic world surfaces from room/fireplace lights\n"
                    "so real SSR reflections show through cleanly, while keeping diffuse lighting, shadows, sun\n"
@@ -1706,7 +1707,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
         .label = "Specular Scope",
-        .section = "Lighting (Experimental)",
+        .section = "Lighting",
         .tooltip = "Which non-metallic world surfaces Point Light Specular affects (characters/monsters and\n"
                    "semi-transparent draws stay untouched; metal protection scales with metallic):\n"
                    "Floors: upward-facing world surfaces, including horizontal furniture tops (vertical walls,\n"
@@ -1820,7 +1821,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Improved Parallax",
-        .section = "Parallax Mapping (Experimental)",
+        .section = "Parallax Mapping",
         .tooltip = "The raised stones and joints of floors and walls (the game's parallax occlusion mapping):\n"
                    "finer steps with a refined hit, so less smearing at flat angles, and the relief fades out\n"
                    "further away. Requires renodx\\ffxiv-parallax.pak.",
@@ -1831,7 +1832,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &shader_injection.custom_parallax_depth,
         .default_value = 100.f,
         .label = "Depth",
-        .section = "Parallax Mapping (Experimental)",
+        .section = "Parallax Mapping",
         .tooltip = "Depth of the relief with Improved Parallax (100 = vanilla).",
         .max = 200.f,
         .is_enabled = []() { return parallax::pack.Loaded() && shader_injection.custom_parallax != 0.f; },
@@ -1843,7 +1844,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Self Shadows",
-        .section = "Parallax Mapping (Experimental)",
+        .section = "Parallax Mapping",
         .tooltip = "Sun (and moon) shadows of the raised parts onto the relief around them. Works with the game's\n"
                    "parallax and the improved one. Requires renodx\\ffxiv-parallax.pak.",
         .is_enabled = []() { return parallax::pack.Loaded(); },
@@ -1853,7 +1854,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &parallax::setting_shadow_strength,
         .default_value = 100.f,
         .label = "Shadow Strength",
-        .section = "Parallax Mapping (Experimental)",
+        .section = "Parallax Mapping",
         .max = 100.f,
         .is_enabled = []() { return parallax::pack.Loaded() && parallax::setting_shadows != 0.f; },
     },
@@ -2091,7 +2092,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 0.f,
         .label = "Rain Puddles",
-        .section = "Rain Puddles (Experimental)",
+        .section = "Rain Puddles",
         .tooltip = "Puddles on level ground while the game's world is wet (rain). They reflect what is on screen\n"
                    "with Screen Space Reflections on, else only the game's environment map. After a loading screen\n"
                    "they start at zero and grow within about a minute.",
@@ -2102,7 +2103,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &puddles::setting_amount,
         .default_value = 40.f,
         .label = "Amount",
-        .section = "Rain Puddles (Experimental)",
+        .section = "Rain Puddles",
         .tooltip = "How much of the level ground is under water when it is fully wet, in percent.",
         .max = 100.f,
         .is_enabled = &puddles::PuddlesEnabled,
@@ -2113,7 +2114,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &shader_injection.custom_puddle_size,
         .default_value = 3.f,
         .label = "Size",
-        .section = "Rain Puddles (Experimental)",
+        .section = "Rain Puddles",
         .tooltip = "Size of the puddles in world units (yalms).",
         .min = 1.f,
         .max = 10.f,
@@ -2125,7 +2126,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &puddles::setting_ripples,
         .default_value = 50.f,
         .label = "Rain Ripples",
-        .section = "Rain Puddles (Experimental)",
+        .section = "Rain Puddles",
         .tooltip = "Strength of the rings rain drops leave in the puddles, only while it rains. They replace the\n"
                    "game's splashes there. 0 = still water with the game's splashes.",
         .max = 100.f,
@@ -2138,7 +2139,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
         .default_value = 1.f,
         .label = "Dry Under Cover",
-        .section = "Rain Puddles (Experimental)",
+        .section = "Rain Puddles",
         .tooltip = "Keeps the ground under roofs, bridges and trees dry, and rain, splashes and snow out (the game\n"
                    "only knows roughly where the sky is visible). Uses the height map of Sky Occlusion, so that\n"
                    "has to be on.",
@@ -2150,7 +2151,7 @@ inline renodx::utils::settings::Settings settings = {
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
         .default_value = 0.f,
         .label = "Debug View",
-        .section = "Rain Puddles (Experimental)",
+        .section = "Rain Puddles",
         .tooltip = "Wetness: the game's wetness (black none, blue up to 0.2, green 0.5, yellow 0.8, red above).\n"
                    "Puddles: where the puddles are (white).\n"
                    "Under Cover: ground kept dry by a roof above it (white), only shown where it would be wet.\n"
@@ -2166,7 +2167,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &rain_light::setting_strength,
         .default_value = 0.f,
         .label = "Lit by Lamps",
-        .section = "Rain and Snowfall (Experimental)",
+        .section = "Rain and Snowfall",
         .tooltip = "Lamps light falling rain, its splashes and snow flakes, most of all with the lamp behind them (in\n"
                    "vanilla they have the same color everywhere). Without shadows. In percent, 0 = vanilla.",
         .max = 200.f,
@@ -2202,7 +2203,7 @@ inline renodx::utils::settings::Settings settings = {
         .binding = &parallax::setting_follow_relief,
         .default_value = 70.f,
         .label = "Follow Relief",
-        .section = "Puddles and Snow (Experimental)",
+        .section = "Puddles and Snow",
         .tooltip = "Puddles: water gathers in the joints between the stones first and leaves their tops for last\n"
                    "(only on floors with the game's parallax mapping). Snow: how much of the structure below shows\n"
                    "on a closed cover, less the deeper it is (0 = only faintly). Requires renodx\\ffxiv-parallax.pak.",
@@ -2291,20 +2292,24 @@ inline renodx::utils::settings::Settings settings = {
                    "GPU time. Adjust the quality settings to your GPU afterwards.\n"
                    "Your brightness, output, letterbox and the options on this page stay as they are.",
         .on_draw = []() {
+          static int preset = 0;  // the one the question is about
           bool applied = false;
           if (ImGui::Button("Author's Choice")) {
+            preset = renodx::utils::settings::preset_index;
             ImGui::OpenPopup("confirm");
           }
           if (ImGui::BeginPopup("confirm")) {
-            ImGui::TextUnformatted("This replaces the settings of the active preset.");
-            // A hotkey may have switched to the preset Off behind the popup.
-            if (ImGui::Button("Apply") && renodx::utils::settings::preset_index != 0) {
-              ApplyAuthorsChoice();
-              applied = true;
-              ImGui::CloseCurrentPopup();
-            }
+            ImGui::Text("Replace the settings of Preset %d?", preset);
+            applied = ImGui::Button("Apply");
             ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
+            const bool cancelled = ImGui::Button("Cancel");
+            // A hotkey may have switched the preset behind the popup.
+            const bool switched = preset != renodx::utils::settings::preset_index;
+            applied = applied && !switched;
+            if (applied) {
+              ApplyAuthorsChoice();
+            }
+            if (applied || cancelled || switched) {
               ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
@@ -2390,6 +2395,8 @@ inline void OnPresetOff() {
       {"FxSharpening", 0.f},
       {"ReactivePupils", 0.f},
       {"FxFilmGrain", 0.f},
+      {"RemoveCutsceneLetterbox", 0.f},
+      {"RenderReShadeBeforeUI", 0.f},
       {"DepthOfField", 0.f},
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},

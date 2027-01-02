@@ -15,11 +15,13 @@ Before a release, `## Unreleased` is renamed to the version.
 ### Changed
 - **New defaults**: only the HDR tone mapping (PsychoV) is on, everything else is off or vanilla. That turns off
   CORTAO, the Hammon diffuse shading, Contact Shadows, Water Reflections and Reactive Pupils, which were on before.
-  Presets in which you ever changed a setting keep all their values. Presets you never touched, and Reset All, use
-  the new defaults: turn the effects on one by one, or use Author's Choice.
+  Saved settings keep their values. Settings missing in presets from older versions, presets you never used and Reset
+  All get the new defaults: turn the effects on one by one, or use Author's Choice.
+- Lighting, Parallax Mapping, Rain Puddles, Rain and Snowfall and Puddles and Snow are no longer marked as
+  experimental. Snow Cover still is.
 
 ### Fixed
-- The preset **Off** left **Water Reflections** on.
+- The preset **Off** left **Water Reflections**, **Remove Cutscene Letterbox** and **ReShade Before UI** on.
 
 ## 1.18.0
 

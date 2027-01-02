@@ -171,7 +171,7 @@ Vanilla keeps its own Resolution and Sky Occlusion settings (strength, radius an
 | Debug View *(Advanced)* | Off | Shows the ambient occlusion instead of the image. |
 | Log Shadow Cascades *(Advanced)* | – | Writes the extent of the game's sun shadow cascades to `reshade.log`; the last cascade shows how far Sky Occlusion Range is useful. |
 
-### Lighting (Experimental)
+### Lighting
 
 The mod replaces the game's light shaders (sun embedded; the 1,572 local point, spot and area
 lights via `renodx\ffxiv-point-lights.pak` alongside the add-on) to change their diffuse shading,
@@ -185,7 +185,7 @@ tone down artificial local specular highlights, and add contact shadows.
 | Point Light Specular | 100 | Specular highlight intensity of local point, spot and area lights (100 = vanilla, 0 = off). Lowers artificial glossy blobs on non-metallic world surfaces so real SSR reflections come through cleanly, while keeping diffuse lighting, shadows, sun specular, characters/monsters, semi-transparent draws and metallic surfaces protected (metallic protection scales linearly with metallic; full at 1). |
 | Specular Scope | Floors | Which non-metallic world surfaces Point Light Specular affects: *Floors* (upward-facing surfaces, including horizontal furniture tops; vertical walls and sides keep their shine), *Smooth World* (surfaces within the stored SSR Max Roughness cutoff, including wet surfaces; applies even while SSR is off), or *World (Non-Metallic)* (all non-metallic world surfaces). |
 
-### Contact shadows (Experimental)
+### Contact shadows
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -206,7 +206,7 @@ them. Uses the sun shadows in the air that the game computes but never shows.
 | Light Shafts | 0 | Strength of the light in the air. 0 = off (vanilla), 100 = a good start, up to 200. Without anything that casts shadows it looks like a light haze. |
 | Light Shafts Debug View *(Advanced)* | Off | Shows only the light of the shafts, over black, and writes their reach, the light and the fog to `ReShade.log` each time it is turned on. |
 
-### Parallax mapping (Experimental)
+### Parallax mapping
 
 The game gives many floors and walls a relief (parallax occlusion mapping: stones, joints, planks).
 With `renodx\ffxiv-parallax.pak` alongside the add-on the mod can trace it more precisely and let
@@ -219,7 +219,7 @@ the sun cast shadows inside it. Without the pack the relief stays vanilla.
 | Self Shadows | Off | Sun and moon shadows of the raised parts onto the relief around them. Works with the vanilla and the improved relief. |
 | Shadow Strength | 100 | Strength of these shadows. |
 
-### Global illumination (Experimental)
+### Global illumination
 
 Screen space bounce light: lit surfaces light their surroundings in their own color (a sunlit wall
 brightens the ground in front of it, a red carpet tints the walls next to it). It reuses the previous
@@ -233,7 +233,7 @@ frame's image as the light source and only sees what is on screen. Off by defaul
 | Quality | Medium | Directions and steps per pixel and frame (Low 1 x 6, Medium 1 x 10, High 2 x 12); the directions change every frame and are averaged over time. |
 | Debug View *(Advanced)* | Off | Shows only the bounce light on screen, 4x brightened (black = none). In the image it is multiplied by the surface color. |
 
-### Screen space reflections (Experimental)
+### Screen space reflections
 
 Glossy floors, wet stone and metal reflect what is actually on screen (people, pillars, neon signs)
 instead of the game's baked environment map, which stays wherever a ray finds nothing (off screen,
@@ -266,7 +266,7 @@ Reflections.
 | Water Sky | 100 | The real sky with its clouds and stars in the water, where the reflections find nothing on screen. 0 = vanilla, a blurred environment map (it stays under roofs and in caves). Without moon and sun. In fog and blizzards the water stays vanilla. |
 | Water Rain Ripples | 50 | Rings of rain drops on level water near the camera, only while it rains. Not under roofs (exact with Dry Under Cover). Needs Water Sky. 0 = vanilla, no rings. |
 
-### Rain puddles (Experimental)
+### Rain puddles
 
 When it rains, puddles form on level ground, everywhere in the open world. They are smooth and a little
 darker, and mirror what is on screen with Screen Space Reflections on (otherwise only the game's
@@ -295,7 +295,7 @@ none. Surface only: no real height and no footprints. Off by default.
 | Snow Cover | Off | Snow stays on the ground, grass, roofs and rocks while it snows. Sky Occlusion keeps it out from under roofs, bridges and trees; without it only the game's rough idea of where the sky is visible does. |
 | Snow Amount | 80 | How much of the level ground is white in the end. 100 = a closed cover. |
 
-### Puddles and snow (Experimental)
+### Puddles and snow
 
 | Setting | Default | What it does |
 |---|---|---|
