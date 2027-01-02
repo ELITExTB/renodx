@@ -690,6 +690,7 @@ inline void ApplyAuthorsChoice() {
       {"FogHuePreservation", 20.f},
       {"DepthOfField", 1.f},
       {"DepthOfFieldSize", 400.f},
+      {"DepthOfFieldLens", 0.f},
       {"MotionBlur", 1.f},
       {"MotionBlurCamera", 0.f},
       {"MotionBlurObject", 100.f},
@@ -1394,7 +1395,7 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Depth of Field",
         .tooltip = "How cutscenes and the group pose blur what is out of focus (with the game's depth of field on).\n"
                    "Vanilla: the game's blur.\n"
-                   "Bokeh: round discs like a lens, in HDR: lamps and the sun keep their light and become bright discs\n"
+                   "Bokeh: discs like a lens, in HDR: lamps and the sun keep their light and become bright discs\n"
                    "(after Jimenez, Call of Duty: Advanced Warfare, own implementation).",
         .labels = {"Vanilla", "Bokeh"},
     },
@@ -1406,8 +1407,22 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Depth of Field",
         .tooltip = "Size of the discs. 100 = as wide as the game's blur.",
         .min = 50.f,
-        .max = 400.f,
+        .max = 1000.f,
         .format = "%.0f%%",
+        .is_enabled = []() { return dof::setting_type != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "DepthOfFieldLens",
+        .binding = &dof::setting_shape,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Lens Shape",
+        .section = "Depth of Field",
+        .tooltip = "Shape of the discs, best seen on lamps.\n"
+                   "Circle: an ordinary lens.\n"
+                   "Anamorphic Oval: upright ovals like in widescreen films, half as wide as high.\n"
+                   "Ring: rings with a dark middle, like a mirror telephoto lens. Blurred edges look doubled.",
+        .labels = {"Circle", "Anamorphic Oval", "Ring"},
         .is_enabled = []() { return dof::setting_type != 0.f; },
     },
     new renodx::utils::settings::Setting{

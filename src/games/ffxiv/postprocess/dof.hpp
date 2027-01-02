@@ -10,7 +10,8 @@
  *     0xEFA7BAF7 adds the last frames at half size, 0x0A5FD916 splits near and far, 0x09783F01 and 0xED812255
  *     blur them, 0xBBC81D3A puts them over the scene (0x7958ED61: far only).
  * The mod takes the color with the strength, skips the game's blurs and draws the composite itself: before it run
- * a half res prefilter with its mips, the largest radius per tile and the gather of round discs (dof_gather).
+ * a half res prefilter with its mips, the largest radius per tile and the gather of the discs in the shape of the lens
+ * (dof_gather).
  * In cutscenes dof_focus tells a lens blur from a weak veil over the whole picture, see dof_share.hlsli.
  */
 
@@ -19,6 +20,7 @@
 #include <d3d11.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -44,7 +46,7 @@ struct Radius {
 inline constexpr Radius CUTSCENE_RADIUS = {.in_front = 0.0093f, .behind = 0.0048f};
 inline constexpr Radius PHOTO_RADIUS = {.in_front = 0.0273f, .behind = 0.0273f};
 
-inline constexpr uint32_t MIPS = 5u;        // read by dof_gather (MAX_LEVEL)
+inline constexpr uint32_t MIPS = 6u;        // read by dof_gather (MAX_LEVEL)
 inline constexpr uint32_t TILE_SIZE = 16u;  // dof_common.hlsli DOF_TILE
 inline constexpr uint32_t FOCUS_SIZE = 64u;  // dof_share.hlsli DOF_FOCUS_SIZE
 inline constexpr uint32_t SAMPLER_SLOT = 15u;
@@ -57,8 +59,8 @@ struct State {
   reshade::api::pipeline downsample = {0u};
   reshade::api::pipeline tiles_pass = {0u};
   reshade::api::pipeline dilate = {0u};
-  reshade::api::pipeline gather_cutscene = {0u};
-  reshade::api::pipeline gather_photo = {0u};
+  std::array<reshade::api::pipeline, 3> gather_cutscene = {};  // by setting_shape
+  std::array<reshade::api::pipeline, 3> gather_photo = {};
   reshade::api::sampler linear_clamp = {0u};
   bool has_passes = false;
   reshade::api::command_list* chain = nullptr;  // draws a chain: between its first pass and the composite
@@ -77,6 +79,7 @@ inline State state;
 inline ShaderInjectData* injection = nullptr;
 inline float setting_type = 0.f;  // 0 Vanilla, 1 Bokeh
 inline float setting_size = 100.f;  // percent
+inline float setting_shape = 0.f;  // 0 circle, 1 anamorphic oval, 2 ring
 
 inline bool Enabled(reshade::api::command_list* cmd_list) {
   return setting_type != 0.f && state.has_passes && cmd_list->get_device() == state.device
@@ -204,7 +207,8 @@ bool OnCompositeDraw(reshade::api::command_list* cmd_list) {
 
     ao_full::PushUavs(cmd_list, 0, {state.behind.uav, state.front.uav});
     ao_full::PushSrvs(cmd_list, 20, {state.color.srv, state.dilated_tiles.srv, state.focus.srv});
-    ao_full::Dispatch(cmd_list, (IS_PHOTO ? state.gather_photo : state.gather_cutscene), half_width, half_height);
+    const auto& gather = (IS_PHOTO ? state.gather_photo : state.gather_cutscene);
+    ao_full::Dispatch(cmd_list, gather[static_cast<size_t>(setting_shape)], half_width, half_height);
     ao_full::PushSrvs(cmd_list, 20, {{0u}, {0u}, {0u}});
   }
   PushLayers(cmd_list, state.behind.srv, state.front.srv, state.focus.srv);
@@ -230,13 +234,19 @@ inline void OnInitDevice(reshade::api::device* device) {
   state.downsample = ao_full::CreateComputePipeline(device, __dof_downsample);
   state.tiles_pass = ao_full::CreateComputePipeline(device, __dof_tiles);
   state.dilate = ao_full::CreateComputePipeline(device, __dof_dilate);
-  state.gather_cutscene = ao_full::CreateComputePipeline(device, __dof_gather_cutscene);
-  state.gather_photo = ao_full::CreateComputePipeline(device, __dof_gather_photo);
+  state.gather_cutscene = {ao_full::CreateComputePipeline(device, __dof_gather_cutscene),
+                           ao_full::CreateComputePipeline(device, __dof_gather_cutscene_oval),
+                           ao_full::CreateComputePipeline(device, __dof_gather_cutscene_donut)};
+  state.gather_photo = {ao_full::CreateComputePipeline(device, __dof_gather_photo),
+                        ao_full::CreateComputePipeline(device, __dof_gather_photo_oval),
+                        ao_full::CreateComputePipeline(device, __dof_gather_photo_donut)};
   device->create_sampler(reshade::api::sampler_desc{}, &state.linear_clamp);  // default: linear, clamp
+  const auto is_created = [](reshade::api::pipeline pipeline) { return pipeline.handle != 0u; };
   state.has_passes = state.prefilter_cutscene.handle != 0u && state.prefilter_photo.handle != 0u
                      && state.focus_pass.handle != 0u && state.downsample.handle != 0u
                      && state.tiles_pass.handle != 0u && state.dilate.handle != 0u
-                     && state.gather_cutscene.handle != 0u && state.gather_photo.handle != 0u
+                     && std::ranges::all_of(state.gather_cutscene, is_created)
+                     && std::ranges::all_of(state.gather_photo, is_created)
                      && state.linear_clamp.handle != 0u;
 }
 
@@ -244,7 +254,9 @@ inline void OnDestroyDevice(reshade::api::device* device) {
   if (device != state.device) return;
   DestroyTextures(device);
   for (const auto pipeline : {state.prefilter_cutscene, state.prefilter_photo, state.focus_pass, state.downsample,
-                              state.tiles_pass, state.dilate, state.gather_cutscene, state.gather_photo}) {
+                              state.tiles_pass, state.dilate, state.gather_cutscene[0], state.gather_cutscene[1],
+                              state.gather_cutscene[2], state.gather_photo[0], state.gather_photo[1],
+                              state.gather_photo[2]}) {
     if (pipeline.handle != 0u) device->destroy_pipeline(pipeline);
   }
   if (state.linear_clamp.handle != 0u) device->destroy_sampler(state.linear_clamp);

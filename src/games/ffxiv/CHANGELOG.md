@@ -11,8 +11,11 @@ Before a release, `## Unreleased` is renamed to the version.
   get no shafts. Costs about 0.5 ms (RX 7900 XTX, 3440x1440).
 - **Author's Choice** (Info page, next to Reset All): sets the active preset to the look the mod's author plays with,
   nearly everything on. Brightness, output, letterbox and the options on the Info page stay as they are.
+- **Lens Shape** (Blur, with Depth of Field on Bokeh): the discs as the upright ovals of an anamorphic film lens or as
+  the rings of a mirror telephoto lens. Circle by default, as before.
 
 ### Changed
+- **Bokeh Size** goes up to 1000 (400 before), very large discs are smoother inside.
 - **New defaults**: only the HDR tone mapping (PsychoV) is on, everything else is off or vanilla. That turns off
   CORTAO, the Hammon diffuse shading, Contact Shadows, Water Reflections and Reactive Pupils, which were on before.
   Saved settings keep their values. Settings missing in presets from older versions, presets you never used and Reset

@@ -1,4 +1,4 @@
-// Bokeh depth of field (dof.hpp): the game's blur size per pixel, blurred with round discs in linear HDR.
+// Bokeh depth of field (dof.hpp): the game's blur size per pixel, blurred with discs in linear HDR.
 // The circle of confusion (coc) is a signed radius in half res pixels: negative in front of the focus, positive
 // behind it. The gather is a scatter as gather after Jimenez, "Next Generation Post Processing in Call of Duty:
 // Advanced Warfare" (SIGGRAPH 2014): a sample adds to the pixels its own disc reaches.

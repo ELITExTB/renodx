@@ -921,6 +921,18 @@ Open, not changed:
   him too). In cutscenes weather has no strength of its own and blurs like what is behind it. Known: behind the
   soft edge of something in front the surroundings are only estimated; a bright lamp hidden there leaves faint traces (lights count less in the estimate). Bloom is taken from the sharp picture. Ideas: blades, highlight strength,
   smoother front edges, more samples in the group pose.
+  - **Lens Shape (Jan 2, 2027, `DOF_OVAL` / `DOF_DONUT` in `dof_gather.hlsli`)**: anamorphic ovals (the rings half as
+    wide) and the rings of a mirror lens (a hole of half the radius, `RingCoverage`), each with its own shaders
+    (`dof_gather_*_oval`, `_donut`). Both lie inside the circle, so the radius per tile and its dilation still fit. Eight
+    rings of samples (288) instead of five for sharper edges.
+  - **Bokeh Size up to 1000 (Jan 2, 2027)**: at 400 a cutscene's discs behind the focus have a radius of at most 14 half
+    res pixels at 1440p, too small to see a shape. Discs over 64 half res pixels read up to half a mip coarser
+    (`GatherLevel`) and get more rings from 113 (circle) or 181 on, else a lamp shows the rings of samples. This also
+    changes the circle, above about Bokeh Size 330 in the group pose at 1440p.
+  - Both outside the game, with the compiled shaders: one light (radius 6 to 196 half res pixels) keeps its energy
+    within 3 %, a white picture stays white, also next to something sharp. Gather at 3440x1440 (RTX 4090, everything
+    blurred): circle about 0.25 ms, oval and ring 0.5 to 0.9, at radius 196 about 0.9 for all. Tested in
+    game: the oval and the ring stand out clearly.
   - **Veil or lens (Jan 2, 2027, `dof_share.hlsli`, `dof_focus`, cutscenes only)**: some shots (Lv. 97 "The Land of
     Levin", chain 0x8B24E473 -> 0xA844A267 -> 0x5230A842, far only) have a weak strength everywhere, 15 to 30 % by
     an estimate from screenshots, and nothing in focus. The game blends its blur with the strength as the share, so it
