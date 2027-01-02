@@ -14,6 +14,11 @@ Before a release, `## Unreleased` is renamed to the version.
 - **Water Full Resolution** (Reflections, with Water Reflections on, on by default): the water reflections are traced
   for every pixel instead of every fourth, with finer edges, waves and stars. Costs 0.3 to 0.5 ms with water in the
   picture (RX 7900 XTX, 3440x1440) and about 100 MB of graphics memory at that size. Off = as before.
+- **Water Rain Ripples** (Reflections, with Water Sky on): while it rains, drops leave rings on lakes, rivers and the
+  sea near the camera, also with Rain Puddles off. 50 by default, 0 = no rings.
+
+### Changed
+- The water settings have their own heading on the Reflections page.
 
 ### Fixed
 - **Water Waves**: far reflections no longer come loose from the shore or turn upside down at some camera angles.

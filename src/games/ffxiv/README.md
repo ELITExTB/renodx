@@ -123,7 +123,7 @@ settings, or the group pose's own setting).
 
 | Setting | Default | What it does |
 |---|---|---|
-| Depth of Field | Vanilla | *Vanilla*: the game's blur. *Bokeh*: round discs like a lens, in HDR: lamps and the sun keep their light and become bright discs. |
+| Depth of Field | Vanilla | *Vanilla*: the game's blur. *Bokeh*: round discs like a lens, in HDR: lamps and the sun keep their light and become bright discs (after Jimenez, Call of Duty: Advanced Warfare, own implementation). |
 | Bokeh Size *(Bokeh)* | 100 | Size of the discs, 100 = as wide as the game's blur. |
 
 ### Motion blur
@@ -234,12 +234,21 @@ glass keep their own reflections. Off by default.
 | Strength | 100 | How much of the environment map reflection is replaced at a hit. |
 | Quality | Medium | Search limit per ray: Low 48, Medium 96, High 160. Rays skip empty screen areas in big jumps (Hi-Z), so most end long before the limit; higher mostly helps far hits in busy scenes. |
 | Max Roughness | 65 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
-| Water Reflections | On | Better hits for the game's own water reflections, independent of the setting above. Needs Real-time Reflections in the game's settings. |
+| Debug View *(Advanced)* | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
+
+### Water
+
+The game's own water reflections, improved. Needs Real-time Reflections in the game's settings, not Screen Space
+Reflections.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Water Reflections | On | Better hits for the game's own water reflections, so ships, rocks and buildings show in the water. Off = vanilla. |
 | Water Sharpness | 75 | How sharp the water reflections are. 0 = vanilla, mostly a blurred copy. |
 | Water Full Resolution | On | Traces the water reflections for every pixel instead of every fourth: finer edges, waves and stars, for more GPU time with much water in the picture (0.3 to 0.5 ms on an RX 7900 XTX at 3440x1440). Off = vanilla. |
 | Water Waves | 50 | How much the waves bend the water reflections. 0 = vanilla, as if the water was flat. |
 | Water Sky | 100 | The real sky with its clouds and stars in the water, where the reflections find nothing on screen. 0 = vanilla, a blurred environment map (it stays under roofs and in caves). Without moon and sun. In fog and blizzards the water stays vanilla. |
-| Debug View *(Advanced)* | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
+| Water Rain Ripples | 50 | Rings of rain drops on level water near the camera, only while it rains. Not under roofs (exact with Dry Under Cover). Needs Water Sky. 0 = vanilla, no rings. |
 
 ### Rain puddles (Experimental)
 
@@ -323,7 +332,7 @@ Screen space reflections inspired by AMD FidelityFX SSSR, own implementation.
 CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr.
 Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). Contact shadows
 inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012),
-inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty:
+inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid and bokeh depth of field after Jimenez (Call of Duty:
 Advanced Warfare, SIGGRAPH 2014). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon (MIT). Hue Shift after the hue correction of Ersh's original mod. Menu layout after Rat's Endfield mod (MIT). Sharpening: AMD FidelityFX RCAS (MIT).
 
 Community: [HDR Den Discord](https://discord.gg/Z7kXxw5VDR).

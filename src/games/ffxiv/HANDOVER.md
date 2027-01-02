@@ -397,7 +397,7 @@ them, so the pack builders cache theirs in `build/ffxiv-pack-cache/` (safe to de
   stands in: wrong for 2 to 10 % of those points in the test, "no puddle" for 54 to 91 %.
 - The camera's copy and the depth are only valid until the tone map (`OnToneMapDrawn`, behind all weather in
   the traces, once a frame also with the character window open).
-- **Rings** (`RainRipples` in `puddles_mask`): 6 layers of cells with one drop per 0.8 s each, a pure
+- **Rings** (`RainRipples` in `rain_ripples.hlsli`, also on water, see Rain rings there): 6 layers of cells with one drop per 0.8 s each, a pure
   function of place and `custom_puddle_time` (wraps at 64 s, 80 whole periods). Out as the normal's x and z
   (R8G8 snorm), `puddles_apply` tilts the normal by it. They show while the game draws a rain or splash
   shader (`last_rain`, fades over 2 s), not for snow. Faded out where a pixel is larger than half a wave.
@@ -1308,8 +1308,15 @@ Open, not changed:
   back. A surface behind it that counts on an earlier bind would get no map. Not in the traces (Jan 2): 15 of 43 late
   traces come after a surface, but the map is bound to no slot then. If that changes, remember the slots set in
   OnPushDescriptors.
-  Next, stage 3: rain rings. On the surface itself only with a pack (420 variants); maybe in the reflections alone
-  through the six water normal shaders (an idea, not checked).
+  Rain rings (Jan 2027, stage 3, slider Water Rain Ripples, no pack): the trace tilts the wave normal by the puddles'
+  `RainRipples` at the water's world position. Bending the reflection alone is not enough: offline under a grey sky hardly
+  visible, from above not at all. So the far side of a ring gets light (`RIPPLE_LIGHT` of the sky at the zenith), divided by
+  the Fresnel term the surface shaders multiply the map by (all 420 variants read a table, its content is unknown:
+  Schlick, at least 0.05), more than real water shows from above. Only on level water seen from above, up to
+  half a wave per pixel (about 10 m at a flat angle), not under the cover map's roofs (only with puddles or snow and Dry
+  Under Cover) nor where the ground below sees no sky. Strength times `puddles::state.rain`, which also runs with puddles
+  off. Needs Water Sky (else the map's alpha is 0 between the hits). Offline at 3440x1440 with the picture full of water:
+  0.1 to 0.25 ms in rain, up to 0.05 without, where the output stays the same bit for bit. Tested by Tom (Jan 2).
   Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far
   reflections off the shore or turned them over (reproduced outside the game with a constant tilt of 0.03; the
   tilt itself was not measured in the game). So the trace takes the average of 9 taps along the row out there, without

@@ -9,8 +9,11 @@
 // mix showed only the blur), per pixel jitter from the pixel position instead of the uv, and a
 // binary refinement of the hit between the last cell in front and the first behind it. The waves bend
 // the rays (Water Waves; vanilla: flat water), with the normals of water_reflections.hpp. Rays that find nothing
-// take the sky (Water Sky; vanilla: nothing, the surface shaders show the environment map there).
+// take the sky (Water Sky; vanilla: nothing, the surface shaders show the environment map there). Rain drops leave
+// rings (Water Rain Ripples).
 #include "../materials/parallax_shadow.hlsli"
+#include "../materials/puddles_cover_map.hlsli"
+#include "../materials/rain_ripples.hlsli"
 #include "../shared.h"
 
 #ifndef WATER_TRACE_STEPS
@@ -18,7 +21,7 @@
 #endif
 
 cbuffer g_CameraParameter : register(b0) {
-  float4 g_CameraParameter[22] : packoffset(c0);  // 0..2 view, 14..17 inverse projection, 18..21 projection
+  float4 g_CameraParameter[22] : packoffset(c0);  // 0..2 view, 3..5 inverse view, 14..17 inverse projection, 18..21 projection
 }
 
 cbuffer g_ReflectionParameter : register(b2) {
@@ -37,6 +40,10 @@ Texture2D<float4> g_WaterNormal : register(t20);  // mod: world space, waves inc
 TextureCube<float4> g_Sky : register(t21);        // mod: water_sky.hpp, a = 0: none
 Texture2D<float4> g_GBuffer3 : register(t22);     // mod: of the opaque scene, here the ground below the water
 SamplerState g_Sky_s : register(s15);             // linear, with mips
+
+static const float RIPPLE_STRENGTH = 2.f;   // against those of the puddles, waves hide them
+static const float RIPPLE_LIGHT = 0.15f;    // share of the sky's light, by their slope
+static const float RIPPLE_FRESNEL = 0.05f;  // least reflection the light is made up for
 
 float LinearDepth(float z) {
   return (g_CameraParameter[16].z * z + g_CameraParameter[16].w) / (g_CameraParameter[17].z * z + g_CameraParameter[17].w);
@@ -102,6 +109,29 @@ void main(
       wave_normal = normalize(lerp(normal, view_normal, CUSTOM_WATER_WAVES));
     }
   }
+
+  // mod: how open the ground below the water is to the sky (the game's own value, baked into the meshes).
+  bool has_ground = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, start_uv, start_level).x > 0.f;
+  float ground_open = (has_ground ? smoothstep(0.2f, 0.8f, LoadSkyVisibility(g_GBuffer3, start_uv)) : 1.f);
+
+  // mod: rings of rain drops, on level water seen from above and not under roofs.
+  float3 surface_normal = wave_normal;
+  float3 world = float3(dot(g_CameraParameter[3], float4(v3.xyz, 1.f)), dot(g_CameraParameter[4], float4(v3.xyz, 1.f)),
+                        dot(g_CameraParameter[5], float4(v3.xyz, 1.f)));
+  float pixel_size = max(length(ddx(world.xz)), length(ddy(world.xz)));
+  float2 ripples = 0.f;  // slope along world x and z
+  [branch]
+  if (CUSTOM_WATER_RIPPLES > 0.f && pixel_size < RIPPLE_WAVE_LENGTH * 0.5f && dot(normal, to_camera) > 0.f) {
+    float3 world_up = float3(g_CameraParameter[0].y, g_CameraParameter[1].y, g_CameraParameter[2].y);
+    float cover = Cover(world, 0.f, float3(g_CameraParameter[3].w, g_CameraParameter[4].w, g_CameraParameter[5].w));
+    ripples = RainRipples(world.xz, pixel_size)
+              * (CUSTOM_WATER_RIPPLES * RIPPLE_STRENGTH * (1.f - cover) * ground_open
+                 * smoothstep(0.8f, 0.95f, dot(normal, world_up)));
+    float3 tilt = float3(ripples.x, 0.f, ripples.y);
+    wave_normal = normalize(wave_normal - float3(dot(g_CameraParameter[0].xyz, tilt), dot(g_CameraParameter[1].xyz, tilt),
+                                                 dot(g_CameraParameter[2].xyz, tilt)));
+  }
+
   float3 reflected = reflect(-to_camera, wave_normal);
   // mod: a wave tilted away sends the ray into the water, where the next wave reflects it up again.
   float3 up = (dot(normal, to_camera) < 0.f ? -normal : normal);
@@ -206,8 +236,9 @@ void main(
 
   // mod: the sky in place of what is missing. Certain where the ray leaves the screen in front of the sky:
   // what stands there ends below. Else something may be above the screen's edge: as open as the ground below the
-  // water is to the sky (the game's own value, baked into the meshes), and not near the horizon (coasts, mountains).
-  float3 sky_direction = mul(reflected, float3x3(g_CameraParameter[0].xyz, g_CameraParameter[1].xyz, g_CameraParameter[2].xyz));
+  // water is to the sky, and not near the horizon (coasts, mountains).
+  float3x3 view_to_world = float3x3(g_CameraParameter[0].xyz, g_CameraParameter[1].xyz, g_CameraParameter[2].xyz);
+  float3 sky_direction = mul(reflected, view_to_world);
   float4 sky = g_Sky.Sample(g_Sky_s, sky_direction);
   if (CUSTOM_WATER_SKY > 0.f && sky.a > 0.f && sky_direction.y > 0.f) {
     float sky_seen = 0.f;
@@ -219,10 +250,20 @@ void main(
         sky_seen += (g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, tap_uv, start_level).x <= 0.f ? 0.2f : 0.f);
       }
     }
-    bool has_ground = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, start_uv, start_level).x > 0.f;
-    float open = (has_ground ? smoothstep(0.2f, 0.8f, LoadSkyVisibility(g_GBuffer3, start_uv)) : 1.f)
-                 * smoothstep(0.05f, 0.35f, sky_direction.y);
+    float open = ground_open * smoothstep(0.05f, 0.35f, sky_direction.y);
     float missing = (1.f - confidence) * lerp(open, 1.f, sky_seen) * CUSTOM_WATER_SKY;
     o0 += float4(sky.rgb, 1.f) * missing;
+  }
+
+  // mod: under a grey sky a bent reflection looks the same, and from above water reflects little. So the rings get light
+  // from the sky on their far side. The surface shaders square the map and multiply it by a Fresnel table: divided
+  // out here, as far as known (Schlick for water).
+  if (any(ripples != 0.f)) {
+    float2 along = mul(-to_camera, view_to_world).xz;
+    float3 sky_light = g_Sky.SampleLevel(g_Sky_s, float3(0.f, 1.f, 0.f), 8.f).rgb;
+    float fresnel = 0.02f + 0.98f * pow(1.f - saturate(dot(surface_normal, to_camera)), 5.f);
+    float3 light = sky_light * sky_light
+                   * (dot(ripples, along) / max(length(along), 0.2f) * RIPPLE_LIGHT * o0.a / max(fresnel, RIPPLE_FRESNEL));
+    o0.rgb = sqrt(max(o0.rgb * o0.rgb + light, 0.f));
   }
 }

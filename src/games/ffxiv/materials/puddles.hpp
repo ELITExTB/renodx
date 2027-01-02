@@ -71,7 +71,7 @@ inline constexpr UINT RAIN_VIEWS_SLOT = 23u;  // cover height, cover tile, mask,
 inline constexpr size_t RAIN_VIEW_COUNT = 5u;
 inline constexpr UINT RAIN_SAMPLER_SLOT = 10u;
 inline constexpr float RIPPLE_FADE_SECONDS = 2.f;
-inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, puddles_mask counts on it
+inline constexpr float RIPPLE_TIME_WRAP = 64.f;  // seconds, rain_ripples.hlsli counts on it
 inline constexpr UINT SKY_VISIBILITY_SLOT = 1u;  // CS slot of the velocity pass' G-buffer 3
 inline constexpr float SNOW_SECONDS = 90.f;  // from bare ground to a full cover, and back
 inline constexpr float SNOW_PAUSE = 10.f;  // seconds without flakes until it melts: their place may not see the sky
@@ -373,6 +373,8 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   state.rain = std::clamp(state.rain + (raining ? fade : -fade), 0.f, 1.f);
   // Clamped: nothing grows or melts while the game doesn't draw (minimized).
   injection->custom_puddle_seconds = std::min(seconds, 0.1f);
+  injection->custom_puddle_time = std::fmod(injection->custom_puddle_time + injection->custom_puddle_seconds,
+                                            RIPPLE_TIME_WRAP);
   state.puddles = std::min(state.puddles + (injection->custom_puddle_seconds / PUDDLE_SECONDS), 1.f);
   state.snowing = std::chrono::duration<float>(now - state.last_snow).count() < SNOW_PAUSE;
   const float snow_step = injection->custom_puddle_seconds / SNOW_SECONDS;
@@ -454,8 +456,6 @@ inline void OnVelocityPassDrawn(reshade::api::command_list* cmd_list) {
   state.frame = (state.frame + 1u) % 240u;  // whole rounds of all patterns the shaders take from it
   injection->custom_puddle_frame = static_cast<float>(state.frame);
   injection->custom_puddle_ripples = (has_puddles ? setting_ripples * state.rain : 0.f);
-  injection->custom_puddle_time = std::fmod(injection->custom_puddle_time + injection->custom_puddle_seconds,
-                                            RIPPLE_TIME_WRAP);
   injection->custom_puddle_amount = setting_amount * state.puddles;
   ComPtr<ID3D11ShaderResourceView> sky_visibility;
   context->CSGetShaderResources(SKY_VISIBILITY_SLOT, 1u, &sky_visibility);

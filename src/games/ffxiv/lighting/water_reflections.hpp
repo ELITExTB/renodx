@@ -13,6 +13,9 @@
  * visibility of the ground below the water (G-buffer 3 .z, t22). The sampler at s15 stays bound, no pixel shader of
  * the game has one there.
  *
+ * Rain: the trace puts the rings of the puddles on the water, not under the roofs of their cover map (t23, t24; only
+ * with Rain Puddles or Snow Cover) or where the ground below sees no sky.
+ *
  * Late water: some of it (most of Tulliyollal's) the game traces after the mix, at full resolution straight into the
  * scene. The surface is drawn over that and finds nothing in the reflection map, it stays without reflections. These
  * draws go into the map instead, over the mix.
@@ -31,6 +34,7 @@
 #include <include/reshade.hpp>
 
 #include "../../../utils/state.hpp"
+#include "../materials/puddles.hpp"
 #include "../shared.h"
 #include "../ui/performance.hpp"
 #include "./water_full_resolution.hpp"
@@ -38,9 +42,12 @@
 
 namespace water_reflections {
 
+inline constexpr size_t VIEW_COUNT = 5u;  // from t20 on, in the trace
+
 inline ShaderInjectData* injection = nullptr;
 
 inline float setting_enabled = 1.f;
+inline float setting_ripples = 0.5f;
 
 inline Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> normals;  // null: no water drawn
 inline Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> ground;   // G-buffer 3 of the opaque scene
@@ -107,6 +114,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   reflection_map = {};
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   water_full_resolution::BeginScene(context, setting_enabled != 0.f);
+  injection->custom_water_ripples = (HasSky() ? setting_ripples * puddles::state.rain : 0.f);
   if (!HasSky() || normals == nullptr) return;
   context->PSGetShaderResources(8u, 1u, ground.ReleaseAndGetAddressOf());
 }
@@ -155,7 +163,11 @@ inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   const bool is_full_resolution = water_full_resolution::OnTraceDraw(context);
   if (!HasWaves() && !HasSky()) return true;
-  const std::array<ID3D11ShaderResourceView*, 3> views = {normals.Get(), water_sky::View(context), ground.Get()};
+  std::array<ID3D11ShaderResourceView*, VIEW_COUNT> views = {normals.Get(), water_sky::View(context), ground.Get()};
+  if (puddles::state.has_covers) {
+    views[3] = reinterpret_cast<ID3D11ShaderResourceView*>(puddles::state.cover_height.srv.handle);
+    views[4] = reinterpret_cast<ID3D11ShaderResourceView*>(puddles::state.cover_tile.srv.handle);
+  }
   context->PSSetShaderResources(20u, static_cast<UINT>(views.size()), views.data());
   context->PSSetSamplers(15u, 1u, water_sky::state.sampler.GetAddressOf());
   if (!is_full_resolution && reflection_map.color != nullptr && reflection_map_context == context) {
@@ -190,7 +202,7 @@ inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {
   ground.Reset();
   reflection_map = {};
   water_sky::Drop();
-  constexpr std::array<ID3D11ShaderResourceView*, 3> NO_VIEWS = {};
+  constexpr std::array<ID3D11ShaderResourceView*, VIEW_COUNT> NO_VIEWS = {};
   reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())
       ->PSSetShaderResources(20u, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
 }

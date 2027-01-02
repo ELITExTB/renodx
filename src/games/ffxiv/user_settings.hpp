@@ -1285,7 +1285,8 @@ inline renodx::utils::settings::Settings settings = {
         .section = "Depth of Field",
         .tooltip = "How cutscenes and the group pose blur what is out of focus (with the game's depth of field on).\n"
                    "Vanilla: the game's blur.\n"
-                   "Bokeh: round discs like a lens, in HDR: lamps and the sun keep their light and become bright discs.",
+                   "Bokeh: round discs like a lens, in HDR: lamps and the sun keep their light and become bright discs\n"
+                   "(after Jimenez, Call of Duty: Advanced Warfare, own implementation).",
         .labels = {"Vanilla", "Bokeh"},
     },
     new renodx::utils::settings::Setting{
@@ -1857,66 +1858,6 @@ inline renodx::utils::settings::Settings settings = {
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
     },
     new renodx::utils::settings::Setting{
-        .key = "WaterReflections",
-        .binding = &water_reflections::setting_enabled,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 1.f,
-        .label = "Water Reflections",
-        .section = "Screen Space Reflections",
-        .tooltip = "Improves the game's own water reflections (needs Real-time Reflections in the game's\n"
-                   "settings): finds more and closer hits, so ships, rocks and buildings show in the water\n"
-                   "instead of a faint smear. Independent of Screen Space Reflections above. Off = vanilla.",
-    },
-    new renodx::utils::settings::Setting{
-        .key = "WaterReflectionSharpness",
-        .binding = &shader_injection.custom_water_reflection_sharpness,
-        .default_value = 75.f,
-        .label = "Water Sharpness",
-        .section = "Screen Space Reflections",
-        .tooltip = "How sharp the water reflections are where a ray hit. 0 = vanilla, which shows mostly its\n"
-                   "blurred copy.",
-        .max = 100.f,
-        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "WaterReflectionFullResolution",
-        .binding = &water_full_resolution::setting_enabled,
-        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
-        .default_value = 1.f,
-        .label = "Water Full Resolution",
-        .section = "Screen Space Reflections",
-        .tooltip = "Traces the water reflections for every pixel instead of every fourth: finer edges, waves and\n"
-                   "stars, for more GPU time with much water in the picture. Off = vanilla.",
-        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "WaterReflectionWaves",
-        .binding = &shader_injection.custom_water_waves,
-        .default_value = 50.f,
-        .label = "Water Waves",
-        .section = "Screen Space Reflections",
-        .tooltip = "How much the waves bend the water reflections: they break up and stretch towards you on moving\n"
-                   "water and stay clear on calm water. 0 = vanilla, which reflects as if the water was flat.\n"
-                   "What a ray doesn't find on screen: see Water Sky.",
-        .max = 100.f,
-        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
-        .key = "WaterReflectionSky",
-        .binding = &shader_injection.custom_water_sky,
-        .default_value = 100.f,
-        .label = "Water Sky",
-        .section = "Screen Space Reflections",
-        .tooltip = "Reflects the real sky with its clouds and stars in the water, with the full waves. 0 = vanilla,\n"
-                   "which shows a blurred environment map. Under roofs and in caves that one stays. Moon and sun are not\n"
-                   "in the reflected sky.",
-        .max = 100.f,
-        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
-        .parse = [](float value) { return value * 0.01f; },
-    },
-    new renodx::utils::settings::Setting{
         .key = "SSRDebug",
         .binding = &ssr_debug,
         .value_type = renodx::utils::settings::SettingValueType::INTEGER,
@@ -1936,6 +1877,80 @@ inline renodx::utils::settings::Settings settings = {
         .is_enabled = []() { return shader_injection.custom_ssr != 0.f; },
         .on_change_value = [](float, float) { ApplyDerivedSettings(); },
         .is_visible = &IsAdvancedMode,
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflections",
+        .binding = &water_reflections::setting_enabled,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Water Reflections",
+        .section = "Water",
+        .tooltip = "Improves the game's own water reflections (needs Real-time Reflections in the game's\n"
+                   "settings): finds more and closer hits, so ships, rocks and buildings show in the water\n"
+                   "instead of a faint smear. Independent of Screen Space Reflections. Off = vanilla.",
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionSharpness",
+        .binding = &shader_injection.custom_water_reflection_sharpness,
+        .default_value = 75.f,
+        .label = "Water Sharpness",
+        .section = "Water",
+        .tooltip = "How sharp the water reflections are where a ray hit. 0 = vanilla, which shows mostly its\n"
+                   "blurred copy.",
+        .max = 100.f,
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionFullResolution",
+        .binding = &water_full_resolution::setting_enabled,
+        .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
+        .default_value = 1.f,
+        .label = "Water Full Resolution",
+        .section = "Water",
+        .tooltip = "Traces the water reflections for every pixel instead of every fourth: finer edges, waves and\n"
+                   "stars, for more GPU time with much water in the picture. Off = vanilla.",
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionWaves",
+        .binding = &shader_injection.custom_water_waves,
+        .default_value = 50.f,
+        .label = "Water Waves",
+        .section = "Water",
+        .tooltip = "How much the waves bend the water reflections: they break up and stretch towards you on moving\n"
+                   "water and stay clear on calm water. 0 = vanilla, which reflects as if the water was flat.\n"
+                   "What a ray doesn't find on screen: see Water Sky.",
+        .max = 100.f,
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionSky",
+        .binding = &shader_injection.custom_water_sky,
+        .default_value = 100.f,
+        .label = "Water Sky",
+        .section = "Water",
+        .tooltip = "Reflects the real sky with its clouds and stars in the water, with the full waves. 0 = vanilla,\n"
+                   "which shows a blurred environment map. Under roofs and in caves that one stays. Moon and sun are not\n"
+                   "in the reflected sky.",
+        .max = 100.f,
+        .is_enabled = []() { return water_reflections::setting_enabled != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionRipples",
+        .binding = &water_reflections::setting_ripples,
+        .default_value = 50.f,
+        .label = "Water Rain Ripples",
+        .section = "Water",
+        .tooltip = "Strength of the rings rain drops leave on lakes, rivers and the sea near the camera, only while it\n"
+                   "rains. Needs Water Sky, sharpest with Water Full Resolution. 0 = vanilla, no rings.",
+        .max = 100.f,
+        .is_enabled = []() {
+          return water_reflections::setting_enabled != 0.f && shader_injection.custom_water_sky != 0.f;
+        },
+        .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
         .key = "RainPuddles",
@@ -2175,7 +2190,7 @@ inline renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Multi-bounce AO after Jimenez et al. (2016). Global illumination after Therrien et al. (visibility bitmask), own implementation. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon (MIT). Menu layout after Rat's Endfield mod (MIT).",
+        .label = "RenoDX by ShortFuse. FFXIV mod by Ersh with a lot of help from Pumbo. Bloom controls based on work by jann-hann. GT-VBAO after Therrien et al. and Mirko Salm. Multi-bounce AO after Jimenez et al. (2016). Global illumination after Therrien et al. (visibility bitmask), own implementation. CORTAO by Daniel Isheden (MIT). EON BRDF by Portsmouth, Kutz, Hill. Hammon BRDF after Earl Hammon Jr. Contact shadows inspired by Bend Studio (Days Gone), own implementation. Motion blur after McGuire et al. (2012), inspired by ReBlur (4lex4nder), own implementation. Bloom pyramid and bokeh depth of field after Jimenez (Call of Duty: Advanced Warfare, SIGGRAPH 2014). Proxima BRDF after Jimenez et al. (Callisto Protocol), port by ElSuicio (MIT). PsychoV and RenoDRT by ShortFuse. Prism tone mapper by Jon (MIT). Menu layout after Rat's Endfield mod (MIT).",
         .section = "About",
     },
 };
