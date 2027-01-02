@@ -1304,6 +1304,10 @@ Open, not changed:
   everything anew behind it (checked in all traces). Measured by Tom (Jan 2, 3440x1440, two places): Water Reflections
   0.18 -> 0.47 and 0.27 -> 0.75 ms, the frame +0.27 and +0.49 ms. Offline with the whole picture full of water the trace
   takes 1.2 to 1.4 ms instead of 0.45. About 100 MB, made with the first water, released when switched off.
+  Limit: a late trace draws into the own map, D3D11 then drops it from every slot it is bound to, and only t0 and t1 come
+  back. A surface behind it that counts on an earlier bind would get no map. Not in the traces (Jan 2): 15 of 43 late
+  traces come after a surface, but the map is bound to no slot then. If that changes, remember the slots set in
+  OnPushDescriptors.
   Next, stage 3: rain rings. On the surface itself only with a pack (420 variants); maybe in the reflections alone
   through the six water normal shaders (an idea, not checked).
   Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far

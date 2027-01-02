@@ -17,6 +17,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstring>
 
 #include <include/reshade.hpp>
 
@@ -102,9 +103,11 @@ inline void BeginScene(ID3D11DeviceContext* context, bool has_reflections) {
     return;
   }
   scene.targets = GetPassState(context);
-  if (scene.targets.color != nullptr && scene.targets.depth != nullptr) {
-    scene.context = context;
+  if (scene.targets.color == nullptr || scene.targets.depth == nullptr) {
+    scene = {};
+    return;
   }
+  scene.context = context;
 }
 
 // The textures are made with the first water. False: the reflections stay at half resolution.
@@ -171,8 +174,8 @@ inline bool PrepareTrace(ID3D11DeviceContext* context) {
       .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
       .Texture2D = {.MostDetailedMip = 0u, .MipLevels = 1u},
   };
-  const bool has_textures = (state.device == device.Get() && state.depth_desc.Width == desc.Width
-                             && state.depth_desc.Height == desc.Height && state.depth_desc.Format == desc.Format);
+  const bool has_textures = (state.device == device.Get()
+                             && std::memcmp(&state.depth_desc, &desc, sizeof(desc)) == 0);
   if ((!has_textures && !CreateTextures(device.Get(), desc))
       || FAILED(device->CreateShaderResourceView(scene_color.Get(), &color_desc, &scene.color))) {
     state = {};
@@ -181,6 +184,7 @@ inline bool PrepareTrace(ID3D11DeviceContext* context) {
   }
   constexpr std::array<float, 4> NOTHING = {};
   context->ClearRenderTargetView(state.trace_target.Get(), NOTHING.data());
+  context->ClearRenderTargetView(state.map_target.Get(), NOTHING.data());
   context->CopyResource(state.depth.Get(), scene_depth.Get());
   scene.has_trace = true;
   return true;
@@ -251,9 +255,18 @@ inline void OnPushDescriptors(reshade::api::command_list* cmd_list, reshade::api
 }
 
 inline void OnDestroyDevice(reshade::api::device* device) {
-  if (reinterpret_cast<ID3D11Device*>(device->get_native()) != state.device) return;
-  EndScene();
-  state = {};
+  const auto* destroyed = reinterpret_cast<ID3D11Device*>(device->get_native());
+  // A scene holds the game's targets before there are textures, and without water there are none.
+  ComPtr<ID3D11Device> scene_device;
+  if (scene.targets.color != nullptr) {
+    scene.targets.color->GetDevice(&scene_device);
+  }
+  if (scene_device.Get() == destroyed) {
+    EndScene();
+  }
+  if (state.device == destroyed) {
+    state = {};
+  }
 }
 
 inline void Use(DWORD fdw_reason) {
