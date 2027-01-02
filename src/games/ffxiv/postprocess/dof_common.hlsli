@@ -11,6 +11,13 @@
 #define DOF_FAR_RADIUS  CUSTOM_PASS_1                          // behind
 #define DOF_SIZE        uint2(CUSTOM_PASS_2, CUSTOM_PASS_3)  // full res pixels drawn, at most the texture's
 
+// The scene target holds square roots of the colors (times a scale that is the same everywhere): the discs are added up
+// in linear light. Limit: a half float's square, infinity would spread.
+float3 DofDecode(float3 color) {
+  color = clamp(color, 0.f, 255.f);
+  return color * color;
+}
+
 static const uint DOF_TILE = 16u;  // half res pixels
 static const float DOF_MIN_COC = 0.5f;  // smaller discs stay sharp
 

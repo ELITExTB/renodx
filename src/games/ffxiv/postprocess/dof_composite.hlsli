@@ -24,10 +24,10 @@ float4 main(float4 position : SV_POSITION0) : SV_TARGET0 {
     front += t_front.Load(pixel) * (weights.x * weights.y);
   }
 
-  float3 result = color.rgb;
+  float3 result = DofDecode(color.rgb);
   if (behind.a > 0.001f) {
     result = lerp(result, behind.rgb / behind.a, smoothstep(0.5f * DOF_MIN_COC, 1.f + DOF_MIN_COC, abs(coc)));
   }
   // The alpha as the game's.
-  return float4(result * (1.f - front.a) + front.rgb, 0.f);
+  return float4(sqrt(result * (1.f - front.a) + front.rgb), 0.f);
 }

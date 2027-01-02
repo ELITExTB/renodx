@@ -873,14 +873,15 @@ Open, not changed:
 - **Bokeh depth of field (Jan 2027, `postprocess/dof.hpp`, `dof_*.hlsl`), stage 1**: replaces both of the game's
   chains (listed in `dof.hpp`; cutscenes: strength around 0.5 in the alpha, group pose: signed strength, color cut
   at 10). With Bokeh the game's blur draws between the first pass and the composite are skipped and the mod draws
-  the composite. Passes before it: half res prefilter (the closest of four pixels decides the coc) with 5 mips,
+  the composite. The scene holds square roots of
+  the colors, the discs are added up in linear light. Passes before it: half res prefilter (the closest of four pixels decides the coc) with 5 mips,
   largest radius per 16x16 tile, dilation of the near radius, gather of up to 5 rings (120 samples) into two layers
   (behind, in front with coverage). Tested outside the game: a white picture stays white, a small light keeps its
   energy. In the group pose at 3440x1440 (RX 7900 XTX): 0.46 + 0.16 ms instead of the game's 0.31. Radii are
   shares of the picture's height (`CUTSCENE_RADIUS`, `PHOTO_RADIUS`): at Bokeh Size 100 as wide as the game's
   blur (its offsets were read at runtime, see the comment there), the default by Tom's choice (270 looked good to
   him too). In cutscenes weather has no strength of its own and blurs like what is behind it. Known: behind the
-  soft edge of something in front the surroundings are only estimated, a bright lamp hidden there leaves faint dots. Bloom is taken from the sharp picture. Ideas: blades, highlight strength,
+  soft edge of something in front the surroundings are only estimated; a bright lamp hidden there leaves faint traces (lights count less in the estimate). Bloom is taken from the sharp picture. Ideas: blades, highlight strength,
   smoother front edges, more samples in the group pose.
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates

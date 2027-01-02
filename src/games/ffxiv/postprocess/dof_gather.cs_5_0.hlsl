@@ -18,6 +18,13 @@ uint RingCount(float radius) {
   return clamp((uint)ceil(radius * 0.5f), 1u, MAX_RINGS);
 }
 
+// Last position (half res pixels) whose samples stay in the picture at this level and the finer one: with dynamic
+// resolution old pixels lie behind it.
+float2 LastPosition(float level) {
+  const float texel = exp2(ceil(level));
+  return (max(floor(float2((DOF_SIZE + 1u) / 2u) / texel), 1.f) - 0.5f) * texel;
+}
+
 float2 RingOffset(uint ring, uint index, float spacing) {
   float2 direction;
   sincos((index + 0.5f * (ring & 1u)) * (2.f * 3.14159265f / (8.f * ring)), direction.y, direction.x);
@@ -28,7 +35,6 @@ float2 RingOffset(uint ring, uint index, float spacing) {
 void main(uint2 pixel : SV_DispatchThreadID) {
   uint2 texture_size;
   t_color.GetDimensions(texture_size.x, texture_size.y);
-  const float2 size = float2((DOF_SIZE + 1u) / 2u);
   const float4 center = t_color.Load(uint3(pixel, 0u));
   const float2 position = pixel + 0.5f;
   const float front_radius = t_tiles.Load(uint3(pixel / DOF_TILE, 0u)).x;
@@ -41,7 +47,7 @@ void main(uint2 pixel : SV_DispatchThreadID) {
     const uint rings = RingCount(center.a);
     const float spacing = center.a / (rings + 0.5f);
     const float level = clamp(log2(spacing), 0.f, MAX_LEVEL);
-    const float2 last = size - 0.5f * exp2(ceil(level));
+    const float2 last = LastPosition(level);
     // The center at the samples' level too, else a small light leaves a bright dot in the middle of its disc.
     const float4 middle = t_color.SampleLevel(s_linear_clamp, min(position, last) / texture_size, level);
     behind = float4((middle.a > 0.5f * center.a ? middle.rgb : center.rgb), 1.f);
@@ -62,7 +68,7 @@ void main(uint2 pixel : SV_DispatchThreadID) {
     const uint rings = RingCount(front_radius);
     const float spacing = front_radius / (rings + 0.5f);
     const float level = clamp(log2(spacing), 0.f, MAX_LEVEL);
-    const float2 last = size - 0.5f * exp2(ceil(level));
+    const float2 last = LastPosition(level);
     float4 surroundings = 0.f;
     for (uint ring = 0u; ring <= rings; ++ring) {
       for (uint i = 0u; i < max(8u * ring, 1u); ++i) {
@@ -73,7 +79,9 @@ void main(uint2 pixel : SV_DispatchThreadID) {
         const float extent = max(radius / spacing, 0.5f);
         const float weight = saturate(radius - DOF_MIN_COC) * saturate(radius / spacing - ring + 0.5f) * 0.25f / (extent * extent);
         front += float4(color.rgb, 1.f) * weight;
-        surroundings += float4(color.rgb, 1.f) * saturate(1.f - 2.f * radius);
+        // Only an estimate: lights count less, they would show as rings of dots.
+        const float brightness = max(color.r, max(color.g, color.b));
+        surroundings += float4(color.rgb, 1.f) * (saturate(1.f - 2.f * radius) / (1.f + brightness * brightness));
       }
     }
     if (center.a < -DOF_MIN_COC) {

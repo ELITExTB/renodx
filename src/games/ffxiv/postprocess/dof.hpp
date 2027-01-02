@@ -57,7 +57,7 @@ struct State {
   reshade::api::pipeline gather = {0u};
   reshade::api::sampler linear_clamp = {0u};
   bool has_passes = false;
-  bool in_chain = false;  // between the first pass and the composite
+  reshade::api::command_list* chain = nullptr;  // draws a chain: between its first pass and the composite
 
   uint32_t width = 0u;  // the game's color
   uint32_t height = 0u;
@@ -122,18 +122,18 @@ inline bool OnReplace(reshade::api::command_list* cmd_list) { return Enabled(cmd
 
 // The first pass of either chain: color and blur strength.
 inline bool OnCocDraw(reshade::api::command_list* cmd_list) {
-  state.in_chain = Enabled(cmd_list);
+  state.chain = (Enabled(cmd_list) ? cmd_list : nullptr);
   return true;
 }
 
 // The game's blurs: only the composite reads their targets. Some are plain filters the game may use elsewhere
 // (0xA844A267 ran without the split before it), so they are skipped only behind the first pass.
-inline bool OnBlurDraw(reshade::api::command_list*) { return !state.in_chain; }
+inline bool OnBlurDraw(reshade::api::command_list* cmd_list) { return cmd_list != state.chain; }
 
 // Before the composite: the discs, from its color input (t0), to t20 / t21. Without them the picture stays sharp.
 template <bool IS_PHOTO, bool HAS_FRONT>
 bool OnCompositeDraw(reshade::api::command_list* cmd_list) {
-  state.in_chain = false;
+  state.chain = nullptr;
   if (!Enabled(cmd_list)) {
     if (cmd_list->get_device() == state.device) DestroyTextures(state.device);
     return true;
@@ -238,7 +238,7 @@ inline void OnDestroyDevice(reshade::api::device* device) {
 
 inline void OnPresent(reshade::api::command_queue*, reshade::api::swapchain*, const reshade::api::rect*,
                       const reshade::api::rect*, uint32_t, const reshade::api::rect*) {
-  state.in_chain = false;
+  state.chain = nullptr;
 }
 
 inline void Use(DWORD fdw_reason, ShaderInjectData* data) {
