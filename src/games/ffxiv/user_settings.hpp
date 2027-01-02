@@ -23,6 +23,7 @@
 #include "./materials/puddles.hpp"
 #include "./materials/rain_light.hpp"
 #include "./materials/pupils.hpp"
+#include "./postprocess/dof.hpp"
 #include "./postprocess/scene_finish.hpp"
 #include "./core/shader_injection.hpp"
 #include "./ao/sky_occlusion.hpp"
@@ -1276,6 +1277,30 @@ inline renodx::utils::settings::Settings settings = {
         .parse = [](float value) { return value * 0.01f; },
     },
     new renodx::utils::settings::Setting{
+        .key = "DepthOfField",
+        .binding = &dof::setting_type,
+        .value_type = renodx::utils::settings::SettingValueType::INTEGER,
+        .default_value = 0.f,
+        .label = "Depth of Field",
+        .section = "Depth of Field",
+        .tooltip = "How cutscenes and the group pose blur what is out of focus (with the game's depth of field on).\n"
+                   "Vanilla: the game's blur.\n"
+                   "Bokeh: round discs like a lens, in HDR: lamps and the sun keep their light and become bright discs.",
+        .labels = {"Vanilla", "Bokeh"},
+    },
+    new renodx::utils::settings::Setting{
+        .key = "DepthOfFieldSize",
+        .binding = &dof::setting_size,
+        .default_value = 100.f,
+        .label = "Bokeh Size",
+        .section = "Depth of Field",
+        .tooltip = "Size of the discs. 100 = as wide as the game's blur.",
+        .min = 50.f,
+        .max = 400.f,
+        .format = "%.0f%%",
+        .is_enabled = []() { return dof::setting_type != 0.f; },
+    },
+    new renodx::utils::settings::Setting{
         .key = "MotionBlur",
         .binding = &shader_injection.custom_motion_blur,
         .value_type = renodx::utils::settings::SettingValueType::BOOLEAN,
@@ -2149,6 +2174,7 @@ inline void OnPresetOff() {
       {"FxSharpening", 0.f},
       {"ReactivePupils", 0.f},
       {"FxFilmGrain", 0.f},
+      {"DepthOfField", 0.f},
       {"MotionBlur", 0.f},
       {"AOMode", 0.f},
       {"BRDFDiffuse", 0.f},

@@ -116,6 +116,16 @@ effects fog themselves and keep the vanilla fog, so strong changes can show a di
 | Fog Strength | 100 | Opacity of the fog (100 = vanilla, 0 = no fog). |
 | Fog Hue Preservation | 0 | Fogged surfaces keep their own hue and part of their saturation instead of taking the fog's tint; the brightness stays the vanilla fog's. 0 = vanilla. The sky keeps the vanilla fog. |
 
+### Depth of field
+
+How cutscenes and the group pose blur what is out of focus. Needs the game's depth of field (graphics
+settings, or the group pose's own setting).
+
+| Setting | Default | What it does |
+|---|---|---|
+| Depth of Field | Vanilla | *Vanilla*: the game's blur. *Bokeh*: round discs like a lens, in HDR: lamps and the sun keep their light and become bright discs. |
+| Bokeh Size *(Bokeh)* | 100 | Size of the discs, 100 = as wide as the game's blur. |
+
 ### Motion blur
 
 Per pixel motion blur (camera and objects) from the game's motion vectors, applied in HDR before

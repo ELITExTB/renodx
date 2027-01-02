@@ -41,6 +41,7 @@
 #include "./lighting/composite.hpp"
 #include "./ui/debug_views.hpp"
 #include "./core/d3d11_state_backup.hpp"
+#include "./postprocess/dof.hpp"
 #include "./postprocess/fog.hpp"
 #include "./lighting/gi.hpp"
 #include "./postprocess/motion_blur.hpp"
@@ -276,6 +277,34 @@ renodx::mods::shader::CustomShaders custom_shaders = {
     CustomShaderEntry(0xFE5B6B3E),  // Bloom pass 1 vs (radius)
     CustomShaderEntry(0x9B242D09),  // Bloom pass 2 vs (radius)
     CustomShaderEntry(0xCDC56365),  // Vignette
+    // Depth of field of the cutscenes and the group pose (dof.hpp): with Bokeh the game's blurs are
+    // skipped and the composites are the mod's.
+#define DOF_COC_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_replace = &dof::OnReplace, .on_draw = &dof::OnCocDraw}}
+#define DOF_BLUR_ENTRY(crc) {crc, {.crc32 = crc, .on_draw = &dof::OnBlurDraw}}
+#define DOF_COMPOSITE_ENTRY(crc, is_photo, has_front) \
+  {crc,                                               \
+   {.crc32 = crc,                                     \
+    .code = __##crc,                                  \
+    .on_replace = &dof::OnReplace,                    \
+    .on_draw = &dof::OnCompositeDraw<is_photo, has_front>, \
+    .on_drawn = &dof::OnCompositeDrawn}}
+    {0x8B24E473, {.crc32 = 0x8B24E473, .on_draw = &dof::OnCocDraw}},  // cutscenes: blur strength (not replaced)
+    DOF_COC_ENTRY(0x0AE6FB29),   // group pose: blur strength, focus from the lens
+    DOF_COC_ENTRY(0x69DE11C5),   // the same with near and far ranges
+    DOF_BLUR_ENTRY(0xDAF7FF4C),  // cutscenes: near / far split
+    DOF_BLUR_ENTRY(0xA844A267),  // far blur
+    DOF_BLUR_ENTRY(0xBE150F02),  // near blur
+    DOF_BLUR_ENTRY(0xEFA7BAF7),  // group pose: half size, temporal
+    DOF_BLUR_ENTRY(0x0A5FD916),  // near / far split
+    DOF_BLUR_ENTRY(0x09783F01),  // blur
+    DOF_BLUR_ENTRY(0xED812255),  // blur, back to a quarter
+    DOF_COMPOSITE_ENTRY(0xD6180E59, false, true),   // cutscenes
+    DOF_COMPOSITE_ENTRY(0x5230A842, false, false),  // far only
+    DOF_COMPOSITE_ENTRY(0xBBC81D3A, true, true),    // group pose
+    DOF_COMPOSITE_ENTRY(0x7958ED61, true, false),   // far only
+#undef DOF_COMPOSITE_ENTRY
+#undef DOF_BLUR_ENTRY
+#undef DOF_COC_ENTRY
     // Scene copy into the back buffer (behind DLSS / without), vignette composite: ReShade before UI
 #define SCENE_TO_BACK_BUFFER_ENTRY(crc) {crc, {.crc32 = crc, .on_drawn = &OnSceneToBackBufferDrawn}}
     SCENE_TO_BACK_BUFFER_ENTRY(0x6CFFD968),
@@ -844,6 +873,10 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
     time_draws(0x3ED01E99, performance::BACKGROUND_COMPOSITE);
     time_draws(0x57A9C406, performance::FOG);
     time_draws(0xDB1A07BF, performance::FOG);
+    for (const uint32_t crc32 : {0x8B24E473u, 0x0AE6FB29u, 0x69DE11C5u, 0xDAF7FF4Cu, 0xA844A267u, 0xBE150F02u, 0xEFA7BAF7u,
+                                 0x0A5FD916u, 0x09783F01u, 0xED812255u, 0xD6180E59u, 0x5230A842u, 0xBBC81D3Au, 0x7958ED61u}) {
+      time_draws(crc32, performance::DEPTH_OF_FIELD_PASSES);
+    }
     time_draws(0x85E777EF, performance::TONE_MAP);
     time_draws(0x1F264D17, performance::COLOR_GRADING);
     for (const uint32_t crc32 : {0x5901A900u, 0xC7460E51u, 0x8DBE0BBFu}) {
@@ -884,6 +917,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   light_prepass::Use(fdw_reason, &shader_injection);
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
+  dof::Use(fdw_reason, &shader_injection);
   pupils::Use(fdw_reason, &shader_injection);
   parallax::Use(fdw_reason, &shader_injection);
   puddles::Use(fdw_reason, &shader_injection);

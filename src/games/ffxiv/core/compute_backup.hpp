@@ -8,7 +8,7 @@
  *
  * Passes behind a game compute pass (AO, velocity, bloom) read the game's constants, which stay
  * bound. Passes before the background composite (gi.hpp, ssr.hpp) bind the composite's constants
- * to CS b0/b1 first (BindCompositeConstants).
+ * to CS b0/b1 first (BindPixelConstants).
  */
 
 #pragma once
@@ -78,23 +78,24 @@ class ComputeBackup {
   std::array<ID3D11UnorderedAccessView*, 8> uavs_ = {};
 };
 
-// The background composite's constant buffers (g_CommonParameter, g_CameraParameter: PS b0/b1,
-// offsets included) to CS b0/b1, inside a ComputeBackup (it puts the game's back).
-inline void BindCompositeConstants(reshade::api::command_list* cmd_list) {
+// Up to two of the pixel shader's constant buffers to the same slots of the compute shader (offsets
+// included), inside a ComputeBackup (it puts the game's back). The background composite's b0/b1:
+// g_CommonParameter, g_CameraParameter.
+inline void BindPixelConstants(reshade::api::command_list* cmd_list, UINT slot, UINT count) {
   auto* context = reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native());
   Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1;
   context->QueryInterface(IID_PPV_ARGS(&context1));
-  std::array<ID3D11Buffer*, 2> composite = {};
-  std::array<UINT, 2> composite_first = {};
-  std::array<UINT, 2> composite_num = {};
+  std::array<ID3D11Buffer*, 2> buffers = {};
+  std::array<UINT, 2> first_constants = {};
+  std::array<UINT, 2> num_constants = {};
   if (context1 != nullptr) {
-    context1->PSGetConstantBuffers1(0u, 2u, composite.data(), composite_first.data(), composite_num.data());
-    context1->CSSetConstantBuffers1(0u, 2u, composite.data(), composite_first.data(), composite_num.data());
+    context1->PSGetConstantBuffers1(slot, count, buffers.data(), first_constants.data(), num_constants.data());
+    context1->CSSetConstantBuffers1(slot, count, buffers.data(), first_constants.data(), num_constants.data());
   } else {
-    context->PSGetConstantBuffers(0u, 2u, composite.data());
-    context->CSSetConstantBuffers(0u, 2u, composite.data());
+    context->PSGetConstantBuffers(slot, count, buffers.data());
+    context->CSSetConstantBuffers(slot, count, buffers.data());
   }
-  for (auto* buffer : composite) {
+  for (auto* buffer : buffers) {
     if (buffer != nullptr) buffer->Release();
   }
 }

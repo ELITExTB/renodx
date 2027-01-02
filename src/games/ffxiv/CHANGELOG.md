@@ -5,6 +5,12 @@ Before a release, `## Unreleased` is renamed to the version.
 
 ## Unreleased
 
+### Added
+- **Bokeh depth of field** (Depth of Field on the new Blur page, off by default): cutscenes and the group pose blur
+  with round discs like a lens instead of the game's soft blur. Calculated in HDR, without the group pose's cut of
+  bright colors: lamps and the sun become bright discs. Bokeh Size sets how large they are (100 = as wide as the
+  game's blur). Motion Blur is on the Blur page too.
+
 ### Fixed
 - **Snow Cover**: other weather with many falling particles, as in some cutscenes, no longer counts as snow.
 

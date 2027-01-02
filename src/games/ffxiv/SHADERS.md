@@ -73,6 +73,20 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x3D589EAB | vs | Weather | falling leaves (21 to 34 draws of 1 or 2 instances) and the weather of a cutscene (9 draws of 700), ps 0xF0646FCC: like the flakes, but with the sun's shadows | known |
 | 0x21A32293 | vs | Weather | splashes of the rain on the ground (ps 0x42925445 rings, 0x4336CDBF) | known |
 | 0x4C699FFE | cs | Motion | velocity buffer (full res), first pass after the G-buffer (rain puddles behind it) | hooked |
+| 0x8B24E473 | ps | Depth of field | cutscenes: color with the blur strength in the alpha (0.5 sharp) | hooked |
+| 0xDAF7FF4C | ps | Depth of field | cutscenes: near / far split, quarter res | hooked |
+| 0xA844A267 | ps | Depth of field | cutscenes: far blur, 4 taps (a plain filter, also seen without the near / far split) | hooked |
+| 0xBE150F02 | ps | Depth of field | cutscenes: near blur, 16 taps | hooked |
+| 0xD6180E59 | ps | Depth of field | cutscenes: composite (`DofComposite`) | replaced |
+| 0x5230A842 | ps | Depth of field | cutscenes: composite, far only (`DofComposite`) | replaced |
+| 0x0AE6FB29 | ps | Depth of field | group pose: color and signed blur strength, focus from the lens, also manual (`DofPhotoCoc`) | replaced |
+| 0x69DE11C5 | ps | Depth of field | group pose: the same with near and far ranges, in no trace (`DofPhotoCoc`) | replaced |
+| 0xEFA7BAF7 | ps | Depth of field | group pose: half res, temporal | hooked |
+| 0x0A5FD916 | ps | Depth of field | group pose: near / far split, quarter res | hooked |
+| 0x09783F01 | ps | Depth of field | group pose: blur, 16 taps, runs four times | hooked |
+| 0xED812255 | ps | Depth of field | group pose: blur back to a quarter, runs twice | hooked |
+| 0xBBC81D3A | ps | Depth of field | group pose: composite (`DofComposite`) | replaced |
+| 0x7958ED61 | ps | Depth of field | group pose: composite, far only (`DofComposite`) | replaced |
 | 0xD3925C06 | ps | Exposure | luminance chain 64x64 (harmonic mean of 1 / (L + 0.1)) | known |
 | 0xC89A4238 | ps | Exposure | luminance chain 16x4 | known |
 | 0xCC67540A | ps | Exposure | luminance chain 1x1 | known |

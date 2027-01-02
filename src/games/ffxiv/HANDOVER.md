@@ -14,7 +14,7 @@ name exists only once. Commit hashes and notes from before may still show the ol
 - `ao/`: ambient occlusion, sky occlusion, `ao_masks/` (generated), `cortao/`.
 - `lighting/`: sun and local lights, `point_lights/` (generated), diffuse BRDF, contact shadows,
   background composite, GI, SSR, water reflections.
-- `postprocess/`: bloom, fog, vignette, motion blur, sharpening, scene finish.
+- `postprocess/`: bloom, fog, vignette, depth of field, motion blur, sharpening, scene finish.
 - `tonemap/`: tone map, LUT, gamma and eye adaptation passes, Prism (`prism.hlsl`, `prism_custom.hpp`).
 - `materials/`: material pack, parallax pack, rain puddles, reactive pupils, `irises/`, `rain/` and `snow/` (generated).
 - `ui/`: menu, presets, info and performance pages, update check, debug views.
@@ -870,6 +870,18 @@ Open, not changed:
   0 object part. The object velocities in G-buffer 4 include the camera's motion (TAA/AO temporal
   reproject with them alone): verified in game (Tom, Dec 2026), with Camera 0 a standing character
   stays sharp while the camera turns, moving objects still blur. ShaderInjectData grew to 68 floats.
+- **Bokeh depth of field (Jan 2027, `postprocess/dof.hpp`, `dof_*.hlsl`), stage 1**: replaces both of the game's
+  chains (listed in `dof.hpp`; cutscenes: strength around 0.5 in the alpha, group pose: signed strength, color cut
+  at 10). With Bokeh the game's blur draws between the first pass and the composite are skipped and the mod draws
+  the composite. Passes before it: half res prefilter (the closest of four pixels decides the coc) with 5 mips,
+  largest radius per 16x16 tile, dilation of the near radius, gather of up to 5 rings (120 samples) into two layers
+  (behind, in front with coverage). Tested outside the game: a white picture stays white, a small light keeps its
+  energy. In the group pose at 3440x1440 (RX 7900 XTX): 0.46 + 0.16 ms instead of the game's 0.31. Radii are
+  shares of the picture's height (`CUTSCENE_RADIUS`, `PHOTO_RADIUS`): at Bokeh Size 100 as wide as the game's
+  blur (its offsets were read at runtime, see the comment there), the default by Tom's choice (270 looked good to
+  him too). In cutscenes weather has no strength of its own and blurs like what is behind it. Known: behind the
+  soft edge of something in front the surroundings are only estimated, a bright lamp hidden there leaves faint dots. Bloom is taken from the sharp picture. Ideas: blades, highlight strength,
+  smoother front edges, more samples in the group pose.
 - **Motion blur after the upscaler: decided against for now (Dec 2026).** It runs in the tone map
   (`Tonemap_0x85E777EF`, `ApplyMotionBlur` on scene linear HDR), so before DLSS, which accumulates
   the blurred image. Tested with DLSS and FSR1 (fast camera turns, hair, grass, railings): no

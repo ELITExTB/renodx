@@ -217,7 +217,7 @@ inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
   {
     // Compute passes with the composite's constants at b0/b1 (the game's own bindings restored after).
     const ComputeBackup compute_backup(cmd_list);
-    BindCompositeConstants(cmd_list);
+    BindPixelConstants(cmd_list, 0u, 2u);
     std::optional<performance::Scope> scope(std::in_place, cmd_list, performance::SSR_HIZ);
     // This frame's history pair (latest) gets this frame's tile marks.
     const uint32_t latest = state.history_index ^ 1u;
