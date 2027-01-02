@@ -50,6 +50,7 @@
 #include "./core/scene_color.hpp"
 #include "./postprocess/scene_finish.hpp"
 #include "./lighting/ssr.hpp"
+#include "./lighting/water_waves.hpp"
 #include "./materials/irises.hpp"
 #include "./lighting/light_prepass.hpp"
 #include "./materials/material_pack.hpp"
@@ -355,11 +356,21 @@ renodx::mods::shader::CustomShaders custom_shaders = {
 #undef GAME_SSR_ENTRY
     // Water reflections (half resolution chain: mask 0x5F3C7F36, trace, 2x blur, mix; the water
     // surface shaders read the result). Trace and mix are the mod's while Water Reflections is on.
-#define WATER_REFLECTION_ENTRY(crc) {crc, {.crc32 = crc, .code = __##crc, .on_replace = &ReplaceWaterReflections}}
-    WATER_REFLECTION_ENTRY(0x5901A900),  // trace, 64 steps
-    WATER_REFLECTION_ENTRY(0xC7460E51),  // trace, 32 steps (lower setting)
-    WATER_REFLECTION_ENTRY(0x8DBE0BBF),  // mix of trace and blur
-#undef WATER_REFLECTION_ENTRY
+#define WATER_TRACE_ENTRY(crc) \
+  {crc, {.crc32 = crc, .code = __##crc, .on_replace = &ReplaceWaterReflections, .on_draw = &water_waves::OnTraceDraw}}
+    WATER_TRACE_ENTRY(0x5901A900),  // 64 steps
+    WATER_TRACE_ENTRY(0xC7460E51),  // 32 steps (lower setting)
+#undef WATER_TRACE_ENTRY
+    {0x8DBE0BBF, {.crc32 = 0x8DBE0BBF, .code = __0x8DBE0BBF, .on_replace = &ReplaceWaterReflections}},
+    // The water into the second G-buffer (not replaced): its normals have the waves for the trace.
+#define WATER_NORMAL_ENTRY(crc) {crc, {.crc32 = crc, .on_drawn = &water_waves::OnWaterDrawn}}
+    WATER_NORMAL_ENTRY(0x700EF5F3),
+    WATER_NORMAL_ENTRY(0xED8BD360),
+    WATER_NORMAL_ENTRY(0x00BFBD4A),
+    WATER_NORMAL_ENTRY(0x99842DEF),
+    WATER_NORMAL_ENTRY(0x3F7A2BBE),
+    WATER_NORMAL_ENTRY(0x5DD5F428),
+#undef WATER_NORMAL_ENTRY
     {0x3ED01E99,
      {
          .crc32 = 0x3ED01E99,
@@ -918,6 +929,7 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   sky_occlusion::Use(fdw_reason, &shader_injection);
   bloom::Use(fdw_reason, &shader_injection);
   dof::Use(fdw_reason, &shader_injection);
+  water_waves::Use(fdw_reason, &shader_injection);
   pupils::Use(fdw_reason, &shader_injection);
   parallax::Use(fdw_reason, &shader_injection);
   puddles::Use(fdw_reason, &shader_injection);

@@ -1874,7 +1874,20 @@ inline renodx::utils::settings::Settings settings = {
         .label = "Water Sharpness",
         .section = "Screen Space Reflections",
         .tooltip = "How sharp the water reflections are where a ray hit. 0 = vanilla, which shows mostly its\n"
-                   "blurred copy. The reflection is traced at half resolution; waves still distort it.",
+                   "blurred copy. The reflection is traced at half resolution.",
+        .max = 100.f,
+        .is_enabled = []() { return water_reflections != 0.f; },
+        .parse = [](float value) { return value * 0.01f; },
+    },
+    new renodx::utils::settings::Setting{
+        .key = "WaterReflectionWaves",
+        .binding = &shader_injection.custom_water_waves,
+        .default_value = 50.f,
+        .label = "Water Waves",
+        .section = "Screen Space Reflections",
+        .tooltip = "How much the waves bend the water reflections: they break up and stretch towards you on moving\n"
+                   "water and stay clear on calm water. 0 = vanilla, which reflects as if the water was flat.\n"
+                   "What a ray doesn't find on screen keeps the game's environment map with its weaker waves.",
         .max = 100.f,
         .is_enabled = []() { return water_reflections != 0.f; },
         .parse = [](float value) { return value * 0.01f; },

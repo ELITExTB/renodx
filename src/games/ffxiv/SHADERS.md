@@ -56,9 +56,12 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x264796FF | ps | Water | water reflection blur | known |
 | 0x8DBE0BBF | ps | Water | water reflection mix of trace and blur (`WaterReflectionMix`) | replaced |
 | 0xC2857DD3 | ps | Water | tessellated water surface reading the reflection map | known |
-| 0x3F7A2BBE | ps | Water | water into the second G-buffer (normal, roughness 0.3) and its depth, tessellated | known |
-| 0x700EF5F3 | ps | Water | water into the second G-buffer | known |
-| 0xED8BD360 | ps | Water | water into the second G-buffer | known |
+| 0x3F7A2BBE | ps | Water | water into the second G-buffer (normal with waves, roughness 0.3) and its depth, tessellated | hooked |
+| 0x700EF5F3 | ps | Water | water into the second G-buffer | hooked |
+| 0xED8BD360 | ps | Water | water into the second G-buffer | hooked |
+| 0x00BFBD4A | ps | Water | water into the second G-buffer | hooked |
+| 0x99842DEF | ps | Water | water into the second G-buffer | hooked |
+| 0x5DD5F428 | ps | Water | water into the second G-buffer | hooked |
 | 0xC47369C6 | ps | Water | depth copy, three a frame: the scene twice, then the scene with the water (water map of the rain puddles) | hooked |
 | 0x5E653A7C | ps | Water | water surface | replaced |
 | 0xA6445174 | ps | VFX | Black Mage fire orbs (instance blend state) | known |

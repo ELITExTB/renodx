@@ -6,7 +6,8 @@
 // Mod changes (marked "mod:"): twice the steps, the step fade only over the last quarter of them
 // (vanilla faded every ray past half of its steps, so far hits ended up at low confidence and the
 // mix showed only the blur), per pixel jitter from the pixel position instead of the uv, and a
-// binary refinement of the hit between the last cell in front and the first behind it.
+// binary refinement of the hit between the last cell in front and the first behind it. The waves bend
+// the rays (Water Waves; vanilla: flat water), with the normals of water_waves.hpp.
 #include "../shared.h"
 
 #ifndef WATER_TRACE_STEPS
@@ -14,7 +15,7 @@
 #endif
 
 cbuffer g_CameraParameter : register(b0) {
-  float4 g_CameraParameter[22] : packoffset(c0);  // 14..17 inverse projection, 18..21 projection
+  float4 g_CameraParameter[22] : packoffset(c0);  // 0..2 view, 14..17 inverse projection, 18..21 projection
 }
 
 cbuffer g_ReflectionParameter : register(b2) {
@@ -29,6 +30,7 @@ SamplerState g_SamplerHierarchicalZ_s : register(s0);
 SamplerState g_SamplerReflection_s : register(s1);
 Texture2D<float4> g_SamplerHierarchicalZ : register(t0);
 Texture2D<float4> g_SamplerReflection : register(t1);
+Texture2D<float4> g_WaterNormal : register(t20);  // mod: world space, waves included, a = 0: none
 
 float LinearDepth(float z) {
   return (g_CameraParameter[16].z * z + g_CameraParameter[16].w) / (g_CameraParameter[17].z * z + g_CameraParameter[17].w);
@@ -54,10 +56,26 @@ void main(
   float2 uv = v1.xy / v1.w * float2(0.5f, -0.5f) + 0.5f;
   float2 start_uv = uv * resolution_scale;
   float3 start = ProjectView(v3.xyz);
-  float3 reflected = normalize(reflect(-to_camera, normal));
+
+  // mod: the normal with the waves. One sample between four pixels of the full resolution is their
+  // average. Hair and glass are in the texture too: anything over 60 degrees off is not the water.
+  float3 wave_normal = normal;
+  float4 packed_normal = g_WaterNormal.SampleLevel(g_SamplerReflection_s, start_uv, 0.f);
+  if (CUSTOM_WATER_WAVES > 0.f && packed_normal.a > 0.5f) {
+    float3 world_normal = normalize(packed_normal.xyz * 2.f - 1.f);
+    float3 view_normal = float3(dot(g_CameraParameter[0].xyz, world_normal), dot(g_CameraParameter[1].xyz, world_normal),
+                                dot(g_CameraParameter[2].xyz, world_normal));
+    if (dot(view_normal, normal) > 0.5f) wave_normal = normalize(lerp(normal, view_normal, CUSTOM_WATER_WAVES));
+  }
+  float3 reflected = reflect(-to_camera, wave_normal);
+  // mod: a wave tilted away sends the ray into the water, where the next wave reflects it up again.
+  float3 up = (dot(normal, to_camera) < 0.f ? -normal : normal);
+  reflected = normalize(reflected - 2.f * min(dot(reflected, up), 0.f) * up);
 
   // Ray in (scaled uv, depth), cut at the screen edges and the depth range.
-  float3 direction = normalize(ProjectView(v3.xyz + reflected * 1000.f) - start);
+  // mod: a ray towards the camera ends in front of it, a point behind it projects to the wrong side.
+  float ray_distance = (reflected.z > 0.f ? min(1000.f, -0.9f * v3.z / reflected.z) : 1000.f);
+  float3 direction = normalize(ProjectView(v3.xyz + reflected * ray_distance) - start);
   float2 direction_uv = direction.xy * resolution_scale * float2(0.5f, -0.5f);
   float2 to_far_edge = (resolution_scale - start_uv) / direction_uv;
   float2 to_near_edge = -start_uv / direction_uv;

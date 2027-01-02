@@ -234,6 +234,9 @@ glass keep their own reflections. Off by default.
 | Strength | 100 | How much of the environment map reflection is replaced at a hit. |
 | Quality | Medium | Search limit per ray: Low 48, Medium 96, High 160. Rays skip empty screen areas in big jumps (Hi-Z), so most end long before the limit; higher mostly helps far hits in busy scenes. |
 | Max Roughness | 65 | Rougher surfaces keep the environment map. Lower = only mirror like and wet surfaces, cheaper. |
+| Water Reflections | On | Better hits for the game's own water reflections, independent of the setting above. Needs Real-time Reflections in the game's settings. |
+| Water Sharpness | 75 | How sharp the water reflections are. 0 = vanilla, mostly a blurred copy. |
+| Water Waves | 50 | How much the waves bend the water reflections. 0 = vanilla, as if the water was flat. |
 | Debug View *(Advanced)* | Off | Reflection: only the screen space reflection on the world (black = no hit). Reprojection, Raw Trace, Resolved, History: the stages of the reflection, for troubleshooting (tooltip). |
 
 ### Rain puddles (Experimental)
