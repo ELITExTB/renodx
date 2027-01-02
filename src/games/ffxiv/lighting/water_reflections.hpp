@@ -11,7 +11,8 @@
  * Sky: where a ray finds nothing, the game's environment map stays (baked, blurred). The trace puts the real sky
  * there (water_sky.hpp, t21), as far as the sky is open: seen at the edge of the screen, else by the sky
  * visibility of the ground below the water (G-buffer 3 .z, t22). Only up to the mix: behind it the game draws
- * some of the water with the trace's shader straight into the scene.
+ * some of the water with the trace's shader straight into the scene. The sampler at s15 stays bound, no pixel shader
+ * of the game has one there.
  */
 
 #pragma once
@@ -44,7 +45,8 @@ inline bool HasWaves() { return setting_enabled != 0.f && injection->custom_wate
 
 inline bool HasSky() { return setting_enabled != 0.f && injection->custom_water_sky != 0.f; }
 
-inline bool OnReplaceMask(reshade::api::command_list*) { return HasSky(); }
+// Without a sky (houses, fog, under water) the water the game leaves out stays out.
+inline bool OnReplaceMask(reshade::api::command_list*) { return water_sky::state.has_sky; }
 
 inline void OnWaterDrawn(reshade::api::command_list* cmd_list) {
   if (!HasWaves() && !HasSky()) return;
@@ -70,8 +72,10 @@ inline void OnWaterDrawn(reshade::api::command_list* cmd_list) {
   device->CreateShaderResourceView(texture.Get(), &desc, normals.ReleaseAndGetAddressOf());
 }
 
-// The water is in its G-buffer before the background composite, the sky is drawn behind that.
+// The water is in its G-buffer before the background composite, the sky is drawn behind that. A scene that never got to
+// its tone map may have left its sky.
 inline void OnBackgroundCompositeDraw(reshade::api::command_list* cmd_list) {
+  water_sky::Drop();
   if (!HasSky() || normals == nullptr) return;
   reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())->PSGetShaderResources(8u, 1u, ground.ReleaseAndGetAddressOf());
 }
@@ -86,7 +90,7 @@ inline void OnSkyDrawn(reshade::api::command_list* cmd_list) {
 // and with other shaders.
 inline bool OnDrawIndexed(reshade::api::command_list* cmd_list, uint32_t index_count, uint32_t, uint32_t first_index,
                           int32_t vertex_offset, uint32_t) {
-  if (!water_sky::state.has_sky || water_sky::state.has_mips) return false;
+  if (water_sky::clouds_context != reinterpret_cast<const void*>(cmd_list->get_native())) return false;
   switch (renodx::utils::state::GetCurrentShaderHash(cmd_list, reshade::api::pipeline_stage::pixel_shader)) {
     case 0x1F6933D8u:
     case 0x3142D05Du:  // two textures
@@ -112,13 +116,13 @@ inline bool OnTraceDraw(reshade::api::command_list* cmd_list) {
   return true;
 }
 
-inline void OnMixDrawn(reshade::api::command_list*) { water_sky::state.has_sky = false; }
+inline void OnMixDrawn(reshade::api::command_list*) { water_sky::Drop(); }
 
 inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {
   if (normals == nullptr) return;
   normals.Reset();
   ground.Reset();
-  water_sky::state.has_sky = false;
+  water_sky::Drop();
   constexpr std::array<ID3D11ShaderResourceView*, 3> NO_VIEWS = {};
   reinterpret_cast<ID3D11DeviceContext*>(cmd_list->get_native())
       ->PSSetShaderResources(20u, static_cast<UINT>(NO_VIEWS.size()), NO_VIEWS.data());
@@ -126,6 +130,7 @@ inline void OnToneMapDraw(reshade::api::command_list* cmd_list) {
 
 inline void OnDestroyDevice(reshade::api::device* device) {
   if (reinterpret_cast<ID3D11Device*>(device->get_native()) == water_sky::state.device) {
+    water_sky::Drop();
     water_sky::state = {};
   }
   if (normals == nullptr) return;

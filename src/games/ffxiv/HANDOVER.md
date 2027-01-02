@@ -1274,12 +1274,15 @@ Open, not changed:
   (5 faces, none below) around the camera, drawn with the game's sky and cloud shaders behind and before the game's
   own draws, with other matrices (`water_sky_cameras` writes the cloud shaders' camera). Order in a frame:
   water G-buffer, background composite, sky, clouds, trace, mix, then some water straight into the scene with the
-  trace's shader (no sky there, `OnMixDrawn`). No sky under roofs and in caves: seen at the edge of the screen, else
+  trace's shader (no sky there, `OnMixDrawn`). The clouds are only taken from the context that drew the sky (`clouds_context`), and
+  every background composite drops the sky of a scene that never got to its tone map (Balthasar's review). No sky under roofs and in caves: seen at the edge of the screen, else
   by the sky visibility of the ground below the water (G-buffer 3 .z, baked), fading to the horizon. The game's mask
   0x5F3C7F36 leaves out water whose reflection goes back towards the camera (a circle when looking down), the mod's
   does not. Cost: about 0.03 ms (3440x1440). Known: no stars, moon and sun; the surface shaders' extra glow of
   sun and moon (g_AmbientExtra) goes where the reflection map has alpha; the variants with two textures are in no
-  trace. Tested by Tom (Jan 2) by day, night, in rain, at piers and in an open cave.
+  trace. In fog, blizzards and some snow the sky is one color (0xFDB2F4FC) and the water stays the game's: houses,
+  the inn and the view under water draw it too, and nothing reliable tells them apart (the inn has sun light as well).
+  Tested by Tom (Jan 2) by day, night, in rain, at piers and in an open cave.
   Far waves (Jan 2027): the average of the wave normals is not flat. At small angles that alone moved far
   reflections off the shore or turned them over (reproduced outside the game with a constant tilt of 0.03; the
   tilt itself was not measured in the game). So the trace takes the average of 9 taps along the row out there, without

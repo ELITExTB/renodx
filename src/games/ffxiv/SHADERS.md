@@ -42,6 +42,7 @@ The materials (`scripts/build_material_pack.py`) and the parallax materials
 | 0x9A5C99E7 | vs | Fog | fog's vertex shader | known |
 | 0xBA613B73 | ps | Fog | sky color target the fog reads (t1), drawn once more for Water Sky | hooked |
 | 0xBAB25431 | ps | Fog | sky color with two textures (transitions, in no trace) | hooked |
+| 0xFDB2F4FC | ps | Sky | one color in place of the sky (fog, blizzard, some snow; also houses and under water) | known |
 | 0x1F6933D8 | ps | Sky | clouds, drawn once more for Water Sky | hooked |
 | 0x3142D05D | ps | Sky | clouds with two textures (in no trace) | hooked |
 | 0x94CB17DE | ps | Sky | clouds near the horizon, drawn once more for Water Sky | hooked |

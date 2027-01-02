@@ -14,6 +14,7 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <atomic>
 
 #include <include/reshade.hpp>
 
@@ -60,15 +61,22 @@ struct State {
   ComPtr<ID3D11BlendState> blend_sky;
   ComPtr<ID3D11BlendState> blend_clouds;
   ComPtr<ID3D11SamplerState> sampler;
-  bool is_ready = false;
 
   // This frame
   bool has_sky = false;
   bool has_cameras = false;
-  bool has_mips = false;
 };
 
 inline State state;
+
+// Where the game draws its clouds, from its sky to the first use of the cube map. Every indexed draw asks for it, other
+// contexts and threads too: only this one may touch the state.
+inline std::atomic<const void*> clouds_context = nullptr;
+
+inline void Drop() {
+  state.has_sky = false;
+  clouds_context = nullptr;
+}
 
 inline bool CreateConstants(const void* data, UINT size, ComPtr<ID3D11Buffer>* buffer) {
   const D3D11_BUFFER_DESC desc = {
@@ -208,9 +216,11 @@ inline void DrawSky(reshade::api::command_list* cmd_list) {
   context->GetDevice(&device);
   if (state.device != device.Get()) {
     state = {.device = device.Get()};
-    state.is_ready = CreateCube(context) && CreateMatrices() && CreatePipeline();
+    if (!CreateCube(context) || !CreateMatrices() || !CreatePipeline()) {
+      state = {};  // tried again at the next frame
+      return;
+    }
   }
-  if (!state.is_ready) return;
 
   const D3D11StateBackup state_backup(context);
   SetTargetState(context, state.blend_sky.Get());
@@ -228,7 +238,7 @@ inline void DrawSky(reshade::api::command_list* cmd_list) {
   }
   state.has_sky = true;
   state.has_cameras = false;
-  state.has_mips = false;
+  clouds_context = context;
 }
 
 inline void CreateCameras(reshade::api::command_list* cmd_list) {
@@ -273,9 +283,8 @@ inline void DrawClouds(reshade::api::command_list* cmd_list, uint32_t index_coun
 // The finished sky for the trace, smaller mips for waves that spread the view.
 inline ID3D11ShaderResourceView* View(ID3D11DeviceContext* context) {
   if (!state.has_sky) return nullptr;
-  if (!state.has_mips) {
+  if (clouds_context.exchange(nullptr) != nullptr) {
     context->GenerateMips(state.srv.Get());
-    state.has_mips = true;
   }
   return state.srv.Get();
 }

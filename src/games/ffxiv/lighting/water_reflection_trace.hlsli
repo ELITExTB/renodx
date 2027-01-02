@@ -188,8 +188,6 @@ void main(
   hit_view /= hit_view.w;
   if (dot(hit_view.xyz - v3.xyz, up) < -0.3f) confidence = 0.f;
 
-  const bool found = confidence > 0.f;
-
   // Fade over the outer 5 % of the screen height around the edges.
   float2 from_center = abs(position.xy - resolution_scale * 0.5f);
   confidence *= 1.f - saturate((max(from_center.x, from_center.y) - resolution_scale.y * 0.45f) / (resolution_scale.y * 0.05f));
@@ -223,7 +221,7 @@ void main(
     bool has_ground = g_SamplerHierarchicalZ.SampleLevel(g_SamplerHierarchicalZ_s, start_uv, start_level).x > 0.f;
     float open = (has_ground ? smoothstep(0.2f, 0.8f, LoadSkyVisibility(g_GBuffer3, start_uv)) : 1.f)
                  * smoothstep(0.05f, 0.35f, sky_direction.y);
-    float missing = lerp((found ? 0.f : open), 1.f - confidence, sky_seen) * CUSTOM_WATER_SKY;
+    float missing = (1.f - confidence) * lerp(open, 1.f, sky_seen) * CUSTOM_WATER_SKY;
     o0 += float4(sky.rgb, 1.f) * missing;
   }
 }
